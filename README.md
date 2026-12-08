@@ -74,7 +74,7 @@ MIT. См. [LICENSE](LICENSE).
 ## Gameplay polish and stability
 
 - Guard creation now runs from the regular server entity tick, not inside the entity-join callback used during chunk loading. Spawn columns are checked for already-loaded chunks before the heightmap is queried.
-- When a zombie is detected within the village alarm radius, one designated guard rings the nearest loaded village bell once and pursues that zombie. Other guards do not rally at the bell; they continue engaging nearby monsters. Village alarm cooldown: five in-game minutes; responder pursuit timeout: one in-game minute.
+- When a zombie is detected within the village alarm radius, one designated guard rings the nearest loaded village bell once and pursues that zombie. Other guards do not rally at the bell; they continue engaging nearby monsters. Village alarm cooldown: five real-time minutes while the world is running; responder pursuit timeout: one real-time minute.
 - Guard movement paths refresh at a controlled interval, and zombie response targets are limited to a 64-block chase radius to avoid long cross-chunk path requests.
 - Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
