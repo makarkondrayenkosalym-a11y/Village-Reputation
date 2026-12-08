@@ -1081,6 +1081,8 @@ public final class VillageSystems {
                 openChests.remove(player.getUUID());
             }
             restoreTradePrices(player.getUUID());
+            String playerKeySuffix = ":" + player.getUUID();
+            dispositionCooldowns.keySet().removeIf(key -> key.endsWith(playerKeySuffix));
         }
     }
 
@@ -1394,6 +1396,10 @@ public final class VillageSystems {
         Entity victim = event.getEntity();
         boolean guardKilled = victim instanceof GuardEntity;
         boolean villagerKilled = victim instanceof Villager && !guardKilled;
+        if (villagerKilled) {
+            String villagerKeyMarker = ":" + victim.getUUID() + ":";
+            dispositionCooldowns.keySet().removeIf(key -> key.contains(villagerKeyMarker));
+        }
         boolean golemKilled = victim instanceof net.minecraft.world.entity.animal.IronGolem;
         VillageSavedData.Village village = null;
 
