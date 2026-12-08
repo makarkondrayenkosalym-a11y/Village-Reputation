@@ -13,6 +13,9 @@ import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
@@ -1622,9 +1625,13 @@ public final class VillageSystems {
         if (player.tickCount % 10 == 0) updateExpulsionProgress(level, data, player);
         if (player.tickCount % 40 != 0) return;
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
+        if (village != null && player.blockPosition().distSqr(village.center()) <= 48L * 48L) {
+            rememberVisitedVillage(player, village);
+        }
+        String visitedVillages = visitedVillageSummary(player, data);
         if (village == null) {
             NetworkHandler.sendToPlayer(player, VillageSyncPacket.empty(data.villageRadius(), data.guardsEnabled(), data.eventsEnabled(),
-                    data.restorationEnabled(), data.hudEnabled()));
+                    data.restorationEnabled(), data.hudEnabled(), visitedVillages));
             return;
         }
         if (village.getReputation(player.getUUID()) == 0 && data.guardsEnabled()) {
@@ -1648,7 +1655,8 @@ public final class VillageSystems {
             int orderReward = orderTag.contains("vr_order_reward")
                     ? Math.max(1, orderTag.getInt("vr_order_reward")) : 5;
             long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day") - level.getDayTime() / 24000L);
-            orderSummary = "Принеси: " + orderItemName(orderItem) + " ×" + orderAmount
+            orderSummary = "Сложность: " + VillageQuestDifficulty.tierName(village.getReputation(player.getUUID()))
+                    + "\nПринеси: " + orderItemName(orderItem) + " ×" + orderAmount
                     + "\nНаграда: +" + orderReward + " репутации и пополнение запасов"
                     + "\nСрок: " + daysLeft + " игровых дн."
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
@@ -1659,8 +1667,35 @@ public final class VillageSystems {
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
                 village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
-                data.villageRadius(), news, residents, history, stocks, orderSummary,
+                data.villageRadius(), news, residents, history, stocks, orderSummary, visitedVillages,
                 data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
+    }
+
+    private void rememberVisitedVillage(ServerPlayer player, VillageSavedData.Village village) {
+        CompoundTag tag = player.getPersistentData();
+        ListTag visited = tag.getList("vr_visited_villages", Tag.TAG_STRING);
+        String id = village.id();
+        for (int i = 0; i < visited.size(); i++) {
+            if (id.equals(visited.getString(i))) return;
+        }
+        visited.add(StringTag.valueOf(id));
+        while (visited.size() > 100) visited.remove(0);
+        tag.put("vr_visited_villages", visited);
+    }
+
+    private String visitedVillageSummary(ServerPlayer player, VillageSavedData data) {
+        ListTag visited = player.getPersistentData().getList("vr_visited_villages", Tag.TAG_STRING);
+        List<String> entries = new ArrayList<>();
+        int start = Math.max(0, visited.size() - 30);
+        for (int i = start; i < visited.size(); i++) {
+            VillageSavedData.Village village = data.getVillage(visited.getString(i));
+            if (village == null) continue;
+            BlockPos center = village.center();
+            int score = village.getReputation(player.getUUID());
+            entries.add(village.id() + "|" + village.dimension() + "|" + center.getX()
+                    + "|" + center.getZ() + "|" + score);
+        }
+        return String.join("\n", entries);
     }
 
     @SubscribeEvent
@@ -1959,25 +1994,28 @@ public final class VillageSystems {
         }
 
         if (orderVillage.isEmpty() && day >= tag.getLong("vr_order_next_day")) {
-            String[] items = {
-                    "minecraft:bread", "minecraft:oak_planks", "minecraft:iron_ingot",
-                    "minecraft:carrot", "minecraft:torch", "minecraft:coal", "minecraft:wheat"
-            };
-            int[] amounts = {8, 16, 4, 16, 16, 8, 24};
-            int[] rewards = {5, 4, 7, 4, 4, 5, 4};
+            int reputation = village.getReputation(player.getUUID());
+            String[] items = VillageQuestDifficulty.itemsFor(reputation);
+            int[] amounts = VillageQuestDifficulty.amountsFor(reputation);
+            int[] rewards = VillageQuestDifficulty.rewardsFor(reputation);
             int choice = level.random.nextInt(items.length);
+            int deadline = VillageQuestDifficulty.deadlineDays(reputation);
+            int cooldown = VillageQuestDifficulty.cooldownDays(reputation);
+
             tag.putString("vr_order_village", village.id());
             tag.putString("vr_order_item", items[choice]);
             tag.putInt("vr_order_amount", amounts[choice]);
             tag.putInt("vr_order_reward", rewards[choice]);
-            tag.putLong("vr_order_expire_day", day + 2L);
-            tag.putLong("vr_order_next_day", day + 3L);
+            tag.putLong("vr_order_expire_day", day + deadline);
+            tag.putLong("vr_order_next_day", day + cooldown);
+            tag.putInt("vr_order_tier", VillageQuestDifficulty.tierFor(reputation));
             orderVillage = village.id();
-            player.displayClientMessage(Component.literal("§e📜 Заказ деревни: принеси "
-                    + amounts[choice] + " " + orderItemName(items[choice])
-                    + ". Награда: +" + rewards[choice] + " репутации и улучшение запасов."
-                    + " Сдача: Shift + ПКМ по взрослому жителю. Срок — 2 игровых дня."), false);
-            data.addNews(village, "Жители попросили игрока помочь с припасами");
+            player.displayClientMessage(Component.literal("§e📜 " + VillageQuestDifficulty.tierName(reputation)
+                    + " задание деревни: принеси " + amounts[choice] + " × " + orderItemName(items[choice])
+                    + ". Награда: +" + rewards[choice] + " репутации и припасы."
+                    + " Срок: " + deadline + " игровых дн. Сдача: Shift + ПКМ по взрослому жителю."), false);
+            data.addNews(village, "Жители выдали игроку задание на припасы: "
+                    + VillageQuestDifficulty.tierName(reputation));
         }
     }
 
@@ -1990,6 +2028,23 @@ public final class VillageSystems {
             case "minecraft:torch" -> "факелов";
             case "minecraft:coal" -> "угля";
             case "minecraft:wheat" -> "пшеницы";
+            case "minecraft:potato" -> "картофеля";
+            case "minecraft:cobblestone" -> "булыжника";
+            case "minecraft:gold_ingot" -> "золотых слитков";
+            case "minecraft:cooked_beef" -> "жареной говядины";
+            case "minecraft:arrow" -> "стрел";
+            case "minecraft:glass" -> "стекла";
+            case "minecraft:lantern" -> "фонарей";
+            case "minecraft:bookshelf" -> "книжных полок";
+            case "minecraft:diamond" -> "алмазов";
+            case "minecraft:emerald" -> "изумрудов";
+            case "minecraft:obsidian" -> "обсидиана";
+            case "minecraft:ender_pearl" -> "жемчуга Края";
+            case "minecraft:iron_block" -> "железных блоков";
+            case "minecraft:golden_carrot" -> "золотой моркови";
+            case "minecraft:golden_apple" -> "золотых яблок";
+            case "minecraft:enchanted_book" -> "зачарованных книг";
+            case "minecraft:netherite_ingot" -> "незеритовых слитков";
             default -> itemId;
         };
     }
@@ -2000,6 +2055,7 @@ public final class VillageSystems {
         tag.remove("vr_order_amount");
         tag.remove("vr_order_reward");
         tag.remove("vr_order_expire_day");
+        tag.remove("vr_order_tier");
     }
 
     @SubscribeEvent
