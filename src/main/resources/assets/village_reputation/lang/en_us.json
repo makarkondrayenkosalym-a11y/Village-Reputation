@@ -46,10 +46,8 @@
   "village_reputation.gift_hint": "Residents celebrate you with gifts at Hero status",
   "village_reputation.age_hint": "Residents' ages, life stages and family ties appear on the Villagers tab",
   "village_reputation.contract_hint": "Village orders are listed in the Orders tab. Deliver items to an adult villager with Shift + Right Click.",
-  "village_reputation.tab.villages": "Villages",
   "village_reputation.visited.title": "Visited villages",
   "village_reputation.visited.unlock": "Your standing in every settlement",
   "village_reputation.visited.empty": "You have not visited any other villages yet.",
-  "village_reputation.visited.footer": "Fast travel unlocks at 100/100 reputation.",
-  "village_reputation.status.enemy": "Exiled"
+  "village_reputation.visited.footer": "Fast travel unlocks at 100/100 reputation."
 }
