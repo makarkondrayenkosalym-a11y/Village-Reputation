@@ -1577,7 +1577,8 @@ public final class VillageSystems {
             AABB guardArea = new AABB(zombie.blockPosition()).inflate(64.0D, 32.0D, 64.0D);
             List<GuardEntity> guards = level.getEntitiesOfClass(GuardEntity.class, guardArea,
                     candidate -> candidate.isAlive()
-                            && village.id().equals(candidate.getPersistentData().getString("vr_village_id")));
+                            && village.id().equals(candidate.getPersistentData().getString("vr_village_id"))
+                            && candidate.distanceToSqr(zombie) <= MAX_GUARD_CHASE_DISTANCE_SQR);
             responder = guards.stream()
                     .filter(candidate -> {
                         CompoundTag tag = candidate.getPersistentData();
