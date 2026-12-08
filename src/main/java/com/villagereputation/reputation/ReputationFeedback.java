@@ -1,6 +1,7 @@
 package com.villagereputation.reputation;
 
 import com.villagereputation.data.VillageSavedData;
+import com.villagereputation.reputation.ReputationScale;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -30,7 +31,8 @@ public final class ReputationFeedback {
         if (village == null || requestedChange == 0) return village == null ? 50 : village.getReputation(playerId);
 
         int before = village.getReputation(playerId);
-        int after = data.changeReputation(village, playerId, requestedChange, gameTime, forgivenessInterval);
+        int adjustedChange = ReputationScale.applyPositiveGain(before, requestedChange);
+        int after = data.changeReputation(village, playerId, adjustedChange, gameTime, forgivenessInterval);
         int applied = after - before;
         if (onlinePlayer != null && applied != 0) {
             show(level, onlinePlayer, applied, after, reason);
