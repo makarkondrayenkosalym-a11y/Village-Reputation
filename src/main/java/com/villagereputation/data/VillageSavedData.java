@@ -256,6 +256,8 @@ public final class VillageSavedData extends SavedData {
         public long lastEventDay() { return lastEventDay; }
         public void setLastEventDay(long day) { lastEventDay = day; }
         public List<String> latestNews() { return List.copyOf(news); }
+        public int relationshipCount() { return relationships.size(); }
+        public int familyLinkCount() { return parents.size(); }
         public List<RepairEntry> repairs() { return repairs; }
 
         public int getReputation(UUID playerId) {

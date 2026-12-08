@@ -571,11 +571,12 @@ public final class VillageSystems {
                     data.restorationEnabled(), data.hudEnabled()));
             return;
         }
-        String news = village.latestNews().isEmpty() ? "" : village.latestNews().get(0);
+        String news = String.join("\n", village.latestNews().stream().limit(8).toList());
+        if (news.length() > 1000) news = news.substring(0, 1000);
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
-                village.getReputation(player.getUUID()), village.population(), village.food(), village.wealth(),
-                village.safety(), village.wellbeing(), news, data.guardsEnabled(), data.eventsEnabled(),
-                data.restorationEnabled(), data.hudEnabled()));
+                village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
+                village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
+                news, data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
     }
 
     @SubscribeEvent

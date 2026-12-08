@@ -7,6 +7,8 @@ public final class ClientVillageData {
     public static String villageId = "";
     public static int reputation = 50;
     public static int population;
+    public static int relationships;
+    public static int familyLinks;
     public static int food;
     public static int wealth;
     public static int safety;
@@ -22,6 +24,8 @@ public final class ClientVillageData {
         villageId = packet.villageId();
         reputation = packet.reputation();
         population = packet.population();
+        relationships = packet.relationships();
+        familyLinks = packet.familyLinks();
         food = packet.food();
         wealth = packet.wealth();
         safety = packet.safety();
