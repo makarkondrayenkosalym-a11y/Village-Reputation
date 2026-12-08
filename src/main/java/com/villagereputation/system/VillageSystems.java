@@ -549,16 +549,30 @@ public final class VillageSystems {
 
     @SubscribeEvent
     public void onBlockBreak(BlockEvent.BreakEvent event) {
-        if (!(event.getPlayer() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
+        if (!(event.getPlayer() instanceof ServerPlayer player)
+                || !(event.getLevel() instanceof ServerLevel level)) return;
+
         VillageSavedData data = VillageSavedData.get(level);
         BlockPos pos = event.getPos();
         VillageSavedData.Village village = data.findNearest(level.dimension(), pos, data.villageRadius());
-        if (village == null || !hasWitness(level, player, pos)) return;
+        if (village == null) return;
 
         BlockState state = event.getState();
+        boolean witnessed = hasWitness(level, player, pos);
+        int valuablesInContainer = 0;
+        if (level.getBlockEntity(pos) instanceof Container container) {
+            valuablesInContainer = countValuableItems(container);
+        }
+
+        // Breaking a village chest/barrel with valuables is theft even without witnesses.
+        if (!witnessed && valuablesInContainer <= 0) return;
+
         int penalty = 0;
         String reason = "";
-        if (isMatureCrop(state) && nearComposter(level, pos, 16)) {
+        if (valuablesInContainer > 0) {
+            penalty = Math.min(30, 14 + valuablesInContainer * 2);
+            reason = "Кража ценного содержимого деревенского сундука";
+        } else if (isMatureCrop(state) && nearComposter(level, pos, 16)) {
             penalty = 3;
             reason = "сбор урожая без разрешения";
             village.adjustEconomy(-3, 0, 0, -1);
@@ -579,8 +593,14 @@ public final class VillageSystems {
         if (penalty <= 0) return;
         ReputationFeedback.change(level, data, village, player.getUUID(), player, -penalty,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
-        markWitnesses(level, player, pos, -penalty);
-        data.addNews(village, "Игрок замечен за действием: " + reason);
+        if (witnessed) markWitnesses(level, player, pos, -penalty);
+
+        if (valuablesInContainer > 0) {
+            data.addNews(village, "Игрок разбил хранилище и украл ценные вещи");
+            dispatchGuardAfterTheft(level, data, village, player);
+        } else {
+            data.addNews(village, "Игрок замечен за действием: " + reason);
+        }
 
         if (data.restorationEnabled() && isRestorable(state.getBlock()) && !isMatureCrop(state)) {
             village.queueRepair(pos, BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
@@ -674,7 +694,11 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onPlayerLogout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            openChests.remove(player.getUUID());
+            if (player.containerMenu instanceof ChestMenu chestMenu) {
+                handleChestClose(player, chestMenu);
+            } else {
+                openChests.remove(player.getUUID());
+            }
             restoreTradePrices(player.getUUID());
         }
     }
@@ -849,6 +873,14 @@ public final class VillageSystems {
             }
         }
         return result;
+    }
+
+    private int countValuableItems(Container container) {
+        int total = 0;
+        for (Map.Entry<String, Integer> entry : countItems(container).entrySet()) {
+            if (isValuable(entry.getKey())) total += entry.getValue();
+        }
+        return total;
     }
 
     private boolean isValuable(String itemId) {
