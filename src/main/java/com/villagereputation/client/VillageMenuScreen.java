@@ -166,8 +166,11 @@ public final class VillageMenuScreen extends Screen {
         graphics.drawString(font, Component.translatable("village_reputation.relationships",
                 ClientVillageData.relationships, ClientVillageData.familyLinks),
                 left + 22, top + 105, 0xFFCAD5DF);
-        graphics.drawString(font, "◆ Жители поселения", left + 22, top + 128, GOLD);
-        drawLines(graphics, ClientVillageData.residentSummary, left + 22, top + 145, 2, 14);
+        graphics.drawString(font, Component.translatable("village_reputation.residents_header"),
+                left + 22, top + 126, GOLD);
+        graphics.drawString(font, Component.translatable("village_reputation.gift_hint"),
+                left + 22, top + 141, MUTED);
+        drawLines(graphics, ClientVillageData.residentSummary, left + 22, top + 156, 2, 10);
     }
 
     private void renderEconomy(GuiGraphics graphics, int left, int top) {
@@ -176,7 +179,8 @@ public final class VillageMenuScreen extends Screen {
         drawMetric(graphics, left + 174, top + 87, "village_reputation.wealth", ClientVillageData.wealth, 0xFFFFC45B);
         drawMetric(graphics, left + 22, top + 114, "village_reputation.safety", ClientVillageData.safety, 0xFF73A9D7);
         drawMetric(graphics, left + 174, top + 114, "village_reputation.wellbeing", ClientVillageData.wellbeing, 0xFFC28ADC);
-        graphics.drawString(font, "◆ Запасы поселения", left + 22, top + 143, GOLD);
+        graphics.drawString(font, Component.translatable("village_reputation.stock_header"),
+                left + 22, top + 143, GOLD);
         drawLines(graphics, ClientVillageData.stockSummary, left + 22, top + 158, 1, 12);
     }
 

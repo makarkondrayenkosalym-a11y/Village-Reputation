@@ -30,25 +30,26 @@ public final class ClientEvents {
             int y = 9;
             int reputation = Math.max(0, Math.min(100, ClientVillageData.reputation));
             int accent = reputationColor(reputation);
-            graphics.fill(x - 4, y - 4, x + 156, y + 39, 0xCC080C11);
-            graphics.fill(x - 3, y - 3, x + 155, y + 38, 0xFF66727E);
-            graphics.fill(x - 2, y - 2, x + 154, y + 37, 0xE8172029);
+            graphics.fill(x - 4, y - 4, x + 226, y + 39, 0xCC080C11);
+            graphics.fill(x - 3, y - 3, x + 225, y + 38, 0xFF66727E);
+            graphics.fill(x - 2, y - 2, x + 224, y + 37, 0xE8172029);
             graphics.fill(x - 2, y - 2, x, y + 37, accent);
 
-            graphics.drawString(Minecraft.getInstance().font, "◆ ДЕРЕВНЯ", x + 4, y + 1, 0xFFFFC45B, false);
+            graphics.drawString(Minecraft.getInstance().font,
+                    Component.translatable("village_reputation.hud.title"), x + 4, y + 1, 0xFFFFC45B, false);
             graphics.drawString(Minecraft.getInstance().font,
                     Component.translatable("village_reputation.reputation", reputation),
                     x + 4, y + 13, 0xFFE7E9EC, false);
             graphics.drawString(Minecraft.getInstance().font,
-                    hudStatus(reputation), x + 103, y + 13, accent, false);
+                    hudStatus(reputation), x + 122, y + 13, accent, false);
 
             int barX = x + 4;
             int barY = y + 28;
-            graphics.fill(barX - 1, barY - 1, barX + 145, barY + 5, 0xFF070A0E);
-            graphics.fill(barX, barY, barX + 143, barY + 3, 0xFF39434E);
-            graphics.fill(barX, barY, barX + reputation * 143 / 100, barY + 3, accent);
+            graphics.fill(barX - 1, barY - 1, barX + 211, barY + 5, 0xFF070A0E);
+            graphics.fill(barX, barY, barX + 209, barY + 3, 0xFF39434E);
+            graphics.fill(barX, barY, barX + reputation * 209 / 100, barY + 3, accent);
             for (int i = 1; i < 20; i++) {
-                int divider = barX + i * 143 / 20;
+                int divider = barX + i * 209 / 20;
                 graphics.fill(divider, barY, divider + 1, barY + 3, 0x55303A45);
             }
         });
