@@ -100,7 +100,8 @@ public final class VillageSavedData extends SavedData {
         double bestDistance = radiusSquared;
         for (Village village : villages.values()) {
             if (!village.dimension.equals(dimensionId)) continue;
-            double distance = village.center().distToCenterSqr(pos);
+            double distance = village.center().distToCenterSqr(
+                    pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
             if (distance <= bestDistance) {
                 result = village;
                 bestDistance = distance;

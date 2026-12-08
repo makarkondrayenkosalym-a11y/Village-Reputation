@@ -32,7 +32,8 @@ public final class SettingsPacket {
     public static void handle(SettingsPacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> {
-            if (context.getSender() instanceof ServerPlayer player) {
+            ServerPlayer player = context.getSender();
+            if (player != null) {
                 VillageSavedData data = VillageSavedData.get(player.serverLevel());
                 if (packet.key.equals("radius")) {
                     data.setVillageRadius(packet.value);
