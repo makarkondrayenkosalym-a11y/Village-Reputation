@@ -711,7 +711,7 @@ public final class VillageSystems {
                     boolean landedHit = player.hurt(level.damageSources().mobAttack(villager), 2.0F);
                     villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
                     if (landedHit) {
-                        registerVillagerStrike(level, villager, village, player);
+                        registerVillagerStrike(level, VillageSavedData.get(level), village, player);
                     }
                     fleeFromPlayer(villager, player);
                     return;
@@ -1231,9 +1231,9 @@ public final class VillageSystems {
         return true;
     }
 
-    private void registerVillagerStrike(ServerLevel level, Villager villager,
+    private void registerVillagerStrike(ServerLevel level, VillageSavedData data,
                                         VillageSavedData.Village village, ServerPlayer player) {
-        ReputationFeedback.change(level, VillageSavedData.get(level), village,
+        ReputationFeedback.change(level, data, village,
                 player.getUUID(), player, -5, level.getGameTime(),
                 ModConfig.FORGIVENESS_INTERVAL_TICKS, "Удар жителя");
 
@@ -1243,7 +1243,7 @@ public final class VillageSystems {
         player.getPersistentData().putInt(hitKey, hits);
 
         if (hits >= VILLAGER_HITS_TO_CALL_GUARD) {
-            boolean dispatched = dispatchGuardToPlayer(level, VillageSavedData.get(level), village, player,
+            boolean dispatched = dispatchGuardToPlayer(level, data, village, player,
                     "§c⚔ Пять ударов жителей! Деревня вызвала стражу!",
                     "Жители вызвали стражу после пяти ударов по игроку",
                     "§cЖители позвали стражу, но стражник пока не смог выйти на маршрут.",
