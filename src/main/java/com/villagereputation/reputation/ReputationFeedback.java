@@ -34,22 +34,22 @@ public final class ReputationFeedback {
 
         if (applied > 0) {
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, x, y, z,
-                    Math.min(18, 7 + applied), 0.42D, 0.55D, 0.42D, 0.035D);
-            level.sendParticles(ParticleTypes.HEART, x, y + 0.2D, z,
-                    Math.min(7, 2 + applied / 2), 0.35D, 0.45D, 0.35D, 0.02D);
+                    Math.min(24, 10 + applied), 0.5D, 0.65D, 0.5D, 0.045D);
+            level.sendParticles(ParticleTypes.HEART, x, y + 0.25D, z,
+                    Math.min(8, 3 + applied / 2), 0.35D, 0.5D, 0.35D, 0.025D);
             level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_CELEBRATE,
-                    SoundSource.PLAYERS, 0.75F, 1.0F + level.random.nextFloat() * 0.18F);
+                    SoundSource.PLAYERS, 0.8F, 0.96F + level.random.nextFloat() * 0.2F);
             player.displayClientMessage(Component.literal(
-                    "§a+" + applied + " репутации §7— " + reason + " §8(" + after + "/100)"), true);
+                    "§a✦ +" + applied + " репутации §7◆ " + reason + " §8[" + after + "/100]"), true);
         } else {
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, x, y, z,
-                    Math.min(18, 7 + Math.abs(applied)), 0.42D, 0.55D, 0.42D, 0.015D);
+                    Math.min(24, 10 + Math.abs(applied)), 0.5D, 0.65D, 0.5D, 0.015D);
             level.sendParticles(ParticleTypes.SMOKE, x, y - 0.15D, z,
-                    5, 0.25D, 0.25D, 0.25D, 0.015D);
+                    7, 0.3D, 0.3D, 0.3D, 0.02D);
             level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_NO,
-                    SoundSource.PLAYERS, 0.8F, 0.85F + level.random.nextFloat() * 0.12F);
+                    SoundSource.PLAYERS, 0.85F, 0.82F + level.random.nextFloat() * 0.16F);
             player.displayClientMessage(Component.literal(
-                    "§c" + applied + " репутации §7— " + reason + " §8(" + after + "/100)"), true);
+                    "§c▼ " + applied + " репутации §7◆ " + reason + " §8[" + after + "/100]"), true);
         }
     }
 

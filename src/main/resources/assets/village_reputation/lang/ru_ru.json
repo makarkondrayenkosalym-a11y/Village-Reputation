@@ -1,7 +1,7 @@
 {
   "key.categories.village_reputation": "Village Reputation",
   "key.village_reputation.menu": "Меню деревни",
-  "village_reputation.menu.title": "Репутация деревни",
+  "village_reputation.menu.title": "Репутация поселения",
   "village_reputation.close": "Закрыть",
   "village_reputation.no_village": "Поблизости не обнаружена деревня",
   "village_reputation.approach_villagers": "Подойди к жителям и дождись обновления данных",
@@ -38,5 +38,8 @@
   "village_reputation.status.respected": "Уважаемый",
   "village_reputation.status.hero": "Герой",
   "village_reputation.creative_settings_only": "Настройки мода доступны только в творческом режиме",
-  "entity.village_reputation.guard": "Деревенский страж"
+  "entity.village_reputation.guard": "Деревенский страж",
+  "village_reputation.residents_header": "Жители поселения",
+  "village_reputation.stock_header": "Запасы поселения",
+  "village_reputation.gift_hint": "Брось подарок рядом с жителем"
 }

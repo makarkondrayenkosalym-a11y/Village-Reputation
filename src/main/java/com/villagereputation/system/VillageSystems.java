@@ -70,6 +70,8 @@ import java.util.*;
 public final class VillageSystems {
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
+    private final Map<String, Long> guardCheckTicks = new HashMap<>();
+    private final Map<String, Long> dispositionCooldowns = new HashMap<>();
 
     @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
@@ -90,14 +92,21 @@ public final class VillageSystems {
             }
 
             VillageSavedData data = VillageSavedData.get(level);
-            VillageSavedData.Village village = data.registerVillager(level, villager);
+            data.registerVillager(level, villager);
             VillagerPersonality.initialize(villager);
-            ensureGuards(level, data, village);
+            // Guard spawning is deferred to LivingTickEvent. Adding entities from
+            // EntityJoinLevelEvent can mutate a chunk's entity list while it is loading.
         }
     }
 
     private void ensureGuards(ServerLevel level, VillageSavedData data, VillageSavedData.Village village) {
         if (!data.guardsEnabled()) return;
+        String checkKey = level.dimension().location() + ":" + village.id();
+        long now = level.getGameTime();
+        Long lastCheck = guardCheckTicks.get(checkKey);
+        if (lastCheck != null && now - lastCheck < 200L) return;
+        guardCheckTicks.put(checkKey, now);
+
         int population = village.population();
         int desired = population < 2 ? 0
                 : population <= 6 ? 1
@@ -142,9 +151,14 @@ public final class VillageSystems {
         for (int attempt = 0; attempt < 18; attempt++) {
             int x = center.getX() + level.random.nextInt(17) - 8;
             int z = center.getZ() + level.random.nextInt(17) - 8;
-            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    new BlockPos(x, center.getY(), z));
-            if (level.hasChunkAt(surface) && level.getBlockState(surface).isAir()
+            int y = Math.max(level.getMinBuildHeight(),
+                    Math.min(level.getMaxBuildHeight() - 1, center.getY()));
+            BlockPos column = new BlockPos(x, y, z);
+            // Never ask the heightmap to touch a chunk that is not already loaded.
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            if (level.hasChunkAt(surface) && surface.getY() > level.getMinBuildHeight()
+                    && level.getBlockState(surface).isAir()
                     && level.getFluidState(surface).isEmpty()
                     && level.getBlockState(surface.below()).isSolid()) {
                 return surface;
@@ -178,6 +192,7 @@ public final class VillageSystems {
 
         if (villager.tickCount % 200 == 0 && data.guardsEnabled()) ensureGuards(level, data, village);
         processGifts(level, data, villager, village);
+        if (villager.tickCount % 100 == 0) processVillagerDisposition(level, villager, village);
         spreadRumor(level, villager);
         if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
     }
@@ -274,70 +289,139 @@ public final class VillageSystems {
     }
 
     private void processGifts(ServerLevel level, VillageSavedData data, Villager villager, VillageSavedData.Village village) {
+        long now = level.getGameTime();
         List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, villager.getBoundingBox().inflate(1.7D),
                 item -> item.getPersistentData().hasUUID("vr_gift_owner")
-                        && !item.getPersistentData().getBoolean("vr_gift_processed"));
+                        && !item.getPersistentData().getBoolean("vr_gift_processed")
+                        && now >= item.getPersistentData().getLong("vr_gift_next_tick"));
         for (ItemEntity entity : items) {
-            UUID owner = entity.getPersistentData().getUUID("vr_gift_owner");
             ItemStack stack = entity.getItem();
+            if (stack.isEmpty()) {
+                entity.discard();
+                continue;
+            }
+            UUID owner = entity.getPersistentData().getUUID("vr_gift_owner");
             int reward = giftValue(villager, stack.getItem());
             if (reward <= 0) continue;
+
             long day = level.getDayTime() / 24000L;
             if (!data.acceptGift(village, owner, day)) {
+                // Leave excess gifts in the world so the player can pick them back up.
                 entity.getPersistentData().putBoolean("vr_gift_processed", true);
                 continue;
             }
 
             Item giftedItem = stack.getItem();
-            stack.shrink(1);
-            entity.getPersistentData().putBoolean("vr_gift_processed", true);
             String itemId = BuiltInRegistries.ITEM.getKey(giftedItem).toString();
+            stack.shrink(1);
             village.addStock(itemId, 1);
+
             ServerPlayer giftOwner = level.getServer().getPlayerList().getPlayer(owner);
             ReputationFeedback.change(level, data, village, owner, giftOwner, reward,
-                    level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
-                    "Подарок жителю");
+                    now, ModConfig.FORGIVENESS_INTERVAL_TICKS, "Подарок жителю");
             village.adjustEconomy(1, 1, 0, 2);
+
             int friendliness = VillagerPersonality.friendliness(villager);
-            int giftParticles = 4 + friendliness / 20;
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
-                    villager.getZ(), giftParticles, 0.35D, 0.35D, 0.35D, 0.02D);
-            villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_CELEBRATE, 0.55F, 0.9F + friendliness / 500.0F);
             VillagerPersonality.remember(villager, owner, Math.max(2, reward * 2 + friendliness / 20));
+            if (giftOwner != null) villager.getLookControl().setLookAt(giftOwner, 10.0F, 20.0F);
+
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                    villager.getZ(), 7 + friendliness / 25, 0.35D, 0.45D, 0.35D, 0.02D);
+            level.sendParticles(ParticleTypes.HEART, villager.getX(), villager.getY() + 1.1D,
+                    villager.getZ(), 2, 0.25D, 0.3D, 0.25D, 0.01D);
+            villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_CELEBRATE,
+                    0.55F, 0.95F + friendliness / 500.0F);
             data.addNews(village, "Житель получил подарок");
-            ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
-            if (player != null) player.displayClientMessage(
-                    net.minecraft.network.chat.Component.literal("Житель рад подарку: +" + reward + " репутации"), true);
-            if (stack.isEmpty()) entity.discard();
+
+            if (stack.isEmpty()) {
+                entity.discard();
+            } else {
+                // One item per toss is consumed at a time; the short cooldown prevents
+                // multiple villagers from processing the same stack in one tick.
+                entity.getPersistentData().putBoolean("vr_gift_processed", false);
+                entity.getPersistentData().putLong("vr_gift_next_tick", now + 20L);
+            }
+        }
+    }
+
+    private void processVillagerDisposition(ServerLevel level, Villager villager,
+                                             VillageSavedData.Village village) {
+        List<ServerPlayer> nearby = level.getEntitiesOfClass(ServerPlayer.class,
+                villager.getBoundingBox().inflate(6.0D),
+                player -> player.isAlive() && !player.isSpectator());
+        if (nearby.isEmpty()) return;
+
+        ServerPlayer player = nearby.stream()
+                .min(Comparator.comparingDouble(villager::distanceToSqr))
+                .orElse(null);
+        if (player == null) return;
+
+        int reputation = village.getReputation(player.getUUID());
+        if (reputation > 74) {
+            villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+        } else if (reputation < 26) {
+            villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+        } else {
+            return;
+        }
+
+        String key = village.id() + ":" + player.getUUID();
+        long now = level.getGameTime();
+        if (now < dispositionCooldowns.getOrDefault(key, 0L)) return;
+        dispositionCooldowns.put(key, now + 1200L);
+
+        if (reputation > 74) {
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                    villager.getZ(), 3, 0.25D, 0.3D, 0.25D, 0.01D);
+            villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_CELEBRATE, 0.25F, 1.15F);
+        } else {
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                    villager.getZ(), 2, 0.25D, 0.3D, 0.25D, 0.01D);
+            villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_NO, 0.25F, 0.9F);
         }
     }
 
     private int giftValue(Villager villager, Item item) {
+        // Emeralds are a universal village gift, regardless of the resident's job.
+        if (item == Items.EMERALD) return 4;
+
         VillagerProfession profession = villager.getVillagerData().getProfession();
         if (profession == VillagerProfession.FARMER) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.BREAD || item == Items.WHEAT || item == Items.CARROT || item == Items.POTATO) return 2;
+            if (item == Items.BREAD || item == Items.WHEAT || item == Items.CARROT
+                    || item == Items.POTATO || item == Items.BEETROOT) return 2;
+        } else if (profession == VillagerProfession.WEAPONSMITH || profession == VillagerProfession.TOOLSMITH) {
+            if (item == Items.IRON_INGOT || item == Items.COAL || item == Items.IRON_SWORD
+                    || item == Items.DIAMOND) return 2;
+        } else if (profession == VillagerProfession.ARMORER) {
+            if (item == Items.IRON_INGOT || item == Items.SHIELD || item == Items.IRON_CHESTPLATE
+                    || item == Items.DIAMOND) return 2;
+        } else if (profession == VillagerProfession.LIBRARIAN || profession == VillagerProfession.CARTOGRAPHER) {
+            if (item == Items.PAPER || item == Items.BOOK || item == Items.ENCHANTED_BOOK
+                    || item == Items.COMPASS || item == Items.MAP) return 2;
+        } else if (profession == VillagerProfession.CLERIC) {
+            if (item == Items.REDSTONE || item == Items.LAPIS_LAZULI || item == Items.GLOWSTONE_DUST
+                    || item == Items.GOLD_INGOT) return 2;
+        } else if (profession == VillagerProfession.FLETCHER) {
+            if (item == Items.STICK || item == Items.ARROW || item == Items.STRING || item == Items.FEATHER) return 2;
+        } else if (profession == VillagerProfession.MASON) {
+            if (item == Items.CLAY_BALL || item == Items.BRICK || item == Items.STONE
+                    || item == Items.QUARTZ) return 2;
+        } else if (profession == VillagerProfession.SHEPHERD) {
+            if (item == Items.WHITE_WOOL || item == Items.STRING || item == Items.SHEARS
+                    || item == Items.WHITE_DYE) return 2;
+        } else if (profession == VillagerProfession.BUTCHER) {
+            if (item == Items.BEEF || item == Items.PORKCHOP || item == Items.CHICKEN
+                    || item == Items.MUTTON || item == Items.RABBIT) return 2;
+        } else if (profession == VillagerProfession.FISHERMAN) {
+            if (item == Items.COD || item == Items.SALMON || item == Items.FISHING_ROD
+                    || item == Items.TROPICAL_FISH) return 2;
+        } else if (profession == VillagerProfession.LEATHERWORKER) {
+            if (item == Items.LEATHER || item == Items.RABBIT_HIDE || item == Items.LEATHER_BOOTS) return 2;
+        } else if (profession == VillagerProfession.NONE || profession == VillagerProfession.NITWIT) {
+            if (item == Items.BREAD || item == Items.APPLE || item == Items.CARROT) return 2;
         }
-        if (profession == VillagerProfession.WEAPONSMITH) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.IRON_INGOT || item == Items.COAL || item == Items.IRON_SWORD) return 2;
-        }
-        if (profession == VillagerProfession.ARMORER) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.IRON_INGOT || item == Items.SHIELD || item == Items.IRON_CHESTPLATE) return 2;
-        }
-        if (profession == VillagerProfession.LIBRARIAN) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.PAPER || item == Items.BOOK || item == Items.ENCHANTED_BOOK) return 2;
-        }
-        if (profession == VillagerProfession.CLERIC) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.REDSTONE || item == Items.LAPIS_LAZULI || item == Items.GLOWSTONE_DUST) return 2;
-        }
-        if (profession == VillagerProfession.NONE || profession == VillagerProfession.NITWIT) {
-            if (item == Items.EMERALD) return 5;
-            if (item == Items.BREAD || item == Items.APPLE) return 2;
-        }
+        // A small universal food gift is still appreciated by any villager.
+        if (item == Items.BREAD || item == Items.APPLE) return 1;
         return 0;
     }
 
@@ -518,6 +602,14 @@ public final class VillageSystems {
     }
 
     @SubscribeEvent
+    public void onPlayerLogout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            openChests.remove(player.getUUID());
+            restoreTradePrices(player.getUUID());
+        }
+    }
+
+    @SubscribeEvent
     public void onContainerClose(PlayerContainerEvent.Close event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (event.getContainer() instanceof ChestMenu chestMenu) {
@@ -642,6 +734,10 @@ public final class VillageSystems {
         ReputationFeedback.change(level, data, village, player.getUUID(), player, 1,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
                 "Удачная торговля с жителем");
+        VillagerPersonality.remember(villager, player.getUUID(), 2);
+        villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), 4, 0.3D, 0.35D, 0.3D, 0.015D);
         village.adjustEconomy(0, 1, 0, 1);
         data.addNews(village, "Житель доволен торговлей с игроком");
     }

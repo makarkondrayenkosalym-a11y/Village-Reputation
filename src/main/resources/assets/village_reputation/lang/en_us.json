@@ -38,5 +38,8 @@
   "village_reputation.status.respected": "Respected",
   "village_reputation.status.hero": "Hero",
   "village_reputation.creative_settings_only": "Mod settings can only be changed in Creative mode",
-  "entity.village_reputation.guard": "Village Guard"
+  "entity.village_reputation.guard": "Village Guard",
+  "village_reputation.residents_header": "Village residents",
+  "village_reputation.stock_header": "Village supplies",
+  "village_reputation.gift_hint": "Drop a gift near a villager"
 }

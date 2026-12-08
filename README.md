@@ -69,3 +69,12 @@ GitHub Actions запускает `gradle clean build` при push или pull r
 ## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
+
+
+## Gameplay polish and stability
+
+- Guard creation now runs from the regular server entity tick, not inside the entity-join callback used during chunk loading. Spawn columns are checked for already-loaded chunks before the heightmap is queried.
+- Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
+- Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
+- The HUD and village menu use a darker stone-and-gold Minecraft-style frame, clearer reputation colours, and segmented progress bars.
+- Successful trades and gifts use villager particles, sounds, and clearer reputation feedback.

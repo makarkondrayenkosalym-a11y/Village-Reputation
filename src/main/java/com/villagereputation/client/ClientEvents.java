@@ -24,18 +24,53 @@ public final class ClientEvents {
     public static void registerOverlays(RegisterGuiOverlaysEvent event) {
         event.registerAboveAll("village_reputation_hud", (gui, graphics, partialTick, screenWidth, screenHeight) -> {
             if (!ClientVillageData.hudEnabled || !ClientVillageData.hasVillage) return;
-            int x = 8;
-            int y = 8;
-            graphics.fill(x - 3, y - 3, x + 142, y + 30, 0x990D1117);
+
+            int x = 9;
+            int y = 9;
+            int reputation = Math.max(0, Math.min(100, ClientVillageData.reputation));
+            int accent = reputationColor(reputation);
+            graphics.fill(x - 4, y - 4, x + 156, y + 39, 0xCC080C11);
+            graphics.fill(x - 3, y - 3, x + 155, y + 38, 0xFF66727E);
+            graphics.fill(x - 2, y - 2, x + 154, y + 37, 0xE8172029);
+            graphics.fill(x - 2, y - 2, x, y + 37, accent);
+
+            graphics.drawString(Minecraft.getInstance().font, "◆ ДЕРЕВНЯ", x + 4, y + 1, 0xFFFFC45B, false);
             graphics.drawString(Minecraft.getInstance().font,
-                    net.minecraft.network.chat.Component.translatable("village_reputation.hud.title"), x, y, 0xFFFFFF, false);
+                    Component.translatable("village_reputation.reputation", reputation),
+                    x + 4, y + 13, 0xFFE7E9EC, false);
             graphics.drawString(Minecraft.getInstance().font,
-                    net.minecraft.network.chat.Component.translatable("village_reputation.hud.reputation", ClientVillageData.reputation),
-                    x, y + 11, 0xE8E8E8, false);
-            graphics.fill(x, y + 25, x + 136, y + 28, 0xFF333333);
-            int fill = Math.max(0, Math.min(136, ClientVillageData.reputation * 136 / 100));
-            graphics.fill(x, y + 25, x + fill, y + 28, 0xFF55B86A);
+                    hudStatus(reputation), x + 103, y + 13, accent, false);
+
+            int barX = x + 4;
+            int barY = y + 28;
+            graphics.fill(barX - 1, barY - 1, barX + 145, barY + 5, 0xFF070A0E);
+            graphics.fill(barX, barY, barX + 143, barY + 3, 0xFF39434E);
+            graphics.fill(barX, barY, barX + reputation * 143 / 100, barY + 3, accent);
+            for (int i = 1; i < 20; i++) {
+                int divider = barX + i * 143 / 20;
+                graphics.fill(divider, barY, divider + 1, barY + 3, 0x55303A45);
+            }
         });
+    }
+
+    private static int reputationColor(int reputation) {
+        if (reputation <= 10) return 0xFFE35C55;
+        if (reputation <= 25) return 0xFFD98654;
+        if (reputation <= 49) return 0xFFE0B85A;
+        if (reputation <= 74) return 0xFFB9C2CA;
+        if (reputation <= 89) return 0xFF79C879;
+        if (reputation <= 99) return 0xFF55D4A0;
+        return 0xFFFFD76A;
+    }
+
+    private static Component hudStatus(int reputation) {
+        if (reputation <= 10) return Component.translatable("village_reputation.status.enemy");
+        if (reputation <= 25) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
+        if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
+        if (reputation <= 89) return Component.translatable("village_reputation.status.friend");
+        if (reputation <= 99) return Component.translatable("village_reputation.status.respected");
+        return Component.translatable("village_reputation.status.hero");
     }
 
     private ClientEvents() {}
