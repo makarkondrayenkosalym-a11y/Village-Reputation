@@ -84,7 +84,7 @@ public final class VillageMenuScreen extends Screen {
             }
             Button travel = Button.builder(Component.literal(reputation >= 100 ? "Перейти" : "Закрыто"),
                     button -> NetworkHandler.sendToServer(new TravelPacket(villageId)))
-                    .bounds(left + 326, top + 91 + shown * 20, 78, 18).build();
+                    .bounds(left + 326, top + 119 + shown * 15, 78, 18).build();
             travel.active = reputation >= 100;
             addRenderableWidget(travel);
             shown++;
@@ -267,8 +267,8 @@ public final class VillageMenuScreen extends Screen {
                 String dimension = fields[1];
                 if (dimension.length() > 22) dimension = dimension.substring(0, 19) + "...";
                 String label = "◆ " + (row + 1) + ". Деревня " + x + ", " + z
-                        + "  ·  " + dimension + "  ·  " + reputation + "/100";
-                graphics.drawString(font, label, left + 22, top + 124 + row * 20,
+                        + "  ·  " + dimension + "  ·  " + status(reputation).getString() + "  ·  " + reputation + "/100";
+                graphics.drawString(font, label, left + 22, top + 124 + row * 15,
                         statusColor(reputation));
                 row++;
             } catch (NumberFormatException ignored) {
