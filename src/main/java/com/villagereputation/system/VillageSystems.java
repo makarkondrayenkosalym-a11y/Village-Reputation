@@ -1656,7 +1656,9 @@ public final class VillageSystems {
             int orderReward = orderTag.contains("vr_order_reward")
                     ? Math.max(1, orderTag.getInt("vr_order_reward")) : 5;
             long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day") - level.getDayTime() / 24000L);
-            orderSummary = "Сложность: " + VillageQuestDifficulty.tierName(village.getReputation(player.getUUID()))
+            int orderTier = orderTag.contains("vr_order_tier") ? orderTag.getInt("vr_order_tier")
+                    : VillageQuestDifficulty.tierFor(village.getReputation(player.getUUID()));
+            orderSummary = "Сложность: " + VillageQuestDifficulty.tierNameForTier(orderTier)
                     + "\nПринеси: " + orderItemName(orderItem) + " ×" + orderAmount
                     + "\nНаграда: +" + orderReward + " репутации и пополнение запасов"
                     + "\nСрок: " + daysLeft + " игровых дн."
