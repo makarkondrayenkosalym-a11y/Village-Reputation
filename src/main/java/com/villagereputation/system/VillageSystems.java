@@ -337,7 +337,9 @@ public final class VillageSystems {
                                 candidate -> candidate.isAlive() && candidate.getUUID().equals(alarmTargetId))
                         .stream().findFirst().orElse(null);
                 if (alarmTarget == null
-                        || guard.distanceToSqr(alarmTarget) > MAX_GUARD_CHASE_DISTANCE_SQR) {
+                        || guard.distanceToSqr(alarmTarget) > MAX_GUARD_CHASE_DISTANCE_SQR
+                        || Math.abs(guard.getY() - alarmTarget.getY()) > 5.0D
+                        || !guard.hasLineOfSight(alarmTarget)) {
                     clearZombieAlarm(guard);
                 } else {
                     double distance = guard.distanceToSqr(alarmTarget);
@@ -514,9 +516,13 @@ public final class VillageSystems {
             return;
         }
 
+        // Guards only engage threats they can actually see at roughly the same
+        // surface level. This prevents pathfinding toward mobs sealed underground.
         List<Monster> targets = level.getEntitiesOfClass(Monster.class,
                 guard.getBoundingBox().inflate(18.0D),
-                target -> target.isAlive() && !target.isRemoved());
+                target -> target.isAlive() && !target.isRemoved()
+                        && Math.abs(guard.getY() - target.getY()) <= 5.0D
+                        && guard.hasLineOfSight(target));
         if (targets.isEmpty()) {
             boolean night = level.getDayTime() % 24000L >= 13000L
                     && level.getDayTime() % 24000L < 23000L;
@@ -1758,10 +1764,14 @@ public final class VillageSystems {
             ensureGuards(level, data, village);
 
             AABB guardArea = new AABB(zombie.blockPosition()).inflate(64.0D, 32.0D, 64.0D);
+            // A zombie buried underground must not summon guards through solid terrain.
+            // Only a guard with direct sight and a small height difference can respond.
             List<GuardEntity> guards = level.getEntitiesOfClass(GuardEntity.class, guardArea,
                     candidate -> candidate.isAlive()
                             && village.id().equals(candidate.getPersistentData().getString("vr_village_id"))
-                            && candidate.distanceToSqr(zombie) <= MAX_GUARD_CHASE_DISTANCE_SQR);
+                            && candidate.distanceToSqr(zombie) <= MAX_GUARD_CHASE_DISTANCE_SQR
+                            && Math.abs(candidate.getY() - zombie.getY()) <= 5.0D
+                            && candidate.hasLineOfSight(zombie));
             responder = guards.stream()
                     .filter(candidate -> {
                         CompoundTag tag = candidate.getPersistentData();
