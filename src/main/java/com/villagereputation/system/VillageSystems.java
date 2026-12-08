@@ -79,6 +79,10 @@ import java.util.*;
 public final class VillageSystems {
     private static final double EXPEL_EXIT_RADIUS = ExpulsionPolicy.EXIT_RADIUS;
     private static final int EXPEL_GRACE_TICKS = ExpulsionPolicy.GRACE_TICKS;
+    // Keep guard path requests local: long, repeatedly recalculated cross-chunk paths are fragile and expensive.
+    private static final double MAX_GUARD_CHASE_DISTANCE_SQR = 64.0D * 64.0D;
+    private static final long GUARD_PATH_REFRESH_TICKS = 20L;
+    private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
@@ -305,8 +309,13 @@ public final class VillageSystems {
                 guard.getPersistentData().remove("vr_retaliation_target");
                 guard.getPersistentData().remove("vr_retaliation_until");
                 guard.getPersistentData().remove("vr_retaliation_village");
+            } else if (guard.distanceToSqr(attacker) > MAX_GUARD_CHASE_DISTANCE_SQR) {
+                guard.getPersistentData().remove("vr_retaliation_target");
+                guard.getPersistentData().remove("vr_retaliation_until");
+                guard.getPersistentData().remove("vr_retaliation_village");
+                guard.getNavigation().stop();
             } else {
-                guard.getNavigation().moveTo(attacker, 1.3D);
+                moveGuardTo(guard, attacker, 1.3D);
                 if (guard.distanceToSqr(attacker) <= 4.0D && now >= nextAttack) {
                     attackWithGuardWeapon(guard, attacker);
                     guard.getPersistentData().putLong("vr_next_attack", now + 18L);
@@ -323,10 +332,12 @@ public final class VillageSystems {
             String pursuitVillage = guard.getPersistentData().getString("vr_pursuit_village");
             ServerPlayer wanted = level.getServer().getPlayerList().getPlayer(wantedId);
             if (now > pursuitUntil || !village.id().equals(pursuitVillage)
-                    || wanted == null || wanted.serverLevel() != level || !wanted.isAlive()) {
+                    || wanted == null || wanted.serverLevel() != level || !wanted.isAlive()
+                    || guard.distanceToSqr(wanted) > MAX_GUARD_CHASE_DISTANCE_SQR) {
                 guard.getPersistentData().remove("vr_pursuit_target");
                 guard.getPersistentData().remove("vr_pursuit_until");
                 guard.getPersistentData().remove("vr_pursuit_village");
+                guard.getNavigation().stop();
             } else {
                 double distance = guard.distanceToSqr(wanted);
                 if (role.equals("archer") && distance > 25.0D && guard.hasLineOfSight(wanted)) {
@@ -354,13 +365,18 @@ public final class VillageSystems {
             UUID wantedId = guard.getPersistentData().getUUID("vr_zero_target");
             ServerPlayer wanted = level.getServer().getPlayerList().getPlayer(wantedId);
             String wantedVillage = guard.getPersistentData().getString("vr_zero_target_village");
-            if (wanted == null) return; // Keep the order through logout; resume when the player returns.
+            if (wanted == null) {
+                guard.getNavigation().stop();
+                return; // Keep the order through logout; resume when the player returns.
+            }
             if (wanted.serverLevel() != level || !village.id().equals(wantedVillage)
-                    || village.getReputation(wantedId) != 0) {
+                    || village.getReputation(wantedId) != 0
+                    || guard.distanceToSqr(wanted) > MAX_GUARD_CHASE_DISTANCE_SQR) {
                 guard.getPersistentData().remove("vr_zero_target");
                 guard.getPersistentData().remove("vr_zero_target_village");
+                guard.getNavigation().stop();
             } else {
-                guard.getNavigation().moveTo(wanted, 1.42D);
+                moveGuardTo(guard, wanted, 1.42D);
                 if (guard.distanceToSqr(wanted) <= 4.0D && now >= nextAttack) {
                     attackWithGuardWeapon(guard, wanted);
                     guard.getPersistentData().putLong("vr_next_attack", now + 16L);
@@ -371,12 +387,13 @@ public final class VillageSystems {
 
         ServerPlayer zeroReputationPlayer = level.players().stream()
                 .filter(player -> player.isAlive() && village.getReputation(player.getUUID()) == 0
-                        && isWithinVillageCenter(player, village, 48.0D))
+                        && isWithinVillageCenter(player, village, 48.0D)
+                        && guard.distanceToSqr(player) <= MAX_GUARD_CHASE_DISTANCE_SQR)
                 .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (zeroReputationPlayer != null) {
             guard.getPersistentData().putUUID("vr_zero_target", zeroReputationPlayer.getUUID());
             guard.getPersistentData().putString("vr_zero_target_village", village.id());
-            guard.getNavigation().moveTo(zeroReputationPlayer, 1.42D);
+            moveGuardTo(guard, zeroReputationPlayer, 1.42D);
             warnPlayerToLeave(level, village, zeroReputationPlayer, now);
             return;
         }
@@ -396,8 +413,12 @@ public final class VillageSystems {
             } else {
                 beginExpulsion(unwanted, village);
                 warnPlayerToLeave(level, village, unwanted, now);
+                if (guard.distanceToSqr(unwanted) > MAX_GUARD_CHASE_DISTANCE_SQR) {
+                    guard.getNavigation().stop();
+                    return;
+                }
                 long elapsed = Math.max(0L, now - expulsionStartedAt(unwanted, village));
-                guard.getNavigation().moveTo(unwanted, elapsed < EXPEL_GRACE_TICKS ? 1.0D : 1.25D);
+                moveGuardTo(guard, unwanted, elapsed < EXPEL_GRACE_TICKS ? 1.0D : 1.25D);
                 String strikeKey = "vr_expel_next_strike_" + village.id();
                 long nextSharedStrike = unwanted.getPersistentData().getLong(strikeKey);
                 if (ExpulsionPolicy.shouldAttack(village.getReputation(unwantedId),
@@ -415,14 +436,15 @@ public final class VillageSystems {
 
         ServerPlayer unwantedPlayer = level.players().stream()
                 .filter(player -> player.isAlive() && ExpulsionPolicy.shouldWarn(village.getReputation(player.getUUID()))
-                        && isWithinVillageCenter(player, village, 48.0D))
+                        && isWithinVillageCenter(player, village, 48.0D)
+                        && guard.distanceToSqr(player) <= MAX_GUARD_CHASE_DISTANCE_SQR)
                 .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (unwantedPlayer != null) {
             beginExpulsion(unwantedPlayer, village);
             guard.getPersistentData().putUUID("vr_expel_target", unwantedPlayer.getUUID());
             guard.getPersistentData().putString("vr_expel_village", village.id());
             warnPlayerToLeave(level, village, unwantedPlayer, now);
-            guard.getNavigation().moveTo(unwantedPlayer, 1.0D);
+            moveGuardTo(guard, unwantedPlayer, 1.0D);
             return;
         }
 
@@ -438,7 +460,7 @@ public final class VillageSystems {
             double rallyDistance = guard.distanceToSqr(
                     alarmBell.getX() + 0.5D, alarmBell.getY(), alarmBell.getZ() + 0.5D);
             if (rallyDistance > 16.0D) {
-                guard.getNavigation().moveTo(alarmBell.getX() + 0.5D,
+                moveGuardTo(guard, alarmBell.getX() + 0.5D,
                         alarmBell.getY(), alarmBell.getZ() + 0.5D, 1.2D);
                 return;
             }
@@ -475,10 +497,10 @@ public final class VillageSystems {
                 fireGuardArrow(level, guard, target, arrows);
                 guard.getPersistentData().putLong("vr_next_attack", now + 28L);
             } else {
-                guard.getNavigation().moveTo(target, 1.0D);
+                moveGuardTo(guard, target, 1.0D);
             }
         } else {
-            guard.getNavigation().moveTo(target, role.equals("archer") ? 1.0D : 1.25D);
+            moveGuardTo(guard, target, role.equals("archer") ? 1.0D : 1.25D);
             if (distance <= 4.0D && now >= nextAttack) {
                 attackWithGuardWeapon(guard, target);
                 guard.getPersistentData().putLong("vr_next_attack", now + 18L);
@@ -675,15 +697,17 @@ public final class VillageSystems {
 
             int bravery = VillagerPersonality.bravery(villager);
 
-            if (reputation == 0 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
+            if (reputation < 20 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
                 String attackKey = "vr_villager_next_attack_" + playerKey;
                 if (now >= villager.getPersistentData().getLong(attackKey)) {
                     villager.getPersistentData().putLong(attackKey, now + 1200L);
                     villager.getPersistentData().putLong(fleeKey, now + 120L);
                     villager.swing(InteractionHand.MAIN_HAND);
-                    player.hurt(level.damageSources().mobAttack(villager), 2.0F);
+                    boolean landedHit = player.hurt(level.damageSources().mobAttack(villager), 2.0F);
                     villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
-                    player.displayClientMessage(Component.literal("§cЖитель ударил тебя и убежал!"), true);
+                    if (landedHit) {
+                        registerVillagerStrike(level, villager, village, player);
+                    }
                     fleeFromPlayer(villager, player);
                     return;
                 }
@@ -1125,7 +1149,18 @@ public final class VillageSystems {
 
     private void dispatchGuardAfterTheft(ServerLevel level, VillageSavedData data,
                                          VillageSavedData.Village village, ServerPlayer thief) {
-        if (!data.guardsEnabled()) return;
+        dispatchGuardToPlayer(level, data, village, thief,
+                "§c⚔ Деревня отправила стража за тобой за кражу ценных вещей!",
+                "Деревня отправила стража в погоню за вором",
+                "Деревня объявила тебя вором, но страж не смог выйти на маршрут.",
+                "Страж не смог начать погоню за вором");
+    }
+
+    private boolean dispatchGuardToPlayer(ServerLevel level, VillageSavedData data,
+                                          VillageSavedData.Village village, ServerPlayer target,
+                                          String playerMessage, String newsMessage,
+                                          String failureMessage, String failureNews) {
+        if (!data.guardsEnabled()) return false;
 
         ensureGuards(level, data, village);
         AABB searchArea = new AABB(village.center()).inflate(112.0D, 32.0D, 112.0D);
@@ -1133,7 +1168,7 @@ public final class VillageSystems {
                 candidate -> candidate.isAlive()
                         && candidate.getPersistentData().getString("vr_village_id").equals(village.id()))
                 .stream()
-                .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(thief)))
+                .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(target)))
                 .orElse(null);
 
         if (guard == null) {
@@ -1152,7 +1187,6 @@ public final class VillageSystems {
                     created.setCustomNameVisible(true);
                     created.setPersistenceRequired();
                     if (level.addFreshEntity(created)) {
-                        // Set the weapon again after insertion so it is synchronized to clients.
                         created.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
                         data.markChanged();
                         guard = created;
@@ -1164,20 +1198,65 @@ public final class VillageSystems {
         }
 
         if (guard == null) {
-            thief.displayClientMessage(Component.literal("§cДеревня объявила тебя вором, но страж не смог выйти на маршрут."), true);
-            data.addNews(village, "Страж не смог начать погоню за вором");
-            return;
+            target.displayClientMessage(Component.literal(failureMessage), true);
+            data.addNews(village, failureNews);
+            return false;
         }
 
-        guard.getPersistentData().putUUID("vr_pursuit_target", thief.getUUID());
+        guard.getPersistentData().putUUID("vr_pursuit_target", target.getUUID());
         guard.getPersistentData().putLong("vr_pursuit_until", level.getGameTime() + 20L * 90L);
         guard.getPersistentData().putString("vr_pursuit_village", village.id());
-        guard.getNavigation().moveTo(thief, 1.3D);
+        guard.getPersistentData().putLong("vr_next_path_refresh", 0L);
+        moveGuardTo(guard, target, 1.3D);
         level.sendParticles(ParticleTypes.ANGRY_VILLAGER, guard.getX(), guard.getY() + 1.0D,
                 guard.getZ(), 8, 0.35D, 0.45D, 0.35D, 0.02D);
         guard.playSound(SoundEvents.IRON_GOLEM_ATTACK, 0.8F, 0.9F);
-        thief.displayClientMessage(Component.literal("§c⚔ Деревня отправила стража за тобой за кражу ценных вещей!"), true);
-        data.addNews(village, "Страж отправился в погоню за вором");
+        target.displayClientMessage(Component.literal(playerMessage), true);
+        data.addNews(village, newsMessage);
+        return true;
+    }
+
+    private void registerVillagerStrike(ServerLevel level, Villager villager,
+                                        VillageSavedData.Village village, ServerPlayer player) {
+        ReputationFeedback.change(level, VillageSavedData.get(level), village,
+                player.getUUID(), player, -5, level.getGameTime(),
+                ModConfig.FORGIVENESS_INTERVAL_TICKS, "Удар жителя");
+
+        String hitKey = "vr_villager_strikes_" + village.id();
+        int hits = Math.min(VILLAGER_HITS_TO_CALL_GUARD,
+                player.getPersistentData().getInt(hitKey) + 1);
+        player.getPersistentData().putInt(hitKey, hits);
+
+        if (hits >= VILLAGER_HITS_TO_CALL_GUARD) {
+            boolean dispatched = dispatchGuardToPlayer(level, VillageSavedData.get(level), village, player,
+                    "§c⚔ Пять ударов жителей! Деревня вызвала стражу!",
+                    "Жители вызвали стражу после пяти ударов по игроку",
+                    "§cЖители позвали стражу, но стражник пока не смог выйти на маршрут.",
+                    "Жители вызвали стражу, но она не смогла начать погоню");
+            if (dispatched) {
+                player.getPersistentData().remove(hitKey);
+            }
+        } else {
+            player.sendSystemMessage(Component.literal(
+                    "§cУдар жителя: −5 репутации. Удары до вызова стражи: "
+                            + hits + "/" + VILLAGER_HITS_TO_CALL_GUARD));
+        }
+    }
+
+    private void moveGuardTo(GuardEntity guard, LivingEntity target, double speed) {
+        long now = guard.level().getGameTime();
+        long nextRefresh = guard.getPersistentData().getLong("vr_next_path_refresh");
+        if (now < nextRefresh) return;
+        guard.getPersistentData().putLong("vr_next_path_refresh", now + GUARD_PATH_REFRESH_TICKS);
+        guard.getNavigation().moveTo(target, speed);
+    }
+
+    private void moveGuardTo(GuardEntity guard, double x, double y, double z, double speed) {
+        long now = guard.level().getGameTime();
+        long nextRefresh = guard.getPersistentData().getLong("vr_next_path_refresh");
+        if (now < nextRefresh) return;
+        guard.getPersistentData().putLong("vr_next_path_refresh", now + GUARD_PATH_REFRESH_TICKS);
+        guard.getNavigation().moveTo(x, y, z, speed);
     }
 
     private Map<String, Integer> countItems(Container container) {
