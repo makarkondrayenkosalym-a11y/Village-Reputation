@@ -46,10 +46,8 @@
   "village_reputation.gift_hint": "Жители поздравят тебя подарками при статусе «Герой»",
   "village_reputation.age_hint": "Возраст, поколение и семейные связи жителей отображаются во вкладке «Жители»",
   "village_reputation.contract_hint": "Заказы деревни находятся во вкладке «Заказы». Сдавай предметы взрослому жителю: Shift + ПКМ.",
-  "village_reputation.tab.villages": "Деревни",
   "village_reputation.visited.title": "Посещённые деревни",
   "village_reputation.visited.unlock": "Статус и репутация в каждом поселении",
   "village_reputation.visited.empty": "Ты пока не посещал другие деревни.",
-  "village_reputation.visited.footer": "Быстрое перемещение доступно при 100/100 репутации.",
-  "village_reputation.status.enemy": "Изгнан"
+  "village_reputation.visited.footer": "Быстрое перемещение доступно при 100/100 репутации."
 }
