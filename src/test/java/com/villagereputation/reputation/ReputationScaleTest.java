@@ -1,0 +1,35 @@
+package com.villagereputation.reputation;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class ReputationScaleTest {
+    @Test
+    void approvedTierAnchorsAreExact() {
+        assertEquals(2.50D, ReputationScale.priceMultiplier(0), 0.00001D);
+        assertEquals(2.50D, ReputationScale.priceMultiplier(10), 0.00001D);
+        assertEquals(2.00D, ReputationScale.priceMultiplier(25), 0.00001D);
+        assertEquals(1.50D, ReputationScale.priceMultiplier(49), 0.00001D);
+        assertEquals(1.00D, ReputationScale.priceMultiplier(74), 0.00001D);
+        assertEquals(0.80D, ReputationScale.priceMultiplier(89), 0.00001D);
+        assertEquals(0.60D, ReputationScale.priceMultiplier(99), 0.00001D);
+        assertEquals(0.10D, ReputationScale.priceMultiplier(100), 0.00001D);
+    }
+
+    @Test
+    void valuesOutsideRangeAreClamped() {
+        assertEquals(2.50D, ReputationScale.priceMultiplier(-100), 0.00001D);
+        assertEquals(0.10D, ReputationScale.priceMultiplier(500), 0.00001D);
+    }
+
+    @Test
+    void interpolationIsMonotonic() {
+        double previous = ReputationScale.priceMultiplier(0);
+        for (int score = 1; score <= 100; score++) {
+            double current = ReputationScale.priceMultiplier(score);
+            org.junit.jupiter.api.Assertions.assertTrue(current <= previous,
+                    "Price factor increased at reputation " + score);
+            previous = current;
+        }
+    }
+}

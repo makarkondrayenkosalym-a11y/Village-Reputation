@@ -4,6 +4,8 @@ import com.villagereputation.config.ModConfig;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.network.VillageSyncPacket;
+import com.villagereputation.reputation.ReputationScale;
+import com.villagereputation.villagers.VillagerPersonality;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
@@ -63,6 +65,7 @@ public final class VillageSystems {
         if (event.getEntity() instanceof Villager villager) {
             VillageSavedData data = VillageSavedData.get(level);
             VillageSavedData.Village village = data.registerVillager(level, villager);
+            VillagerPersonality.initialize(villager);
             if (!villager.isBaby()) assignGuard(level, data, village, villager);
         }
     }
@@ -70,6 +73,8 @@ public final class VillageSystems {
     private void assignGuard(ServerLevel level, VillageSavedData data, VillageSavedData.Village village, Villager villager) {
         if (!data.guardsEnabled() || villager.isBaby() || villager.getPersistentData().contains("vr_guard_role")) return;
         int population = village.population();
+        int bravery = VillagerPersonality.bravery(villager);
+        if (bravery < 35 && population > 5) return;
         int desired = population <= 5 ? 1 : population <= 12 ? 2 : population <= 20 ? 3 : ModConfig.GUARD_LIMIT.get();
         desired = Math.min(desired, ModConfig.GUARD_LIMIT.get());
         AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
@@ -177,6 +182,7 @@ public final class VillageSystems {
             village.adjustEconomy(1, 1, 0, 2);
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                     villager.getZ(), 6, 0.35D, 0.35D, 0.35D, 0.02D);
+            VillagerPersonality.remember(villager, owner, Math.max(2, reward * 3));
             data.addNews(village, "Житель получил подарок");
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
             if (player != null) player.displayClientMessage(
@@ -245,16 +251,20 @@ public final class VillageSystems {
                 other -> other != villager && !other.getPersistentData().hasUUID("vr_rumor_player"));
         if (!neighbors.isEmpty() && level.random.nextInt(4) == 0) {
             Villager recipient = neighbors.get(level.random.nextInt(neighbors.size()));
-            recipient.getPersistentData().putUUID("vr_rumor_player", villager.getPersistentData().getUUID("vr_rumor_player"));
-            recipient.getPersistentData().putInt("vr_rumor_delta", villager.getPersistentData().getInt("vr_rumor_delta"));
+            UUID subject = villager.getPersistentData().getUUID("vr_rumor_player");
+            int delta = villager.getPersistentData().getInt("vr_rumor_delta");
+            recipient.getPersistentData().putUUID("vr_rumor_player", subject);
+            recipient.getPersistentData().putInt("vr_rumor_delta", delta);
             recipient.getPersistentData().putLong("vr_rumor_time", rumorTime);
+            VillagerPersonality.remember(recipient, subject, Math.max(-20, Math.min(20, delta)));
         }
     }
 
     private void socialize(ServerLevel level, VillageSavedData.Village village, Villager villager) {
         List<Villager> friends = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(4.0D),
                 other -> other != villager);
-        if (friends.isEmpty() || level.random.nextInt(5) != 0) return;
+        int sociability = VillagerPersonality.sociability(villager);
+        if (friends.isEmpty() || level.random.nextInt(100) >= Math.max(5, sociability / 4)) return;
         Villager other = friends.get(level.random.nextInt(friends.size()));
         VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 1);
     }
@@ -307,6 +317,7 @@ public final class VillageSystems {
     private void markWitnesses(ServerLevel level, ServerPlayer player, BlockPos pos, int delta) {
         for (Villager witness : level.getEntitiesOfClass(Villager.class, new AABB(pos).inflate(20.0D))) {
             if (witness.distanceToSqr(player) <= 64.0D || witness.hasLineOfSight(player)) {
+                VillagerPersonality.remember(witness, player.getUUID(), Math.max(-30, Math.min(10, delta * 2)));
                 witness.getPersistentData().putUUID("vr_rumor_player", player.getUUID());
                 witness.getPersistentData().putInt("vr_rumor_delta", delta);
                 witness.getPersistentData().putLong("vr_rumor_time", level.getGameTime());
@@ -407,12 +418,11 @@ public final class VillageSystems {
     private void applyTradePrices(ServerPlayer player, VillageSavedData.Village village, MerchantMenu menu) {
         restoreTradePrices(player.getUUID());
         int reputation = village.getReputation(player.getUUID());
-        double reputationFactor = reputationMultiplier(reputation);
 
         List<OfferAdjustment> changes = new ArrayList<>();
         for (MerchantOffer offer : menu.getOffers()) {
             double multiplier = Math.max(0.10D, Math.min(3.0D,
-                    reputationFactor + economyPriceAdjustment(village, offer.getResult())));
+                    ReputationScale.priceMultiplier(reputation) + economyPriceAdjustment(village, offer.getResult())));
             int baseCount = Math.max(1, offer.getBaseCostA().getCount());
             int delta = (int) Math.round(baseCount * (multiplier - 1.0D));
             delta = Math.max(1 - baseCount, Math.min(baseCount * 3, delta));
@@ -426,19 +436,6 @@ public final class VillageSystems {
             player.sendMerchantOffers(menu.containerId, menu.getOffers(), menu.getTraderLevel(),
                     menu.getTraderXp(), menu.showProgressBar(), menu.canRestock());
         }
-    }
-
-    private double reputationMultiplier(int reputation) {
-        int[] points = {0, 10, 25, 49, 74, 89, 99, 100};
-        double[] multipliers = {2.50D, 2.50D, 2.00D, 1.50D, 1.00D, 0.80D, 0.60D, 0.10D};
-        int score = Math.max(0, Math.min(100, reputation));
-        for (int i = 0; i < points.length - 1; i++) {
-            if (score <= points[i + 1]) {
-                double ratio = (score - points[i]) / (double) (points[i + 1] - points[i]);
-                return multipliers[i] + (multipliers[i + 1] - multipliers[i]) * ratio;
-            }
-        }
-        return 0.10D;
     }
 
     private double economyPriceAdjustment(VillageSavedData.Village village, ItemStack result) {
