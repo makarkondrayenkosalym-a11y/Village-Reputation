@@ -6,6 +6,7 @@ import com.villagereputation.entity.ModEntities;
 import com.villagereputation.reputation.ReputationFeedback;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.network.NetworkHandler;
+import com.villagereputation.network.TravelPacket;
 import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
@@ -100,6 +101,13 @@ public final class VillageSystems {
     private final Map<String, Long> alarmCooldowns = new HashMap<>();
     private final Map<String, Long> residentCheckTicks = new HashMap<>();
     private final Map<String, Long> gatheringDays = new HashMap<>();
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            TravelPacket.tickPending(event.getServer());
+        }
+    }
 
     @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
