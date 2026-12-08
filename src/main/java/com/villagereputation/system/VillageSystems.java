@@ -7,6 +7,9 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.PoiTypeTags;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -331,28 +334,18 @@ public final class VillageSystems {
     }
 
     private boolean nearBed(ServerLevel level, BlockPos pos, int radius) {
-        return hasNearbyBlock(level, pos, radius, 4, state -> state.is(BlockTags.BEDS));
+        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
+                pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
     private boolean nearComposter(ServerLevel level, BlockPos pos, int radius) {
-        return hasNearbyBlock(level, pos, radius, 4, state -> state.is(Blocks.COMPOSTER));
+        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.FARMER),
+                pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
     private boolean nearVillageAnchor(ServerLevel level, BlockPos pos, int radius) {
-        return hasNearbyBlock(level, pos, radius, 5, state ->
-                state.is(BlockTags.BEDS) || isWorkstation(state.getBlock()) || state.is(Blocks.BELL));
-    }
-
-    private boolean hasNearbyBlock(ServerLevel level, BlockPos center, int radius, int vertical,
-                                   java.util.function.Predicate<BlockState> predicate) {
-        for (int x = -radius; x <= radius; x++) {
-            for (int y = -vertical; y <= vertical; y++) {
-                for (int z = -radius; z <= radius; z++) {
-                    if (predicate.test(level.getBlockState(center.offset(x, y, z)))) return true;
-                }
-            }
-        }
-        return false;
+        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypeTags.VILLAGE),
+                pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
     private boolean isMatureCrop(BlockState state) {
