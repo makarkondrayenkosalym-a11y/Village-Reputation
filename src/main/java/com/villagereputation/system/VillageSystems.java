@@ -612,7 +612,9 @@ public final class VillageSystems {
         if (level.dimension() == Level.OVERWORLD) {
             data.processForgiveness(gameTime, ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
         }
-        if (data.eventsEnabled() && gameTime % 100L == 0L) runDailyEvents(level, data);
+        if (gameTime % 100L == 0L && level.getDayTime() % 24000L == 0L) {
+            runDailyEvents(level, data);
+        }
         if (gameTime % 200L != 0L) return;
         if (data.restorationEnabled()) processRepairs(level, data);
     }
@@ -624,7 +626,7 @@ public final class VillageSystems {
             village.setLastEventDay(day);
             data.markChanged();
             advanceDailyEconomy(village, data);
-            if (level.random.nextFloat() > 0.34F) continue;
+            if (!data.eventsEnabled() || level.random.nextFloat() > 0.34F) continue;
 
             String message;
             switch (level.random.nextInt(5)) {
