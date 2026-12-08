@@ -82,14 +82,14 @@ public final class VillageSystems {
     // Keep guard path requests local: long, repeatedly recalculated cross-chunk paths are fragile and expensive.
     private static final double MAX_GUARD_CHASE_DISTANCE_SQR = 64.0D * 64.0D;
     private static final long GUARD_PATH_REFRESH_TICKS = 20L;
+    private static final long ZOMBIE_ALARM_COOLDOWN_TICKS = 20L * 60L * 5L;
+    private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
     private final Map<String, Long> dispositionCooldowns = new HashMap<>();
     private final Map<String, Long> alarmCooldowns = new HashMap<>();
-    private final Map<String, Long> alertDefenseUntil = new HashMap<>();
-    private final Map<String, BlockPos> alertBellPositions = new HashMap<>();
     private final Map<String, Long> residentCheckTicks = new HashMap<>();
     private final Map<String, Long> gatheringDays = new HashMap<>();
 
@@ -300,6 +300,59 @@ public final class VillageSystems {
 
         long now = level.getGameTime();
         long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
+        CompoundTag guardData = guard.getPersistentData();
+
+        // Exactly one guard receives this order for a village alarm. It rings once,
+        // then follows the zombie that triggered the alarm instead of rallying at the bell.
+        if (guardData.hasUUID("vr_alarm_target")) {
+            long alarmUntil = guardData.getLong("vr_alarm_until");
+            if (now > alarmUntil) {
+                clearZombieAlarm(guard);
+            } else {
+                if (guardData.getBoolean("vr_alarm_ring_pending")) {
+                    guardData.putBoolean("vr_alarm_ring_pending", false);
+                    BlockPos alarmBell = BlockPos.of(guardData.getLong("vr_alarm_bell_pos"));
+                    if (level.hasChunkAt(alarmBell)) {
+                        BlockState bellState = level.getBlockState(alarmBell);
+                        if (bellState.getBlock() instanceof BellBlock bellBlock) {
+                            bellBlock.attemptToRing(level, alarmBell, Direction.UP);
+                            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, alarmBell.getX() + 0.5D,
+                                    alarmBell.getY() + 1.2D, alarmBell.getZ() + 0.5D,
+                                    10, 0.8D, 0.5D, 0.8D, 0.02D);
+                        }
+                    }
+                }
+
+                UUID alarmTargetId = guardData.getUUID("vr_alarm_target");
+                Zombie alarmTarget = level.getEntitiesOfClass(Zombie.class,
+                                guard.getBoundingBox().inflate(64.0D, 32.0D, 64.0D),
+                                candidate -> candidate.isAlive() && candidate.getUUID().equals(alarmTargetId))
+                        .stream().findFirst().orElse(null);
+                if (alarmTarget == null
+                        || guard.distanceToSqr(alarmTarget) > MAX_GUARD_CHASE_DISTANCE_SQR) {
+                    clearZombieAlarm(guard);
+                } else {
+                    double distance = guard.distanceToSqr(alarmTarget);
+                    if (role.equals("archer") && distance > 25.0D
+                            && guard.hasLineOfSight(alarmTarget)) {
+                        ItemStack arrows = guard.getOffhandItem();
+                        if (arrows.is(Items.ARROW) && !arrows.isEmpty() && now >= nextAttack) {
+                            fireGuardArrow(level, guard, alarmTarget, arrows);
+                            guardData.putLong("vr_next_attack", now + 28L);
+                        } else {
+                            moveGuardTo(guard, alarmTarget, 1.25D);
+                        }
+                    } else {
+                        moveGuardTo(guard, alarmTarget, role.equals("archer") ? 1.0D : 1.35D);
+                        if (distance <= 4.0D && now >= nextAttack) {
+                            attackWithGuardWeapon(guard, alarmTarget);
+                            guardData.putLong("vr_next_attack", now + 16L);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
 
         if (guard.getPersistentData().hasUUID("vr_retaliation_target")) {
             UUID attackerId = guard.getPersistentData().getUUID("vr_retaliation_target");
@@ -451,24 +504,6 @@ public final class VillageSystems {
             warnPlayerToLeave(level, village, unwantedPlayer, now);
             moveGuardTo(guard, unwantedPlayer, 1.0D);
             return;
-        }
-
-        String alarmKey = level.dimension().location() + ":" + village.id();
-        BlockPos alarmBell = alertBellPositions.get(alarmKey);
-        long alarmUntil = alertDefenseUntil.getOrDefault(alarmKey, 0L);
-        if (alarmBell != null && now >= alarmUntil) {
-            alertBellPositions.remove(alarmKey);
-            alertDefenseUntil.remove(alarmKey);
-            alarmBell = null;
-        }
-        if (alarmBell != null && now < alarmUntil) {
-            double rallyDistance = guard.distanceToSqr(
-                    alarmBell.getX() + 0.5D, alarmBell.getY(), alarmBell.getZ() + 0.5D);
-            if (rallyDistance > 16.0D) {
-                moveGuardTo(guard, alarmBell.getX() + 0.5D,
-                        alarmBell.getY(), alarmBell.getZ() + 0.5D, 1.2D);
-                return;
-            }
         }
 
         List<Monster> targets = level.getEntitiesOfClass(Monster.class,
@@ -1532,28 +1567,64 @@ public final class VillageSystems {
         long now = level.getGameTime();
         String key = level.dimension().location() + ":" + village.id();
         if (now < alarmCooldowns.getOrDefault(key, 0L)) return;
-        alarmCooldowns.put(key, now + 1200L);
+        alarmCooldowns.put(key, now + ZOMBIE_ALARM_COOLDOWN_TICKS);
 
-        AABB search = new AABB(village.center()).inflate(32.0D, 10.0D, 32.0D);
-        BlockPos bell = BlockPos.betweenClosedStream(search)
-                // betweenClosedStream reuses a MutableBlockPos; copy each candidate before min() retains it.
-                .map(BlockPos::immutable)
-                .filter(pos -> level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.BELL))
-                .min(Comparator.comparingDouble(pos -> pos.distToCenterSqr(
-                        village.center().getX() + 0.5D, village.center().getY() + 0.5D,
-                        village.center().getZ() + 0.5D)))
-                .orElse(null);
-        if (bell != null) {
-            BlockState bellState = level.getBlockState(bell);
-            if (bellState.getBlock() instanceof BellBlock bellBlock) {
-                alertBellPositions.put(key, bell);
-                alertDefenseUntil.put(key, now + 300L);
-                bellBlock.attemptToRing(level, bell, Direction.UP);
-                level.sendParticles(ParticleTypes.ANGRY_VILLAGER, bell.getX() + 0.5D,
-                        bell.getY() + 1.2D, bell.getZ() + 0.5D, 10, 0.8D, 0.5D, 0.8D, 0.02D);
-            } else {
-                // A bell may be removed between discovery and use; never cast an arbitrary block.
-                bell = null;
+        GuardEntity responder = null;
+        BlockPos bell = null;
+        if (data.guardsEnabled()) {
+            ensureGuards(level, data, village);
+
+            AABB guardArea = new AABB(zombie.blockPosition()).inflate(64.0D, 32.0D, 64.0D);
+            List<GuardEntity> guards = level.getEntitiesOfClass(GuardEntity.class, guardArea,
+                    candidate -> candidate.isAlive()
+                            && village.id().equals(candidate.getPersistentData().getString("vr_village_id")));
+            responder = guards.stream()
+                    .filter(candidate -> {
+                        CompoundTag tag = candidate.getPersistentData();
+                        return !tag.hasUUID("vr_alarm_target")
+                                && !tag.hasUUID("vr_pursuit_target")
+                                && !tag.hasUUID("vr_zero_target")
+                                && !tag.hasUUID("vr_expel_target")
+                                && !tag.hasUUID("vr_retaliation_target");
+                    })
+                    .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(zombie)))
+                    .orElseGet(() -> guards.stream()
+                            .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(zombie)))
+                            .orElse(null));
+
+            if (responder != null) {
+                AABB bellSearch = new AABB(village.center()).inflate(32.0D, 10.0D, 32.0D);
+                bell = BlockPos.betweenClosedStream(bellSearch)
+                        // betweenClosedStream reuses a MutableBlockPos; copy candidates before retaining one.
+                        .map(BlockPos::immutable)
+                        .filter(pos -> level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.BELL))
+                        .min(Comparator.comparingDouble(pos -> pos.distToCenterSqr(
+                                village.center().getX() + 0.5D, village.center().getY() + 0.5D,
+                                village.center().getZ() + 0.5D)))
+                        .orElse(null);
+
+                CompoundTag tag = responder.getPersistentData();
+                // Give this alarm priority over any previous guard order, but do not modify other guards.
+                tag.remove("vr_retaliation_target");
+                tag.remove("vr_retaliation_until");
+                tag.remove("vr_retaliation_village");
+                tag.remove("vr_pursuit_target");
+                tag.remove("vr_pursuit_until");
+                tag.remove("vr_pursuit_village");
+                tag.remove("vr_zero_target");
+                tag.remove("vr_zero_target_village");
+                tag.remove("vr_expel_target");
+                tag.remove("vr_expel_village");
+                responder.getNavigation().stop();
+                tag.putUUID("vr_alarm_target", zombie.getUUID());
+                tag.putLong("vr_alarm_until", now + ZOMBIE_RESPONSE_TICKS);
+                tag.putLong("vr_next_path_refresh", 0L);
+                tag.putBoolean("vr_alarm_ring_pending", bell != null);
+                if (bell != null) {
+                    tag.putLong("vr_alarm_bell_pos", bell.asLong());
+                } else {
+                    tag.remove("vr_alarm_bell_pos");
+                }
             }
         }
 
@@ -1565,16 +1636,33 @@ public final class VillageSystems {
             resident.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.8F);
         }
 
-        data.addNews(village, bell == null
-                ? "Зомби замечен рядом с деревней! Жители подняли тревогу"
-                : "Зомби замечен рядом с деревней — прозвучал тревожный колокол!");
+        boolean willRing = responder != null && bell != null;
+        String news = willRing
+                ? "Зомби замечен рядом с деревней — один страж подал тревогу и вступил в бой"
+                : responder != null
+                    ? "Зомби замечен рядом с деревней — страж отправился на помощь"
+                    : "Зомби замечен рядом с деревней! Жители подняли тревогу";
+        data.addNews(village, news);
+
         for (ServerPlayer player : level.players()) {
             if (isWithinVillageCenter(player, village, 64.0D)) {
-                player.displayClientMessage(Component.literal(bell == null
-                        ? "§c⚠ Зомби рядом с деревней! Жители подняли тревогу!"
-                        : "§c⚠ ТРЕВОГА! Жители заметили зомби — звонит колокол!"), false);
+                String message = willRing
+                        ? "§c⚠ ТРЕВОГА! Один страж звонит в колокол и идёт сражаться с зомби!"
+                        : responder != null
+                            ? "§c⚠ ТРЕВОГА! Страж отправился сражаться с зомби!"
+                            : "§c⚠ Зомби рядом с деревней! Жители подняли тревогу!";
+                player.displayClientMessage(Component.literal(message), false);
             }
         }
+    }
+
+    private void clearZombieAlarm(GuardEntity guard) {
+        CompoundTag tag = guard.getPersistentData();
+        tag.remove("vr_alarm_target");
+        tag.remove("vr_alarm_until");
+        tag.remove("vr_alarm_ring_pending");
+        tag.remove("vr_alarm_bell_pos");
+        guard.getNavigation().stop();
     }
 
     private boolean guideVillagerToShelter(ServerLevel level, Villager villager) {
@@ -1646,6 +1734,7 @@ public final class VillageSystems {
         VillagerLifecycle.initialize(newcomer, now);
         if (level.addFreshEntity(newcomer)) {
             data.registerVillager(level, newcomer);
+            newcomer.getPersistentData().putBoolean("vr_village_registered", true);
             data.addNews(village, "В деревне поселился новый житель");
             village.adjustEconomy(1, 1, 0, 1);
         }
