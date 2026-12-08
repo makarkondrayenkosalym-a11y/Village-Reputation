@@ -390,7 +390,7 @@ public final class VillageSystems {
             if (unwanted == null) return;
             if (unwanted.serverLevel() != level || !village.id().equals(unwantedVillage)
                     || !ExpulsionPolicy.shouldWarn(village.getReputation(unwantedId))
-                    || !isWithinVillageCenter(unwanted, village, EXPEL_EXIT_RADIUS)) {
+                    || distanceFromVillageCenter(unwanted, village) > EXPEL_EXIT_RADIUS) {
                 guard.getPersistentData().remove("vr_expel_target");
                 guard.getPersistentData().remove("vr_expel_village");
             } else {
@@ -674,22 +674,6 @@ public final class VillageSystems {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
             int bravery = VillagerPersonality.bravery(villager);
-            if (reputation > 0 && reputation <= 10 && bravery >= 60
-                    && !villager.isBaby() && distance <= 10.0D
-                    && isWithinVillageCenter(player, village, EXPEL_EXIT_RADIUS)) {
-                beginExpulsion(player, village);
-                String expelAttackKey = "vr_expulsion_villager_next_attack_" + playerKey;
-                if (expulsionHits(player, village) < EXPEL_MAX_HITS
-                        && now >= villager.getPersistentData().getLong(expelAttackKey)) {
-                    villager.getPersistentData().putLong(expelAttackKey, now + 80L);
-                    villager.swing(InteractionHand.MAIN_HAND);
-                    player.hurt(level.damageSources().mobAttack(villager), 1.5F);
-                    registerExpulsionHit(player, village);
-                    villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
-                    player.displayClientMessage(Component.literal("§cЖитель ударил тебя! Уходи из деревни."), true);
-                    return;
-                }
-            }
 
             if (reputation == 0 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
                 String attackKey = "vr_villager_next_attack_" + playerKey;
@@ -705,7 +689,7 @@ public final class VillageSystems {
                 }
             }
 
-            if (reputation <= 10 && VillagerPersonality.friendliness(villager) <= 42) {
+            if (reputation < 20 && VillagerPersonality.friendliness(villager) <= 42) {
                 String phraseKey = "vr_enemy_phrase_next_" + playerKey;
                 if (now >= villager.getPersistentData().getLong(phraseKey)) {
                     String[] phrases = {
@@ -1656,7 +1640,7 @@ public final class VillageSystems {
                     + amounts[choice] + " " + orderItemName(items[choice])
                     + ". Награда: +" + rewards[choice] + " репутации и улучшение запасов."
                     + " Сдача: Shift + ПКМ по взрослому жителю. Срок — 2 игровых дня."), false);
-            village.addNews(village, "Жители попросили игрока помочь с припасами");
+            data.addNews(village, "Жители попросили игрока помочь с припасами");
         }
     }
 
