@@ -19,6 +19,7 @@ public final class ClientVillageData {
     public static String reputationHistory = "";
     public static String stockSummary = "";
     public static String orderSummary = "";
+    public static String visitedVillages = "";
     public static boolean guardsEnabled = true;
     public static boolean eventsEnabled = true;
     public static boolean restorationEnabled = true;
@@ -41,6 +42,7 @@ public final class ClientVillageData {
         reputationHistory = packet.reputationHistory();
         stockSummary = packet.stockSummary();
         orderSummary = packet.orderSummary();
+        visitedVillages = packet.visitedVillages();
         guardsEnabled = packet.guardsEnabled();
         eventsEnabled = packet.eventsEnabled();
         restorationEnabled = packet.restorationEnabled();
