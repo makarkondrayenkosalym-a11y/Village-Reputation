@@ -180,9 +180,12 @@ public final class VillageSystems {
             village.addStock(itemId, 1);
             data.changeReputation(village, owner, reward, level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
             village.adjustEconomy(1, 1, 0, 2);
+            int friendliness = VillagerPersonality.friendliness(villager);
+            int giftParticles = 4 + friendliness / 20;
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
-                    villager.getZ(), 6, 0.35D, 0.35D, 0.35D, 0.02D);
-            VillagerPersonality.remember(villager, owner, Math.max(2, reward * 3));
+                    villager.getZ(), giftParticles, 0.35D, 0.35D, 0.35D, 0.02D);
+            villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_CELEBRATE, 0.55F, 0.9F + friendliness / 500.0F);
+            VillagerPersonality.remember(villager, owner, Math.max(2, reward * 2 + friendliness / 20));
             data.addNews(village, "Житель получил подарок");
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
             if (player != null) player.displayClientMessage(
@@ -264,7 +267,9 @@ public final class VillageSystems {
         List<Villager> friends = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(4.0D),
                 other -> other != villager);
         int sociability = VillagerPersonality.sociability(villager);
-        if (friends.isEmpty() || level.random.nextInt(100) >= Math.max(5, sociability / 4)) return;
+        int friendliness = VillagerPersonality.friendliness(villager);
+        int socialChance = Math.min(85, 5 + sociability / 3 + friendliness / 6);
+        if (friends.isEmpty() || level.random.nextInt(100) >= socialChance) return;
         Villager other = friends.get(level.random.nextInt(friends.size()));
         VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 1);
     }
@@ -602,8 +607,15 @@ public final class VillageSystems {
             switch (level.random.nextInt(5)) {
                 case 0 -> {
                     message = "В деревне хороший урожай";
-                    village.adjustEconomy(12, 3, 0, 4);
-                    village.addStock("minecraft:wheat", 8);
+                    AABB farmArea = new AABB(village.center()).inflate(96.0D, 24.0D, 96.0D);
+                    List<Villager> farmers = level.getEntitiesOfClass(Villager.class, farmArea,
+                            resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER);
+                    int averageDiligence = farmers.isEmpty() ? 50
+                            : (int) farmers.stream().mapToInt(VillagerPersonality::diligence).average().orElse(50);
+                    int harvest = 5 + averageDiligence / 20;
+                    village.adjustEconomy(harvest, 3, 0, 4);
+                    village.addStock("minecraft:wheat", harvest);
+                    village.addStock("minecraft:bread", Math.max(1, harvest / 3));
                 }
                 case 1 -> {
                     message = "В деревне не хватает еды";

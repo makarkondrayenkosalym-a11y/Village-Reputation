@@ -47,7 +47,7 @@ public final class VillageSavedData extends SavedData {
 
         for (Village candidate : villages.values()) {
             if (!candidate.dimension.equals(dimension)) continue;
-            double distance = candidate.center().distToCenterSqr(pos);
+            double distance = candidate.center().distToCenterSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
             if (distance < bestDistance) {
                 closest = candidate;
                 bestDistance = distance;
@@ -200,7 +200,7 @@ public final class VillageSavedData extends SavedData {
         private double x;
         private double y;
         private double z;
-        private int centerSamples = 1;
+        private int centerSamples = 0;
         private long lastSeen;
         private final Set<UUID> residents = new LinkedHashSet<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
@@ -396,7 +396,7 @@ public final class VillageSavedData extends SavedData {
             village.x = tag.getDouble("x");
             village.y = tag.getDouble("y");
             village.z = tag.getDouble("z");
-            village.centerSamples = Math.max(1, tag.getInt("centerSamples"));
+            village.centerSamples = Math.max(0, tag.getInt("centerSamples"));
             village.lastSeen = tag.getLong("lastSeen");
             village.food = clamp(tag.getInt("food"), 0, 100);
             village.wealth = clamp(tag.getInt("wealth"), 0, 100);
