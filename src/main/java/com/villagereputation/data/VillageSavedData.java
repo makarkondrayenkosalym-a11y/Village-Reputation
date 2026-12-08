@@ -7,6 +7,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.PoiTypeTags;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.Level;
@@ -42,12 +45,18 @@ public final class VillageSavedData extends SavedData {
     public Village registerVillager(ServerLevel level, Villager villager) {
         String dimension = level.dimension().location().toString();
         BlockPos pos = villager.blockPosition();
+        List<BlockPos> villagePois = level.getPoiManager()
+                .getInRange(holder -> holder.is(PoiTypeTags.VILLAGE), pos, 96, PoiManager.Occupancy.ANY)
+                .map(PoiRecord::getPos)
+                .toList();
+        BlockPos detectedCenter = villagePois.isEmpty() ? pos : averagePosition(villagePois);
+
         Village closest = null;
         double bestDistance = 128.0D * 128.0D;
-
         for (Village candidate : villages.values()) {
             if (!candidate.dimension.equals(dimension)) continue;
-            double distance = candidate.center().distToCenterSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
+            double distance = candidate.center().distToCenterSqr(
+                    detectedCenter.getX() + 0.5D, detectedCenter.getY() + 0.5D, detectedCenter.getZ() + 0.5D);
             if (distance < bestDistance) {
                 closest = candidate;
                 bestDistance = distance;
@@ -55,12 +64,28 @@ public final class VillageSavedData extends SavedData {
         }
 
         if (closest == null) {
-            closest = new Village(UUID.randomUUID().toString(), dimension, pos);
+            closest = new Village(UUID.randomUUID().toString(), dimension, detectedCenter);
             villages.put(closest.id, closest);
         }
-        closest.observe(villager.getUUID(), pos, level.getGameTime(), villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()));
+        closest.observe(villager.getUUID(), pos, level.getGameTime(),
+                villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()),
+                villagePois.isEmpty());
+        if (!villagePois.isEmpty()) closest.updateCenterFromPois(villagePois);
         setDirty();
         return closest;
+    }
+
+    private static BlockPos averagePosition(List<BlockPos> positions) {
+        long x = 0;
+        long y = 0;
+        long z = 0;
+        for (BlockPos pos : positions) {
+            x += pos.getX();
+            y += pos.getY();
+            z += pos.getZ();
+        }
+        int count = Math.max(1, positions.size());
+        return BlockPos.containing(x / (double) count, y / (double) count, z / (double) count);
     }
 
     public void unregisterVillager(ResourceKey<Level> dimension, BlockPos pos, UUID villagerId) {
@@ -236,16 +261,34 @@ public final class VillageSavedData extends SavedData {
             stock.put("minecraft:bread", 8);
         }
 
-        private void observe(UUID villagerId, BlockPos pos, long gameTime, String name, String profession) {
+        private void observe(UUID villagerId, BlockPos pos, long gameTime,
+                             String name, String profession, boolean updateCenterFromResidents) {
             if (residents.add(villagerId)) {
                 centerSamples++;
-                x += (pos.getX() - x) / centerSamples;
-                y += (pos.getY() - y) / centerSamples;
-                z += (pos.getZ() - z) / centerSamples;
+                if (updateCenterFromResidents) {
+                    x += (pos.getX() - x) / centerSamples;
+                    y += (pos.getY() - y) / centerSamples;
+                    z += (pos.getZ() - z) / centerSamples;
+                }
             }
             residentNames.put(villagerId, name);
             residentProfessions.put(villagerId, profession);
             lastSeen = gameTime;
+        }
+
+        private void updateCenterFromPois(List<BlockPos> points) {
+            if (points.isEmpty()) return;
+            long totalX = 0;
+            long totalY = 0;
+            long totalZ = 0;
+            for (BlockPos point : points) {
+                totalX += point.getX();
+                totalY += point.getY();
+                totalZ += point.getZ();
+            }
+            x = totalX / (double) points.size();
+            y = totalY / (double) points.size();
+            z = totalZ / (double) points.size();
         }
 
         private boolean removeResident(UUID villagerId) {
