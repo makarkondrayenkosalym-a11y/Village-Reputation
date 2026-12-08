@@ -36,5 +36,9 @@ public final class NetworkHandler {
         CHANNEL.sendToServer(packet);
     }
 
+    public static void sendToServer(TravelPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
     private NetworkHandler() {}
 }
