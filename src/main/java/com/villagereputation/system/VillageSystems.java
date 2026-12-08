@@ -7,6 +7,7 @@ import com.villagereputation.reputation.ReputationFeedback;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.network.VillageSyncPacket;
+import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.villagers.VillagerLifecycle;
