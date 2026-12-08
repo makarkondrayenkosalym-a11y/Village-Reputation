@@ -899,8 +899,7 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onTradeWithVillager(TradeWithVillagerEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)
-                || !(event.getAbstractVillager() instanceof Villager villager)
-                || villager instanceof GuardEntity) return;
+                || !(event.getAbstractVillager() instanceof Villager villager)) return;
 
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
@@ -972,7 +971,7 @@ public final class VillageSystems {
             if (nearbyVillage == null) return;
             boolean protectedVillagerNearby = !level.getEntitiesOfClass(Villager.class,
                     new AABB(victim.blockPosition()).inflate(10.0D),
-                    resident -> !(resident instanceof GuardEntity)).isEmpty();
+                    resident -> true).isEmpty();
             if (protectedVillagerNearby) {
                 ReputationFeedback.change(level, data, nearbyVillage, player.getUUID(), player, 3,
                         level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
