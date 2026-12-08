@@ -98,8 +98,14 @@ public final class VillageSystems {
 
     @SubscribeEvent
     public void onLivingTick(LivingEvent.LivingTickEvent event) {
-        if (!(event.getEntity() instanceof Villager villager) || !(villager.level() instanceof ServerLevel level)) return;
-        if (villager.tickCount % 10 != 0) return;
+        LivingEntity entity = event.getEntity();
+        if (!(entity.level() instanceof ServerLevel level) || entity.tickCount % 10 != 0) return;
+
+        if (entity instanceof net.minecraft.world.entity.animal.IronGolem golem) {
+            processGolemHostility(level, golem);
+            return;
+        }
+        if (!(entity instanceof Villager villager)) return;
 
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
@@ -110,6 +116,39 @@ public final class VillageSystems {
         processGifts(level, data, villager, village);
         spreadRumor(level, villager);
         if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
+    }
+
+    private void processGolemHostility(ServerLevel level, net.minecraft.world.entity.animal.IronGolem golem) {
+        VillageSavedData data = VillageSavedData.get(level);
+        if (golem.tickCount % 20 != 0) return;
+
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), golem.blockPosition(), data.villageRadius());
+        if (village == null) return;
+
+        if (golem.getTarget() instanceof ServerPlayer currentTarget) {
+            if (!currentTarget.isAlive()
+                    || currentTarget.distanceToSqr(golem) > 24.0D * 24.0D
+                    || village.getReputation(currentTarget.getUUID()) > 10) {
+                golem.setTarget(null);
+            }
+        } else if (golem.getTarget() != null) {
+            return;
+        }
+
+        if (golem.getTarget() != null) return;
+        List<ServerPlayer> enemies = level.getEntitiesOfClass(ServerPlayer.class,
+                golem.getBoundingBox().inflate(12.0D),
+                player -> player.isAlive() && village.getReputation(player.getUUID()) <= 10);
+        if (enemies.isEmpty()) return;
+
+        ServerPlayer nearest = enemies.stream()
+                .min(Comparator.comparingDouble(golem::distanceToSqr))
+                .orElse(null);
+        if (nearest != null) {
+            golem.setTarget(nearest);
+            data.addNews(village, "Железный голем заметил врага деревни");
+        }
     }
 
     private void guardCombat(ServerLevel level, VillageSavedData data, VillageSavedData.Village village, Villager guard) {

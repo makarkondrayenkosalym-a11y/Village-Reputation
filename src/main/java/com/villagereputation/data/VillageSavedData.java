@@ -238,7 +238,7 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
         private final Map<String, Integer> stock = new LinkedHashMap<>();
         private final Map<String, Integer> relationships = new LinkedHashMap<>();
-        private final Map<UUID, UUID> parents = new HashMap<>();
+        private final Map<String, FamilyLink> familyLinks = new LinkedHashMap<>();
         private final List<String> news = new ArrayList<>();
         private final List<RepairEntry> repairs = new ArrayList<>();
         private int food = 55;
@@ -310,7 +310,7 @@ public final class VillageSavedData extends SavedData {
         public void setLastEventDay(long day) { lastEventDay = day; }
         public List<String> latestNews() { return List.copyOf(news); }
         public int relationshipCount() { return relationships.size(); }
-        public int familyLinkCount() { return parents.size(); }
+        public int familyLinkCount() { return familyLinks.size(); }
         public List<RepairEntry> repairs() { return repairs; }
 
         public List<String> residentSummaries(int limit) {
@@ -380,7 +380,9 @@ public final class VillageSavedData extends SavedData {
         }
 
         public void addFamilyLink(UUID parent, UUID child) {
-            parents.put(child, parent);
+            if (parent.equals(child)) return;
+            String key = parent + "|" + child;
+            familyLinks.putIfAbsent(key, new FamilyLink(parent, child));
             addRelationship(parent, child, 100);
         }
 
@@ -472,10 +474,10 @@ public final class VillageSavedData extends SavedData {
             tag.put("relationships", relationshipTag);
 
             ListTag familyTag = new ListTag();
-            parents.forEach((child, parent) -> {
+            familyLinks.values().forEach(link -> {
                 CompoundTag family = new CompoundTag();
-                family.putUUID("child", child);
-                family.putUUID("parent", parent);
+                family.putUUID("child", link.child);
+                family.putUUID("parent", link.parent);
                 familyTag.add(family);
             });
             tag.put("families", familyTag);
@@ -570,7 +572,9 @@ public final class VillageSavedData extends SavedData {
             for (int i = 0; i < familyTag.size(); i++) {
                 CompoundTag family = familyTag.getCompound(i);
                 if (family.hasUUID("child") && family.hasUUID("parent")) {
-                    village.parents.put(family.getUUID("child"), family.getUUID("parent"));
+                    UUID child = family.getUUID("child");
+                    UUID parent = family.getUUID("parent");
+                    village.familyLinks.put(parent + "|" + child, new FamilyLink(parent, child));
                 }
             }
 
@@ -583,6 +587,15 @@ public final class VillageSavedData extends SavedData {
                 village.repairs.add(new RepairEntry(BlockPos.of(value.getLong("pos")), value.getString("block")));
             }
             return village;
+        }
+    }
+
+    private static final class FamilyLink {
+        private final UUID parent;
+        private final UUID child;
+        private FamilyLink(UUID parent, UUID child) {
+            this.parent = parent;
+            this.child = child;
         }
     }
 
