@@ -20,6 +20,9 @@ public final class NetworkHandler {
         CHANNEL.registerMessage(nextId++, VillageSyncPacket.class,
                 VillageSyncPacket::encode, VillageSyncPacket::decode, VillageSyncPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId++, TravelPacket.class,
+                TravelPacket::encode, TravelPacket::decode, TravelPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(nextId++, SettingsPacket.class,
                 SettingsPacket::encode, SettingsPacket::decode, SettingsPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
