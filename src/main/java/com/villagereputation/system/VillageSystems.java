@@ -512,37 +512,51 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
+
+        VillageSavedData data = VillageSavedData.get(level);
+        Entity victim = event.getEntity();
+        VillageSavedData.Village village = null;
+        boolean villagerKilled = victim instanceof Villager;
+        boolean golemKilled = victim instanceof net.minecraft.world.entity.animal.IronGolem;
+
+        if (villagerKilled || golemKilled) {
+            village = data.findNearest(level.dimension(), victim.blockPosition(), data.villageRadius());
+            if (villagerKilled && village != null) {
+                data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID());
+                village.adjustEconomy(0, -1, -4, -3);
+                data.addNews(village, "Житель деревни погиб");
+            } else if (golemKilled && village != null) {
+                village.adjustEconomy(0, -2, -8, -5);
+                data.addNews(village, "Железный голем деревни погиб");
+            }
+        }
+
         ServerPlayer player = resolvePlayerAttacker(event);
         if (player == null) return;
 
-        if (event.getEntity() instanceof Villager || event.getEntity() instanceof net.minecraft.world.entity.animal.IronGolem) {
-            if (!hasWitness(level, player, event.getEntity().blockPosition())) return;
-            boolean villagerKilled = event.getEntity() instanceof Villager;
+        if (villagerKilled || golemKilled) {
+            if (!hasWitness(level, player, victim.blockPosition()) || village == null) return;
             int penalty = villagerKilled ? 30 : 25;
-            VillageSavedData data = VillageSavedData.get(level);
-            VillageSavedData.Village village = data.findNearest(level.dimension(), event.getEntity().blockPosition(), data.villageRadius());
-            if (village == null) return;
-            if (villagerKilled && event.getEntity() instanceof Villager deadVillager) {
-                data.unregisterVillager(level.dimension(), deadVillager.blockPosition(), deadVillager.getUUID());
-            }
             data.changeReputation(village, player.getUUID(), -penalty, level.getGameTime(),
                     ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
-            village.adjustEconomy(0, -3, -12, -8);
-            data.addNews(village, villagerKilled ? "Погиб житель деревни" : "Погиб железный голем");
+            markWitnesses(level, player, victim.blockPosition(), -penalty);
+            data.addNews(village, villagerKilled
+                    ? "Игрок убил жителя деревни" : "Игрок уничтожил железного голема");
             return;
         }
 
-        if (event.getEntity() instanceof Monster) {
-            VillageSavedData data = VillageSavedData.get(level);
-            VillageSavedData.Village village = data.findNearest(level.dimension(), event.getEntity().blockPosition(), data.villageRadius());
-            if (village == null) return;
+        if (victim instanceof Monster) {
+            VillageSavedData.Village nearbyVillage = data.findNearest(
+                    level.dimension(), victim.blockPosition(), data.villageRadius());
+            if (nearbyVillage == null) return;
             boolean protectedVillagerNearby = !level.getEntitiesOfClass(Villager.class,
-                    new AABB(event.getEntity().blockPosition()).inflate(10.0D)).isEmpty();
+                    new AABB(victim.blockPosition()).inflate(10.0D)).isEmpty();
             if (protectedVillagerNearby) {
-                data.changeReputation(village, player.getUUID(), 3, level.getGameTime(),
+                data.changeReputation(nearbyVillage, player.getUUID(), 3, level.getGameTime(),
                         ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
-                village.adjustEconomy(0, 0, 3, 2);
-                data.addNews(village, "Игрок помог защитить деревню");
+                nearbyVillage.adjustEconomy(0, 0, 3, 2);
+                markWitnesses(level, player, victim.blockPosition(), 3);
+                data.addNews(nearbyVillage, "Игрок помог защитить деревню");
             }
         }
     }
