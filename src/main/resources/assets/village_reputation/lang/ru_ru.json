@@ -36,5 +36,7 @@
   "village_reputation.status.neutral": "Нейтральный",
   "village_reputation.status.friend": "Друг",
   "village_reputation.status.respected": "Уважаемый",
-  "village_reputation.status.hero": "Герой"
+  "village_reputation.status.hero": "Герой",
+  "village_reputation.creative_settings_only": "Настройки мода доступны только в творческом режиме",
+  "entity.village_reputation.guard": "Деревенский страж"
 }

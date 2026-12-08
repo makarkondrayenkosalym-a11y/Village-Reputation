@@ -34,6 +34,11 @@ public final class SettingsPacket {
         context.enqueueWork(() -> {
             ServerPlayer player = context.getSender();
             if (player != null) {
+                if (!player.isCreative()) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "village_reputation.creative_settings_only"), true);
+                    return;
+                }
                 VillageSavedData data = VillageSavedData.get(player.serverLevel());
                 if (packet.key.equals("radius")) {
                     data.setVillageRadius(packet.value);

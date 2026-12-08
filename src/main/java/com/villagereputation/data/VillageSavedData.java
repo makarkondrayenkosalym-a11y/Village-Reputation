@@ -194,6 +194,19 @@ public final class VillageSavedData extends SavedData {
         return true;
     }
 
+    public boolean acceptTrade(Village village, UUID playerId, long day) {
+        if (village == null) return false;
+        TradeUsage usage = village.tradeUsage.computeIfAbsent(playerId, ignored -> new TradeUsage());
+        if (usage.day != day) {
+            usage.day = day;
+            usage.count = 0;
+        }
+        if (usage.count >= 5) return false;
+        usage.count++;
+        setDirty();
+        return true;
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag) {
         tag.putBoolean("guardsEnabled", guardsEnabled);
@@ -236,6 +249,7 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
+        private final Map<UUID, TradeUsage> tradeUsage = new HashMap<>();
         private final Map<String, Integer> stock = new LinkedHashMap<>();
         private final Map<String, Integer> relationships = new LinkedHashMap<>();
         private final Map<String, FamilyLink> familyLinks = new LinkedHashMap<>();
@@ -460,6 +474,16 @@ public final class VillageSavedData extends SavedData {
             });
             tag.put("giftUsage", giftTag);
 
+            ListTag tradeTag = new ListTag();
+            tradeUsage.forEach((uuid, usage) -> {
+                CompoundTag value = new CompoundTag();
+                value.putUUID("player", uuid);
+                value.putLong("day", usage.day);
+                value.putInt("count", usage.count);
+                tradeTag.add(value);
+            });
+            tag.put("tradeUsage", tradeTag);
+
             CompoundTag stockTag = new CompoundTag();
             stock.forEach(stockTag::putInt);
             tag.put("stock", stockTag);
@@ -559,6 +583,16 @@ public final class VillageSavedData extends SavedData {
                 village.giftUsage.put(value.getUUID("player"), usage);
             }
 
+            ListTag tradeTag = tag.getList("tradeUsage", Tag.TAG_COMPOUND);
+            for (int i = 0; i < tradeTag.size(); i++) {
+                CompoundTag value = tradeTag.getCompound(i);
+                if (!value.hasUUID("player")) continue;
+                TradeUsage usage = new TradeUsage();
+                usage.day = value.getLong("day");
+                usage.count = value.getInt("count");
+                village.tradeUsage.put(value.getUUID("player"), usage);
+            }
+
             CompoundTag stockTag = tag.getCompound("stock");
             for (String key : stockTag.getAllKeys()) village.stock.put(key, Math.max(0, stockTag.getInt(key)));
 
@@ -615,6 +649,11 @@ public final class VillageSavedData extends SavedData {
     }
 
     private static final class GiftUsage {
+        private long day = -1;
+        private int count;
+    }
+
+    private static final class TradeUsage {
         private long day = -1;
         private int count;
     }

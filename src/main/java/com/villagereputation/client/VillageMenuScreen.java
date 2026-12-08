@@ -40,15 +40,19 @@ public final class VillageMenuScreen extends Screen {
                     .bounds(left + 8 + i * 81, top + 27, 78, 20).build());
         }
 
-        addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 185));
-        addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 90, top + 185));
-        addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 172, top + 185));
-        addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 254, top + 185));
+        boolean canEditSettings = Minecraft.getInstance().player != null
+                && Minecraft.getInstance().player.isCreative();
+        if (canEditSettings) {
+            addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 185));
+            addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 90, top + 185));
+            addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 172, top + 185));
+            addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 254, top + 185));
 
-        addRenderableWidget(Button.builder(Component.literal("-50"),
-                button -> changeRadius(-50)).bounds(left + 248, top + 157, 36, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("+50"),
-                button -> changeRadius(50)).bounds(left + 288, top + 157, 36, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("-50"),
+                    button -> changeRadius(-50)).bounds(left + 248, top + 157, 36, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("+50"),
+                    button -> changeRadius(50)).bounds(left + 288, top + 157, 36, 20).build());
+        }
         addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"), button -> onClose())
                 .bounds(this.width / 2 - 48, top + 216, 96, 20).build());
     }
@@ -106,6 +110,10 @@ public final class VillageMenuScreen extends Screen {
         }
         graphics.drawString(font, Component.translatable("village_reputation.radius", ClientVillageData.villageRadius),
                 left + 16, top + 162, 0xCAD4DE);
+        if (Minecraft.getInstance().player == null || !Minecraft.getInstance().player.isCreative()) {
+            graphics.drawCenteredString(font, Component.translatable("village_reputation.creative_settings_only"),
+                    this.width / 2, top + 191, 0xE2B66A);
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
