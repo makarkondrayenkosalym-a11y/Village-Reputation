@@ -143,6 +143,16 @@ public final class VillageSavedData extends SavedData {
         setDirty();
     }
 
+    public void recordRelationship(Village village, UUID first, UUID second, int amount) {
+        if (village == null) return;
+        village.addRelationship(first, second, amount);
+        setDirty();
+    }
+
+    public void markChanged() {
+        setDirty();
+    }
+
     public boolean acceptGift(Village village, UUID playerId, long day) {
         if (village == null) return false;
         GiftUsage usage = village.giftUsage.computeIfAbsent(playerId, ignored -> new GiftUsage());

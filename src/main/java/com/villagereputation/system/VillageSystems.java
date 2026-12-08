@@ -129,6 +129,7 @@ public final class VillageSystems {
             ItemStack arrows = guard.getOffhandItem();
             if (!arrows.is(Items.ARROW) || arrows.isEmpty()) {
                 if (village.consumeStock("minecraft:arrow", 8)) {
+                    data.markChanged();
                     guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
                 } else {
                     return;
@@ -255,7 +256,7 @@ public final class VillageSystems {
                 other -> other != villager);
         if (friends.isEmpty() || level.random.nextInt(5) != 0) return;
         Villager other = friends.get(level.random.nextInt(friends.size()));
-        village.addRelationship(villager.getUUID(), other.getUUID(), 1);
+        VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 1);
     }
 
     @SubscribeEvent
@@ -596,6 +597,7 @@ public final class VillageSystems {
         for (VillageSavedData.Village village : data.villages()) {
             if (!village.dimension().equals(level.dimension().location().toString()) || village.lastEventDay() >= day) continue;
             village.setLastEventDay(day);
+            data.markChanged();
             if (level.random.nextFloat() > 0.34F) continue;
 
             String message;
@@ -639,6 +641,7 @@ public final class VillageSystems {
             if (!level.hasChunkAt(entry.pos)) continue;
             if (!level.getBlockState(entry.pos).isAir()) {
                 village.removeRepair(entry);
+                data.markChanged();
                 continue;
             }
             ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
@@ -650,6 +653,7 @@ public final class VillageSystems {
                     && !withdrawFromNearbyContainer(level, entry.pos, entry.blockId)) continue;
             level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
             village.removeRepair(entry);
+            data.markChanged();
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D, entry.pos.getY() + 0.7D,
                     entry.pos.getZ() + 0.5D, 3, 0.3D, 0.2D, 0.3D, 0.01D);
         }
