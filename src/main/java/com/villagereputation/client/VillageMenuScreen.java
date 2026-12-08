@@ -47,10 +47,10 @@ public final class VillageMenuScreen extends Screen {
         boolean canEditSettings = Minecraft.getInstance().player != null
                 && Minecraft.getInstance().player.isCreative();
         if (canEditSettings) {
-            addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 211));
-            addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 89, top + 211));
-            addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 170, top + 211));
-            addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 211));
+            addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 235));
+            addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 89, top + 235));
+            addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 170, top + 235));
+            addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 235));
 
             addRenderableWidget(Button.builder(Component.literal("−50"),
                     button -> changeRadius(-50)).bounds(left + 245, top + 209, 38, 20).build());

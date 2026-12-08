@@ -344,8 +344,6 @@ public final class VillageSavedData extends SavedData {
             for (UUID resident : residents) {
                 if (summaries.size() >= limit) break;
                 String name = residentNames.getOrDefault(resident, "Житель");
-                String profession = residentProfessions.getOrDefault(resident, "без профессии")
-                        .replace("minecraft:", "");
                 int age = Math.max(0, residentAges.getOrDefault(resident, 0));
                 String stage = age < 6 ? "ребёнок" : age < 18 ? "молодой"
                         : age < 65 ? "взрослый" : "пожилой";

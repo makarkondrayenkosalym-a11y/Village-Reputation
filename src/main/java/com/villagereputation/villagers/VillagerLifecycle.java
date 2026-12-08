@@ -9,7 +9,7 @@ import java.util.UUID;
 
 public final class VillagerLifecycle {
     public static final int ELDER_AGE = 65;
-    private static final long TICKS_PER_YEAR = 24000L * 10L;
+    private static final long TICKS_PER_YEAR = 24000L;
 
     public static void initialize(Villager villager, long gameTime) {
         CompoundTag tag = villager.getPersistentData();
