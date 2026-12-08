@@ -346,10 +346,10 @@ public final class VillageSystems {
                         fireGuardArrow(level, guard, wanted, arrows);
                         guard.getPersistentData().putLong("vr_next_attack", now + 28L);
                     } else {
-                        guard.getNavigation().moveTo(wanted, 1.25D);
+                        moveGuardTo(guard, wanted, 1.25D);
                     }
                 } else {
-                    guard.getNavigation().moveTo(wanted, 1.3D);
+                    moveGuardTo(guard, wanted, 1.3D);
                     if (distance <= 4.0D && now >= nextAttack) {
                         attackWithGuardWeapon(guard, wanted);
                         guard.getPersistentData().putLong("vr_next_attack", now + 18L);
@@ -359,8 +359,8 @@ public final class VillageSystems {
             }
         }
 
-        // Zero reputation is the true enemy state: guards remember the player and
-        // continue the hunt even after the player runs far beyond the village centre.
+        // Zero reputation is the true enemy state. Pursuit is kept local to prevent
+        // pathfinding from repeatedly searching across distant or unloaded chunks.
         if (guard.getPersistentData().hasUUID("vr_zero_target")) {
             UUID wantedId = guard.getPersistentData().getUUID("vr_zero_target");
             ServerPlayer wanted = level.getServer().getPlayerList().getPlayer(wantedId);
