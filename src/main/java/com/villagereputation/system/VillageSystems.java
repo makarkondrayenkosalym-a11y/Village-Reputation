@@ -91,11 +91,9 @@ public final class VillageSystems {
                 }
             }
 
-            VillageSavedData data = VillageSavedData.get(level);
-            data.registerVillager(level, villager);
+            // Village discovery is deferred to LivingTickEvent as well: chunk entity
+            // loading should not query village POIs or mutate SavedData.
             VillagerPersonality.initialize(villager);
-            // Guard spawning is deferred to LivingTickEvent. Adding entities from
-            // EntityJoinLevelEvent can mutate a chunk's entity list while it is loading.
         }
     }
 
@@ -187,6 +185,11 @@ public final class VillageSystems {
         }
         if (!(entity instanceof Villager villager)) return;
 
+        if (!villager.getPersistentData().getBoolean("vr_village_registered")) {
+            data.registerVillager(level, villager);
+            villager.getPersistentData().putBoolean("vr_village_registered", true);
+            VillagerPersonality.initialize(villager);
+        }
         VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -234,6 +237,25 @@ public final class VillageSystems {
         String role = guard.getPersistentData().getString("vr_guard_role");
         if (role.isEmpty()) return;
 
+        long now = level.getGameTime();
+        long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
+        List<ServerPlayer> hostilePlayers = level.getEntitiesOfClass(ServerPlayer.class,
+                guard.getBoundingBox().inflate(12.0D),
+                player -> player.isAlive() && village.getReputation(player.getUUID()) <= 10);
+        if (!hostilePlayers.isEmpty()) {
+            ServerPlayer targetPlayer = hostilePlayers.stream()
+                    .min(Comparator.comparingDouble(guard::distanceToSqr))
+                    .orElse(null);
+            if (targetPlayer != null) {
+                guard.getNavigation().moveTo(targetPlayer, 1.15D);
+                if (now >= nextAttack && guard.distanceToSqr(targetPlayer) <= 4.0D) {
+                    guard.doHurtTarget(targetPlayer);
+                    guard.getPersistentData().putLong("vr_next_attack", now + 20L);
+                }
+                return;
+            }
+        }
+
         List<Monster> targets = level.getEntitiesOfClass(Monster.class, guard.getBoundingBox().inflate(14.0D),
                 target -> target.isAlive() && !target.isRemoved());
         if (targets.isEmpty()) {
@@ -247,9 +269,7 @@ public final class VillageSystems {
 
         Monster target = targets.stream().min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (target == null) return;
-        long now = level.getGameTime();
         guard.getNavigation().moveTo(target, role.equals("archer") ? 0.95D : 1.15D);
-        long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
 
         if (role.equals("archer")) {
             double distance = guard.distanceToSqr(target);
