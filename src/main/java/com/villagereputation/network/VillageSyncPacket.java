@@ -25,6 +25,7 @@ public final class VillageSyncPacket {
     private final String reputationHistory;
     private final String stockSummary;
     private final String orderSummary;
+    private final String visitedVillages;
     private final boolean guardsEnabled;
     private final boolean eventsEnabled;
     private final boolean restorationEnabled;
@@ -33,7 +34,7 @@ public final class VillageSyncPacket {
     public VillageSyncPacket(boolean hasVillage, String villageId, int reputation, int population,
                              int relationships, int familyLinks, int food, int wealth, int safety, int wellbeing, int villageRadius,
                              String latestNews, String residentSummary, String reputationHistory, String stockSummary,
-                             String orderSummary, boolean guardsEnabled, boolean eventsEnabled,
+                             String orderSummary, String visitedVillages, boolean guardsEnabled, boolean eventsEnabled,
                              boolean restorationEnabled, boolean hudEnabled) {
         this.hasVillage = hasVillage;
         this.villageId = villageId;
@@ -51,6 +52,7 @@ public final class VillageSyncPacket {
         this.reputationHistory = reputationHistory;
         this.stockSummary = stockSummary;
         this.orderSummary = orderSummary;
+        this.visitedVillages = visitedVillages == null ? "" : visitedVillages;
         this.guardsEnabled = guardsEnabled;
         this.eventsEnabled = eventsEnabled;
         this.restorationEnabled = restorationEnabled;
@@ -58,9 +60,9 @@ public final class VillageSyncPacket {
     }
 
     public static VillageSyncPacket empty(int villageRadius, boolean guards, boolean events,
-                                           boolean restoration, boolean hud) {
+                                           boolean restoration, boolean hud, String visitedVillages) {
         return new VillageSyncPacket(false, "", 50, 0, 0, 0, 0, 0, 0, 0, villageRadius,
-                "", "", "", "", "", guards, events, restoration, hud);
+                "", "", "", "", "", visitedVillages, guards, events, restoration, hud);
     }
 
     public void encode(FriendlyByteBuf buffer) {
@@ -80,6 +82,7 @@ public final class VillageSyncPacket {
         buffer.writeUtf(reputationHistory, 512);
         buffer.writeUtf(stockSummary, 256);
         buffer.writeUtf(orderSummary, 512);
+        buffer.writeUtf(visitedVillages, 8192);
         buffer.writeBoolean(guardsEnabled);
         buffer.writeBoolean(eventsEnabled);
         buffer.writeBoolean(restorationEnabled);
@@ -116,6 +119,7 @@ public final class VillageSyncPacket {
     public String reputationHistory() { return reputationHistory; }
     public String stockSummary() { return stockSummary; }
     public String orderSummary() { return orderSummary; }
+    public String visitedVillages() { return visitedVillages; }
     public boolean guardsEnabled() { return guardsEnabled; }
     public boolean eventsEnabled() { return eventsEnabled; }
     public boolean restorationEnabled() { return restorationEnabled; }
