@@ -834,7 +834,7 @@ public final class VillageSystems {
     }
 
     private boolean nearBed(ServerLevel level, BlockPos pos, int radius) {
-        return level.getPoiManager().getInRange(holder -> holder.value().equals(PoiTypes.HOME.value()),
+        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
                 pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
@@ -1357,7 +1357,7 @@ public final class VillageSystems {
         residentCheckTicks.put(key, now);
         if (village.population() >= 14) return;
 
-        long beds = level.getPoiManager().getInRange(holder -> holder.value().equals(PoiTypes.HOME.value()),
+        long beds = level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
                 village.center(), 48, PoiManager.Occupancy.ANY).count();
         if (beds <= village.population()) return;
 
