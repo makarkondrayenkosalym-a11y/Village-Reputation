@@ -10,6 +10,12 @@ import net.minecraft.network.chat.Component;
 
 public final class VillageMenuScreen extends Screen {
     private final int selectedTab;
+    private static final String[] TAB_KEYS = {
+            "village_reputation.tab.reputation",
+            "village_reputation.tab.villagers",
+            "village_reputation.tab.economy",
+            "village_reputation.tab.events"
+    };
 
     public VillageMenuScreen() {
         this(0);
@@ -25,36 +31,34 @@ public final class VillageMenuScreen extends Screen {
         int left = this.width / 2 - 170;
         int top = this.height / 2 - 125;
 
-        String[] labels = {"Репутация", "Жители", "Экономика", "События"};
-        for (int i = 0; i < labels.length; i++) {
+        for (int i = 0; i < TAB_KEYS.length; i++) {
             final int tab = i;
-            String label = (selectedTab == i ? "• " : "") + labels[i];
-            addRenderableWidget(Button.builder(Component.literal(label),
+            Component label = Component.literal(selectedTab == i ? "• " : "")
+                    .append(Component.translatable(TAB_KEYS[i]));
+            addRenderableWidget(Button.builder(label,
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)))
                     .bounds(left + 8 + i * 81, top + 27, 78, 20).build());
         }
 
-        addRenderableWidget(Button.builder(Component.literal("Стража " + enabled(ClientVillageData.guardsEnabled)),
-                button -> toggle("guards", !ClientVillageData.guardsEnabled))
-                .bounds(left + 8, top + 185, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("События " + enabled(ClientVillageData.eventsEnabled)),
-                button -> toggle("events", !ClientVillageData.eventsEnabled))
-                .bounds(left + 90, top + 185, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Ремонт " + enabled(ClientVillageData.restorationEnabled)),
-                button -> toggle("restoration", !ClientVillageData.restorationEnabled))
-                .bounds(left + 172, top + 185, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("HUD " + enabled(ClientVillageData.hudEnabled)),
-                button -> toggle("hud", !ClientVillageData.hudEnabled))
-                .bounds(left + 254, top + 185, 78, 20).build());
+        addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 185));
+        addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 90, top + 185));
+        addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 172, top + 185));
+        addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 254, top + 185));
+
         addRenderableWidget(Button.builder(Component.literal("-50"),
                 button -> changeRadius(-50)).bounds(left + 248, top + 157, 36, 20).build());
         addRenderableWidget(Button.builder(Component.literal("+50"),
                 button -> changeRadius(50)).bounds(left + 288, top + 157, 36, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
+        addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"), button -> onClose())
                 .bounds(this.width / 2 - 48, top + 216, 96, 20).build());
     }
 
-    private static String enabled(boolean value) { return value ? "ВКЛ" : "ВЫКЛ"; }
+    private Button settingButton(String key, boolean value, int x, int y) {
+        return Button.builder(Component.translatable("village_reputation.setting." + key,
+                        Component.translatable(value ? "village_reputation.enabled" : "village_reputation.disabled")),
+                button -> toggle(key, !value))
+                .bounds(x, y, 78, 20).build();
+    }
 
     private void toggle(String key, boolean value) {
         NetworkHandler.sendToServer(new SettingsPacket(key, value));
@@ -85,11 +89,13 @@ public final class VillageMenuScreen extends Screen {
         graphics.fill(left + 8, top + 51, left + 332, top + 52, 0xFF59636E);
 
         if (!ClientVillageData.hasVillage) {
-            graphics.drawCenteredString(font, "Поблизости не обнаружена деревня", this.width / 2, top + 84, 0xBBBBBB);
-            graphics.drawCenteredString(font, "Подойди к жителям и дождись обновления данных", this.width / 2, top + 100, 0x888888);
+            graphics.drawCenteredString(font, Component.translatable("village_reputation.no_village"),
+                    this.width / 2, top + 84, 0xBBBBBB);
+            graphics.drawCenteredString(font, Component.translatable("village_reputation.approach_villagers"),
+                    this.width / 2, top + 100, 0x888888);
         } else {
-            graphics.drawString(font, "Поселение: " + shortId(ClientVillageData.villageId),
-                    left + 12, top + 56, 0xAFC2D5);
+            graphics.drawString(font, Component.translatable("village_reputation.village",
+                    shortId(ClientVillageData.villageId)), left + 12, top + 56, 0xAFC2D5);
             switch (selectedTab) {
                 case 0 -> renderReputation(graphics, left, top);
                 case 1 -> renderVillagers(graphics, left, top);
@@ -98,53 +104,55 @@ public final class VillageMenuScreen extends Screen {
                 default -> renderReputation(graphics, left, top);
             }
         }
-        graphics.drawString(font, "Радиус влияния: " + ClientVillageData.villageRadius + " блоков",
+        graphics.drawString(font, Component.translatable("village_reputation.radius", ClientVillageData.villageRadius),
                 left + 16, top + 162, 0xCAD4DE);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     private void renderReputation(GuiGraphics graphics, int left, int top) {
-        graphics.drawString(font, "Репутация: " + ClientVillageData.reputation + " / 100",
-                left + 16, top + 74, 0xFFFFFF);
-        graphics.drawString(font, "Статус: " + status(ClientVillageData.reputation),
-                left + 16, top + 91, 0xE8D28A);
+        graphics.drawString(font, Component.translatable("village_reputation.reputation",
+                ClientVillageData.reputation), left + 16, top + 74, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.status_label",
+                status(ClientVillageData.reputation)), left + 16, top + 91, 0xE8D28A);
         graphics.fill(left + 16, top + 109, left + 316, top + 115, 0xFF343B43);
         int bar = Math.max(0, Math.min(300, ClientVillageData.reputation * 3));
         graphics.fill(left + 16, top + 109, left + 16 + bar, top + 115, 0xFF65B86E);
-        graphics.drawString(font, "История действий:", left + 16, top + 126, 0xE8D28A);
+        graphics.drawString(font, Component.translatable("village_reputation.history"),
+                left + 16, top + 126, 0xE8D28A);
         drawLines(graphics, ClientVillageData.reputationHistory, left + 16, top + 141, 4, 15);
     }
 
     private void renderVillagers(GuiGraphics graphics, int left, int top) {
-        graphics.drawString(font, "Население: " + ClientVillageData.population,
-                left + 16, top + 73, 0xFFFFFF);
-        graphics.drawString(font, "Связи: " + ClientVillageData.relationships
-                + "   Семейные: " + ClientVillageData.familyLinks,
+        graphics.drawString(font, Component.translatable("village_reputation.population",
+                ClientVillageData.population), left + 16, top + 73, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.relationships",
+                ClientVillageData.relationships, ClientVillageData.familyLinks),
                 left + 16, top + 89, 0xFFFFFF);
         drawLines(graphics, ClientVillageData.residentSummary, left + 16, top + 109, 5, 16);
     }
 
     private void renderEconomy(GuiGraphics graphics, int left, int top) {
-        graphics.drawString(font, "Еда: " + ClientVillageData.food + " / 100",
-                left + 16, top + 73, 0xFFFFFF);
-        graphics.drawString(font, "Богатство: " + ClientVillageData.wealth + " / 100",
-                left + 16, top + 89, 0xFFFFFF);
-        graphics.drawString(font, "Безопасность: " + ClientVillageData.safety + " / 100",
-                left + 16, top + 105, 0xFFFFFF);
-        graphics.drawString(font, "Благополучие: " + ClientVillageData.wellbeing + " / 100",
-                left + 16, top + 121, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.food",
+                ClientVillageData.food), left + 16, top + 73, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.wealth",
+                ClientVillageData.wealth), left + 16, top + 89, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.safety",
+                ClientVillageData.safety), left + 16, top + 105, 0xFFFFFF);
+        graphics.drawString(font, Component.translatable("village_reputation.wellbeing",
+                ClientVillageData.wellbeing), left + 16, top + 121, 0xFFFFFF);
         drawLines(graphics, ClientVillageData.stockSummary, left + 16, top + 145, 3, 15);
     }
 
     private void renderEvents(GuiGraphics graphics, int left, int top) {
-        graphics.drawString(font, "Последние события и слухи:",
+        graphics.drawString(font, Component.translatable("village_reputation.latest_events"),
                 left + 16, top + 73, 0xE8D28A);
         drawLines(graphics, ClientVillageData.latestNews, left + 16, top + 92, 5, 16);
     }
 
     private void drawLines(GuiGraphics graphics, String text, int x, int y, int maxLines, int spacing) {
         if (text == null || text.isBlank()) {
-            graphics.drawString(font, "Пока нет записей.", x, y, 0xAAB4BF);
+            graphics.drawString(font, Component.translatable("village_reputation.no_entries"),
+                    x, y, 0xAAB4BF);
             return;
         }
         String[] lines = text.split("\\n");
@@ -159,13 +167,13 @@ public final class VillageMenuScreen extends Screen {
         return id.length() > 8 ? id.substring(0, 8) : id;
     }
 
-    private static String status(int reputation) {
-        if (reputation <= 10) return "Враг";
-        if (reputation <= 25) return "Нежеланный";
-        if (reputation <= 49) return "Подозрительный";
-        if (reputation <= 74) return "Нейтральный";
-        if (reputation <= 89) return "Друг";
-        if (reputation <= 99) return "Уважаемый";
-        return "Герой";
+    private static Component status(int reputation) {
+        if (reputation <= 10) return Component.translatable("village_reputation.status.enemy");
+        if (reputation <= 25) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
+        if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
+        if (reputation <= 89) return Component.translatable("village_reputation.status.friend");
+        if (reputation <= 99) return Component.translatable("village_reputation.status.respected");
+        return Component.translatable("village_reputation.status.hero");
     }
 }

@@ -27,8 +27,11 @@ public final class ClientEvents {
             int x = 8;
             int y = 8;
             graphics.fill(x - 3, y - 3, x + 142, y + 30, 0x990D1117);
-            graphics.drawString(Minecraft.getInstance().font, "Деревня", x, y, 0xFFFFFF, false);
-            graphics.drawString(Minecraft.getInstance().font, "Репутация: " + ClientVillageData.reputation + "/100", x, y + 11, 0xE8E8E8, false);
+            graphics.drawString(Minecraft.getInstance().font,
+                    net.minecraft.network.chat.Component.translatable("village_reputation.hud.title"), x, y, 0xFFFFFF, false);
+            graphics.drawString(Minecraft.getInstance().font,
+                    net.minecraft.network.chat.Component.translatable("village_reputation.hud.reputation", ClientVillageData.reputation),
+                    x, y + 11, 0xE8E8E8, false);
             graphics.fill(x, y + 25, x + 136, y + 28, 0xFF333333);
             int fill = Math.max(0, Math.min(136, ClientVillageData.reputation * 136 / 100));
             graphics.fill(x, y + 25, x + fill, y + 28, 0xFF55B86A);
