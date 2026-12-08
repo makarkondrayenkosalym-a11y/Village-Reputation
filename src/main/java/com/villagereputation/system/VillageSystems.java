@@ -134,16 +134,25 @@ public final class VillageSystems {
         long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
 
         if (role.equals("archer")) {
+            double distance = guard.distanceToSqr(target);
+            if (distance <= 4.0D && now >= nextAttack) {
+                // Archers can defend themselves in melee when a hostile mob reaches them.
+                guard.doHurtTarget(target);
+                guard.getPersistentData().putLong("vr_next_attack", now + 20L);
+                return;
+            }
+
             ItemStack arrows = guard.getOffhandItem();
             if (!arrows.is(Items.ARROW) || arrows.isEmpty()) {
                 if (village.consumeStock("minecraft:arrow", 8)) {
                     data.markChanged();
                     guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
+                    arrows = guard.getOffhandItem();
                 } else {
                     return;
                 }
             }
-            if (now >= nextAttack && guard.distanceToSqr(target) > 16.0D && guard.hasLineOfSight(target)) {
+            if (now >= nextAttack && distance > 16.0D && guard.hasLineOfSight(target)) {
                 Vec3 origin = guard.position().add(0.0D, guard.getEyeHeight() - 0.1D, 0.0D);
                 Vec3 destination = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
                 Vec3 direction = destination.subtract(origin);
