@@ -2,9 +2,9 @@ package com.villagereputation.entity;
 
 import com.villagereputation.VillageReputation;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.npc.Villager;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -23,7 +23,7 @@ public final class ModEntities {
                     .build("village_guard"));
 
     public static void registerAttributes(EntityAttributeCreationEvent event) {
-        event.put(VILLAGE_GUARD.get(), Villager.createAttributes()
+        event.put(VILLAGE_GUARD.get(), Mob.createMobAttributes()
                 .add(Attributes.ATTACK_DAMAGE, 6.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.58D)
                 .add(Attributes.FOLLOW_RANGE, 40.0D)

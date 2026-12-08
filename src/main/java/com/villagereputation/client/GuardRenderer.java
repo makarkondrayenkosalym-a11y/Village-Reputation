@@ -7,7 +7,6 @@ import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.layers.CrossedArmsItemLayer;
-import net.minecraft.client.renderer.entity.layers.VillagerProfessionLayer;
 import net.minecraft.resources.ResourceLocation;
 
 public final class GuardRenderer extends MobRenderer<GuardEntity, VillagerModel<GuardEntity>> {
@@ -16,7 +15,6 @@ public final class GuardRenderer extends MobRenderer<GuardEntity, VillagerModel<
 
     public GuardRenderer(EntityRendererProvider.Context context) {
         super(context, new VillagerModel<>(context.bakeLayer(ModelLayers.VILLAGER)), 0.5F);
-        addLayer(new VillagerProfessionLayer<>(this, context.getResourceManager(), "villager"));
         addLayer(new CrossedArmsItemLayer<>(this, context.getItemInHandRenderer()));
     }
 

@@ -27,8 +27,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
-import net.minecraft.world.entity.npc.VillagerData;
-import net.minecraft.world.entity.npc.VillagerType;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.ChestMenu;
@@ -125,9 +123,7 @@ public final class VillageSystems {
             if (guard == null) break;
             guard.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D,
                     level.random.nextFloat() * 360.0F, 0.0F);
-            guard.setVillagerData(new VillagerData(VillagerType.PLAINS,
-                    archer ? VillagerProfession.FLETCHER : VillagerProfession.ARMORER, 3));
-            guard.getPersistentData().putString("vr_guard_role", archer ? "archer" : "swordsman");
+                        guard.getPersistentData().putString("vr_guard_role", archer ? "archer" : "swordsman");
             guard.getPersistentData().putString("vr_village_id", village.id());
             guard.setItemSlot(EquipmentSlot.MAINHAND,
                     new ItemStack(archer ? Items.BOW : Items.IRON_SWORD));
@@ -833,9 +829,7 @@ public final class VillageSystems {
                 if (created != null) {
                     created.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(),
                             spawnPos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
-                    created.setVillagerData(new VillagerData(VillagerType.PLAINS,
-                            VillagerProfession.ARMORER, 3));
-                    created.getPersistentData().putString("vr_guard_role", "swordsman");
+                                        created.getPersistentData().putString("vr_guard_role", "swordsman");
                     created.getPersistentData().putString("vr_village_id", village.id());
                     created.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
                     created.setCustomName(Component.translatable("entity.village_reputation.guard"));
