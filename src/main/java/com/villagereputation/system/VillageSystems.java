@@ -699,6 +699,21 @@ public final class VillageSystems {
                 }
             }
         }
+
+        // Villagers may carry spare materials or supplies in their own vanilla inventories.
+        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
+                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby());
+        for (Villager resident : residents) {
+            net.minecraft.world.SimpleContainer inventory = resident.getInventory();
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                ItemStack stack = inventory.getItem(slot);
+                if (!stack.isEmpty() && stack.is(requested)) {
+                    stack.shrink(1);
+                    inventory.setChanged();
+                    return true;
+                }
+            }
+        }
         return false;
     }
 
