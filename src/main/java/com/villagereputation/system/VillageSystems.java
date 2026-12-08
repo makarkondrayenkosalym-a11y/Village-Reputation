@@ -614,6 +614,7 @@ public final class VillageSystems {
             if (!village.dimension().equals(level.dimension().location().toString()) || village.lastEventDay() >= day) continue;
             village.setLastEventDay(day);
             data.markChanged();
+            advanceDailyEconomy(village, data);
             if (level.random.nextFloat() > 0.34F) continue;
 
             String message;
@@ -655,6 +656,42 @@ public final class VillageSystems {
                 }
             }
         }
+    }
+
+    private void advanceDailyEconomy(VillageSavedData.Village village, VillageSavedData data) {
+        int population = village.population();
+        if (population <= 0) return;
+
+        // One stored food unit represents a small shared ration for roughly four residents.
+        int required = Math.max(1, (population + 3) / 4);
+        int consumed = 0;
+        String[] foodItems = {
+                "minecraft:bread",
+                "minecraft:carrot",
+                "minecraft:potato",
+                "minecraft:beetroot",
+                "minecraft:wheat",
+                "minecraft:apple"
+        };
+
+        for (String itemId : foodItems) {
+            while (consumed < required && village.consumeStock(itemId, 1)) {
+                consumed++;
+            }
+            if (consumed >= required) break;
+        }
+
+        if (consumed >= required) {
+            village.adjustEconomy(3, 0, 0, 1);
+        } else {
+            int shortage = required - consumed;
+            village.adjustEconomy(-Math.min(15, shortage * 5), -Math.min(2, shortage),
+                    0, -Math.min(12, shortage * 4));
+            if (village.food() < 25) {
+                data.addNews(village, "В деревне заканчиваются запасы еды");
+            }
+        }
+        data.markChanged();
     }
 
     private void processRepairs(ServerLevel level, VillageSavedData data) {
