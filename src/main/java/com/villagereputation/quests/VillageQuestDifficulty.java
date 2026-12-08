@@ -70,7 +70,11 @@ public final class VillageQuestDifficulty {
     }
 
     public static String tierName(int reputation) {
-        return switch (tierFor(reputation)) {
+        return tierNameForTier(tierFor(reputation));
+    }
+
+    public static String tierNameForTier(int tier) {
+        return switch (Math.max(0, Math.min(4, tier))) {
             case 0 -> "Простое";
             case 1 -> "Обычное";
             case 2 -> "Сложное";
