@@ -93,3 +93,12 @@ MIT. См. [LICENSE](LICENSE).
 - Guards now have explicit attack damage, a faster movement speed and a wider follow range. Melee attacks trigger a weapon swing; archers use stronger arrows and visible bow shots.
 - Taking valuable items from a chest near a village is tracked even when no villager can see the player. The village assigns a guard to pursue the thief for up to 90 seconds.
 - Valuable items include emeralds, diamonds, gold/iron resources, netherite, enchanted books, totems, elytra, tridents, nether stars, beacons, shulker boxes, music discs and lapis.
+
+
+## Reputation-scaled contracts and village travel
+
+- Village supply contracts now scale through five difficulty bands: simple (0–29), normal (30–59), hard (60–79), expert (80–89), and legendary (90–100).
+- Higher standing unlocks rarer materials, larger deliveries, and shorter deadlines. Legendary contracts give deliberately smaller reputation rewards, making the 90+ hero range a long-term achievement rather than a quick grind.
+- The V menu includes a visited-villages directory with each settlement's coordinates, dimension, current reputation, and status. A village is recorded after the player visits it in person.
+- Reaching 100/100 reputation in a visited village unlocks its fast-travel button. The server validates the visit and reputation, checks the destination dimension, searches for a safe landing spot, and applies a short travel cooldown.
+- Reputation remains capped at 100, so the fast-travel threshold is 100/100 (not above 100).
