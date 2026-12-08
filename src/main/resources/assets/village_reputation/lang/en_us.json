@@ -10,6 +10,7 @@
   "village_reputation.tab.villagers": "Villagers",
   "village_reputation.tab.economy": "Economy",
   "village_reputation.tab.events": "Events",
+  "village_reputation.tab.orders": "Orders",
   "village_reputation.enabled": "ON",
   "village_reputation.disabled": "OFF",
   "village_reputation.setting.guards": "Guards: %s",
@@ -43,5 +44,5 @@
   "village_reputation.stock_header": "Village supplies",
   "village_reputation.gift_hint": "Residents celebrate you with gifts at Hero status",
   "village_reputation.age_hint": "Residents' ages, life stages and family ties appear on the Villagers tab",
-  "village_reputation.contract_hint": "The village occasionally requests food or materials. Orders appear in chat."
+  "village_reputation.contract_hint": "Village orders are listed in the Orders tab. Deliver items to an adult villager with Shift + Right Click."
 }

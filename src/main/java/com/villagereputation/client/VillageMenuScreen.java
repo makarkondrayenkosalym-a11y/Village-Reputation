@@ -20,14 +20,15 @@ public final class VillageMenuScreen extends Screen {
             "village_reputation.tab.reputation",
             "village_reputation.tab.villagers",
             "village_reputation.tab.economy",
-            "village_reputation.tab.events"
+            "village_reputation.tab.events",
+            "village_reputation.tab.orders"
     };
 
     public VillageMenuScreen() { this(0); }
 
     public VillageMenuScreen(int selectedTab) {
         super(Component.translatable("village_reputation.menu.title"));
-        this.selectedTab = Math.max(0, Math.min(3, selectedTab));
+        this.selectedTab = Math.max(0, Math.min(4, selectedTab));
     }
 
     @Override
@@ -41,7 +42,7 @@ public final class VillageMenuScreen extends Screen {
                     .append(Component.translatable(TAB_KEYS[i]));
             addRenderableWidget(Button.builder(label,
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)))
-                    .bounds(left + 8 + i * 81, top + 31, 78, 20).build());
+                    .bounds(left + 8 + i * 65, top + 31, 62, 20).build());
         }
 
         boolean canEditSettings = Minecraft.getInstance().player != null
@@ -119,6 +120,7 @@ public final class VillageMenuScreen extends Screen {
                 case 1 -> renderVillagers(graphics, left, top);
                 case 2 -> renderEconomy(graphics, left, top);
                 case 3 -> renderEvents(graphics, left, top);
+                case 4 -> renderOrders(graphics, left, top);
                 default -> renderReputation(graphics, left, top);
             }
         }
@@ -207,6 +209,19 @@ public final class VillageMenuScreen extends Screen {
         drawLines(graphics, ClientVillageData.latestNews, left + 22, top + 105, 4, 16);
     }
 
+    private void renderOrders(GuiGraphics graphics, int left, int top) {
+        drawCard(graphics, left + 12, top + 76, 316, 122);
+        graphics.drawString(font, "Заказ деревни", left + 22, top + 86, GOLD);
+        if (ClientVillageData.orderSummary == null || ClientVillageData.orderSummary.isBlank()) {
+            graphics.drawString(font, "Сейчас активных заказов нет.", left + 22, top + 108, TEXT);
+            graphics.drawString(font, "Новый заказ появится автоматически.", left + 22, top + 126, MUTED);
+            graphics.drawString(font, "Проверь меню чуть позже.", left + 22, top + 144, MUTED);
+        } else {
+            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 4, 17);
+            graphics.drawString(font, "Подойди к взрослому жителю этой деревни.", left + 22, top + 174, 0xFFD6DCE2);
+        }
+    }
+
     private void drawMetric(GuiGraphics graphics, int x, int y, String translationKey, int value, int color) {
         graphics.drawString(font, Component.translatable(translationKey, value), x, y, TEXT);
         int bounded = Math.max(0, Math.min(100, value));
@@ -237,7 +252,7 @@ public final class VillageMenuScreen extends Screen {
 
     private static Component status(int reputation) {
         if (reputation == 0) return Component.translatable("village_reputation.status.enemy");
-        if (reputation <= 10) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation < 20) return Component.translatable("village_reputation.status.unwelcome");
         if (reputation <= 25) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
@@ -248,7 +263,7 @@ public final class VillageMenuScreen extends Screen {
 
     private static int statusColor(int reputation) {
         if (reputation == 0) return 0xFFE35C55;
-        if (reputation <= 10) return 0xFFD98654;
+        if (reputation < 20) return 0xFFD98654;
         if (reputation <= 25) return 0xFFE0B85A;
         if (reputation <= 49) return 0xFFC9B77A;
         if (reputation <= 74) return 0xFFB9C2CA;

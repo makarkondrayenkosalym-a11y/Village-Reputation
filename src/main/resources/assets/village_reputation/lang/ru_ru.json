@@ -10,6 +10,7 @@
   "village_reputation.tab.villagers": "Жители",
   "village_reputation.tab.economy": "Экономика",
   "village_reputation.tab.events": "События",
+  "village_reputation.tab.orders": "Заказы",
   "village_reputation.enabled": "ВКЛ",
   "village_reputation.disabled": "ВЫКЛ",
   "village_reputation.setting.guards": "Стража: %s",
@@ -43,5 +44,5 @@
   "village_reputation.stock_header": "Запасы поселения",
   "village_reputation.gift_hint": "Жители поздравят тебя подарками при статусе «Герой»",
   "village_reputation.age_hint": "Возраст, поколение и семейные связи жителей отображаются во вкладке «Жители»",
-  "village_reputation.contract_hint": "Иногда деревня просит принести материалы или еду. Заказы видны в чате."
+  "village_reputation.contract_hint": "Заказы деревни находятся во вкладке «Заказы». Сдавай предметы взрослому жителю: Shift + ПКМ."
 }

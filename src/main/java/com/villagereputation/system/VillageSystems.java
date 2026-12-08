@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -69,14 +70,15 @@ import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.TradeWithVillagerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.*;
 
 public final class VillageSystems {
-    private static final double EXPEL_EXIT_RADIUS = 64.0D;
-    private static final int EXPEL_MAX_HITS = 2;
+    private static final double EXPEL_EXIT_RADIUS = ExpulsionPolicy.EXIT_RADIUS;
+    private static final int EXPEL_GRACE_TICKS = ExpulsionPolicy.GRACE_TICKS;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
@@ -176,6 +178,7 @@ public final class VillageSystems {
             if (!level.hasChunkAt(column)) continue;
             BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
             if (level.hasChunkAt(surface) && surface.getY() > level.getMinBuildHeight()
+                    && surface.getY() < level.getMaxBuildHeight() - 1
                     && level.getBlockState(surface).isAir()
                     && level.getFluidState(surface).isEmpty()
                     && level.getBlockState(surface.below()).isSolid()) {
@@ -189,6 +192,8 @@ public final class VillageSystems {
     public void onLivingTick(LivingEvent.LivingTickEvent event) {
         LivingEntity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel level) || entity.tickCount % 10 != 0) return;
+        if (!(entity instanceof Zombie) && !(entity instanceof net.minecraft.world.entity.animal.IronGolem)
+                && !(entity instanceof GuardEntity) && !(entity instanceof Villager)) return;
 
         VillageSavedData data = VillageSavedData.get(level);
         if (entity instanceof Zombie zombie) {
@@ -384,29 +389,32 @@ public final class VillageSystems {
             String unwantedVillage = guard.getPersistentData().getString("vr_expel_village");
             if (unwanted == null) return;
             if (unwanted.serverLevel() != level || !village.id().equals(unwantedVillage)
-                    || village.getReputation(unwantedId) == 0
-                    || village.getReputation(unwantedId) > 10
+                    || !ExpulsionPolicy.shouldWarn(village.getReputation(unwantedId))
                     || !isWithinVillageCenter(unwanted, village, EXPEL_EXIT_RADIUS)) {
                 guard.getPersistentData().remove("vr_expel_target");
                 guard.getPersistentData().remove("vr_expel_village");
             } else {
                 beginExpulsion(unwanted, village);
                 warnPlayerToLeave(level, village, unwanted, now);
-                guard.getNavigation().moveTo(unwanted, 1.12D);
-                if (guard.distanceToSqr(unwanted) <= 4.0D && now >= nextAttack
-                        && expulsionHits(unwanted, village) < EXPEL_MAX_HITS) {
+                long elapsed = Math.max(0L, now - expulsionStartedAt(unwanted, village));
+                guard.getNavigation().moveTo(unwanted, elapsed < EXPEL_GRACE_TICKS ? 1.0D : 1.25D);
+                String strikeKey = "vr_expel_next_strike_" + village.id();
+                long nextSharedStrike = unwanted.getPersistentData().getLong(strikeKey);
+                if (ExpulsionPolicy.shouldAttack(village.getReputation(unwantedId),
+                        distanceFromVillageCenter(unwanted, village), elapsed)
+                        && guard.distanceToSqr(unwanted) <= 4.0D && now >= nextAttack
+                        && now >= nextSharedStrike) {
                     attackWithGuardWeapon(guard, unwanted);
-                    registerExpulsionHit(unwanted, village);
-                    guard.getPersistentData().putLong("vr_next_attack", now + 24L);
-                    unwanted.displayClientMessage(Component.literal("§cСтраж ударил тебя! Уходи из деревни."), true);
+                    unwanted.getPersistentData().putLong(strikeKey, now + 30L);
+                    guard.getPersistentData().putLong("vr_next_attack", now + 30L);
+                    unwanted.displayClientMessage(Component.literal("§cСтражи напали! Отойди минимум на 100 блоков от центра деревни."), true);
                 }
                 return;
             }
         }
 
         ServerPlayer unwantedPlayer = level.players().stream()
-                .filter(player -> player.isAlive() && village.getReputation(player.getUUID()) > 0
-                        && village.getReputation(player.getUUID()) <= 10
+                .filter(player -> player.isAlive() && ExpulsionPolicy.shouldWarn(village.getReputation(player.getUUID()))
                         && isWithinVillageCenter(player, village, 48.0D))
                 .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (unwantedPlayer != null) {
@@ -414,14 +422,7 @@ public final class VillageSystems {
             guard.getPersistentData().putUUID("vr_expel_target", unwantedPlayer.getUUID());
             guard.getPersistentData().putString("vr_expel_village", village.id());
             warnPlayerToLeave(level, village, unwantedPlayer, now);
-            guard.getNavigation().moveTo(unwantedPlayer, 1.12D);
-            if (guard.distanceToSqr(unwantedPlayer) <= 4.0D && now >= nextAttack
-                    && expulsionHits(unwantedPlayer, village) < EXPEL_MAX_HITS) {
-                attackWithGuardWeapon(guard, unwantedPlayer);
-                registerExpulsionHit(unwantedPlayer, village);
-                guard.getPersistentData().putLong("vr_next_attack", now + 24L);
-                unwantedPlayer.displayClientMessage(Component.literal("§cСтраж ударил тебя! Уходи из деревни."), true);
-            }
+            guard.getNavigation().moveTo(unwantedPlayer, 1.0D);
             return;
         }
 
@@ -496,21 +497,16 @@ public final class VillageSystems {
         CompoundTag tag = player.getPersistentData();
         if (!village.id().equals(tag.getString("vr_expel_state_village"))) {
             tag.putString("vr_expel_state_village", village.id());
-            tag.putInt("vr_expel_state_hits", 0);
+            tag.putLong("vr_expel_state_started", player.serverLevel().getGameTime());
         }
     }
 
-    private int expulsionHits(ServerPlayer player, VillageSavedData.Village village) {
+    private long expulsionStartedAt(ServerPlayer player, VillageSavedData.Village village) {
         CompoundTag tag = player.getPersistentData();
-        if (!village.id().equals(tag.getString("vr_expel_state_village"))) return 0;
-        return Math.max(0, tag.getInt("vr_expel_state_hits"));
-    }
-
-    private void registerExpulsionHit(ServerPlayer player, VillageSavedData.Village village) {
-        beginExpulsion(player, village);
-        CompoundTag tag = player.getPersistentData();
-        tag.putInt("vr_expel_state_hits", Math.min(EXPEL_MAX_HITS,
-                tag.getInt("vr_expel_state_hits") + 1));
+        if (!village.id().equals(tag.getString("vr_expel_state_village"))) {
+            return player.serverLevel().getGameTime();
+        }
+        return tag.getLong("vr_expel_state_started");
     }
 
     private double distanceFromVillageCenter(ServerPlayer player, VillageSavedData.Village village) {
@@ -526,8 +522,7 @@ public final class VillageSystems {
 
         VillageSavedData.Village village = data.getVillage(villageId);
         if (village == null || !village.dimension().equals(level.dimension().location().toString())
-                || village.getReputation(player.getUUID()) == 0
-                || village.getReputation(player.getUUID()) > 10) {
+                || !ExpulsionPolicy.shouldWarn(village.getReputation(player.getUUID()))) {
             clearExpulsionState(player);
             return;
         }
@@ -536,20 +531,27 @@ public final class VillageSystems {
         int remaining = Math.max(0, (int) Math.ceil(EXPEL_EXIT_RADIUS - distance));
         if (remaining <= 0) {
             clearExpulsionState(player);
-            player.displayClientMessage(Component.literal("§a✓ Ты покинул деревню. Стража отстала."), true);
+            player.displayClientMessage(Component.literal("§a✓ Ты ушёл дальше 100 блоков. Стража отстала."), true);
             return;
         }
 
         if (player.tickCount % 20 == 0) {
-            int hits = expulsionHits(player, village);
-            player.displayClientMessage(Component.literal("§eДо выхода из деревни осталось §f"
-                    + remaining + " §eблоков §7(предупреждений: " + hits + "/" + EXPEL_MAX_HITS + ")"), true);
+            long elapsed = Math.max(0L, level.getGameTime() - expulsionStartedAt(player, village));
+            long secondsLeft = Math.max(0L, (EXPEL_GRACE_TICKS - elapsed + 19L) / 20L);
+            String message = secondsLeft > 0
+                    ? "§eУходи от деревни: §f" + remaining + " §eблоков · до нападения §f" + secondsLeft + " §есек."
+                    : "§cСтражи нападают! Уйди еще на §f" + remaining + " §cблоков.";
+            player.displayClientMessage(Component.literal(message), true);
         }
     }
 
     private void clearExpulsionState(ServerPlayer player) {
         CompoundTag tag = player.getPersistentData();
+        String villageId = tag.getString("vr_expel_state_village");
+        if (!villageId.isEmpty()) tag.remove("vr_expel_next_strike_" + villageId);
+        if (!villageId.isEmpty()) tag.remove("vr_guard_warning_" + villageId);
         tag.remove("vr_expel_state_village");
+        tag.remove("vr_expel_state_started");
         tag.remove("vr_expel_state_hits");
     }
 
@@ -558,7 +560,7 @@ public final class VillageSystems {
         String key = "vr_guard_warning_" + village.id();
         if (now < player.getPersistentData().getLong(key)) return;
         player.getPersistentData().putLong(key, now + 200L);
-        player.displayClientMessage(Component.literal("§cСтраж: Убирайся из деревни! Твоя репутация слишком низкая."), true);
+        player.displayClientMessage(Component.literal("§cСтраж: Твоя репутация ниже 20. Уходи на 100 блоков от центра деревни — у тебя есть 25 секунд."), true);
         level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_NO,
                 net.minecraft.sounds.SoundSource.NEUTRAL, 0.8F, 0.8F);
     }
@@ -1379,13 +1381,27 @@ public final class VillageSystems {
         String residents = String.join("\n", village.residentSummaries(10));
         String history = String.join("\n", village.reputationHistory(player.getUUID(), 6));
         String stocks = village.stockSummary();
+        String orderSummary = "";
+        CompoundTag orderTag = player.getPersistentData();
+        if (village.id().equals(orderTag.getString("vr_order_village"))
+                && !orderTag.getString("vr_order_item").isEmpty()) {
+            String orderItem = orderTag.getString("vr_order_item");
+            int orderAmount = Math.max(1, orderTag.getInt("vr_order_amount"));
+            int orderReward = orderTag.contains("vr_order_reward")
+                    ? Math.max(1, orderTag.getInt("vr_order_reward")) : 5;
+            long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day") - level.getDayTime() / 24000L);
+            orderSummary = "Принеси: " + orderItemName(orderItem) + " ×" + orderAmount
+                    + "\nНаграда: +" + orderReward + " репутации и пополнение запасов"
+                    + "\nСрок: " + daysLeft + " игровых дн."
+                    + "\nСдача: Shift + ПКМ по взрослому жителю";
+        }
         if (news.length() > 500) news = news.substring(0, 500);
         if (residents.length() > 1800) residents = residents.substring(0, 1800);
         if (history.length() > 500) history = history.substring(0, 500);
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
                 village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
-                data.villageRadius(), news, residents, history, stocks,
+                data.villageRadius(), news, residents, history, stocks, orderSummary,
                 data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
     }
 
@@ -1616,40 +1632,99 @@ public final class VillageSystems {
         if (!orderVillage.isEmpty() && !orderVillage.equals(village.id())) return;
 
         if (!orderVillage.isEmpty() && day > tag.getLong("vr_order_expire_day")) {
-            tag.remove("vr_order_village");
-            tag.remove("vr_order_item");
-            tag.remove("vr_order_amount");
-            player.displayClientMessage(Component.literal("§7Заказ деревни просрочен."), true);
+            clearVillageOrder(tag);
+            player.displayClientMessage(Component.literal("§7Заказ деревни просрочен. Новый появится позже."), true);
             orderVillage = "";
         }
 
         if (orderVillage.isEmpty() && day >= tag.getLong("vr_order_next_day")) {
-            String[] items = {"minecraft:bread", "minecraft:oak_planks", "minecraft:iron_ingot"};
-            String[] itemNames = {"хлеба", "дубовых досок", "железных слитков"};
-            int[] amounts = {8, 16, 4};
+            String[] items = {
+                    "minecraft:bread", "minecraft:oak_planks", "minecraft:iron_ingot",
+                    "minecraft:carrot", "minecraft:torch", "minecraft:coal", "minecraft:wheat"
+            };
+            int[] amounts = {8, 16, 4, 16, 16, 8, 24};
+            int[] rewards = {5, 4, 7, 4, 4, 5, 4};
             int choice = level.random.nextInt(items.length);
             tag.putString("vr_order_village", village.id());
             tag.putString("vr_order_item", items[choice]);
             tag.putInt("vr_order_amount", amounts[choice]);
+            tag.putInt("vr_order_reward", rewards[choice]);
             tag.putLong("vr_order_expire_day", day + 2L);
             tag.putLong("vr_order_next_day", day + 3L);
             orderVillage = village.id();
             player.displayClientMessage(Component.literal("§e📜 Заказ деревни: принеси "
-                    + amounts[choice] + " " + itemNames[choice]
-                    + ". Награда: +5 репутации. Срок — 2 дня."), false);
+                    + amounts[choice] + " " + orderItemName(items[choice])
+                    + ". Награда: +" + rewards[choice] + " репутации и улучшение запасов."
+                    + " Сдача: Shift + ПКМ по взрослому жителю. Срок — 2 игровых дня."), false);
+            village.addNews(village, "Жители попросили игрока помочь с припасами");
+        }
+    }
+
+    private String orderItemName(String itemId) {
+        return switch (itemId) {
+            case "minecraft:bread" -> "хлеба";
+            case "minecraft:oak_planks" -> "дубовых досок";
+            case "minecraft:iron_ingot" -> "железных слитков";
+            case "minecraft:carrot" -> "моркови";
+            case "minecraft:torch" -> "факелов";
+            case "minecraft:coal" -> "угля";
+            case "minecraft:wheat" -> "пшеницы";
+            default -> itemId;
+        };
+    }
+
+    private void clearVillageOrder(CompoundTag tag) {
+        tag.remove("vr_order_village");
+        tag.remove("vr_order_item");
+        tag.remove("vr_order_amount");
+        tag.remove("vr_order_reward");
+        tag.remove("vr_order_expire_day");
+    }
+
+    @SubscribeEvent
+    public void onVillagerOrderDelivery(PlayerInteractEvent.EntityInteract event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(event.getTarget() instanceof Villager villager)
+                || player.level().isClientSide
+                || !player.isCrouching()
+                || event.getHand() != InteractionHand.MAIN_HAND
+                || villager.isBaby()) return;
+
+        ServerLevel level = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), villager.blockPosition(), data.villageRadius());
+        if (village == null || !village.id().equals(
+                player.getPersistentData().getString("vr_order_village"))) return;
+
+        CompoundTag tag = player.getPersistentData();
+        if (tag.getString("vr_order_item").isEmpty()) return;
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+
+        long day = level.getDayTime() / 24000L;
+        if (day > tag.getLong("vr_order_expire_day")) {
+            clearVillageOrder(tag);
+            player.displayClientMessage(Component.literal("§7Срок заказа истёк. Новый заказ появится позже."), false);
+            return;
         }
 
-        if (!village.id().equals(orderVillage)) return;
-        ResourceLocation itemId = ResourceLocation.tryParse(tag.getString("vr_order_item"));
-        if (itemId == null) return;
-        Item requested = BuiltInRegistries.ITEM.get(itemId);
+        String itemId = tag.getString("vr_order_item");
+        ResourceLocation resource = ResourceLocation.tryParse(itemId);
+        if (resource == null) return;
+        Item requested = BuiltInRegistries.ITEM.get(resource);
+        if (requested == Items.AIR) return;
         int amount = Math.max(1, tag.getInt("vr_order_amount"));
         int available = 0;
         for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
             if (stack.is(requested)) available += stack.getCount();
         }
-        if (available < amount) return;
+        if (available < amount) {
+            player.displayClientMessage(Component.literal("§eДля заказа нужно ещё "
+                    + (amount - available) + " × " + orderItemName(itemId) + "."), false);
+            return;
+        }
 
         int remaining = amount;
         for (int slot = 0; slot < player.getInventory().getContainerSize() && remaining > 0; slot++) {
@@ -1660,15 +1735,21 @@ public final class VillageSystems {
             remaining -= taken;
         }
         player.getInventory().setChanged();
-        village.addStock(tag.getString("vr_order_item"), amount);
-        village.adjustEconomy(3, 3, 1, 3);
-        ReputationFeedback.change(level, data, village, player.getUUID(), player, 5,
+        int reward = tag.contains("vr_order_reward")
+                ? Math.max(1, Math.min(15, tag.getInt("vr_order_reward"))) : 5;
+        village.addStock(itemId, amount);
+        village.adjustEconomy(3, 2, 1, 3);
+        ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
-        data.addNews(village, "Игрок выполнил заказ и помог поселению");
-        player.displayClientMessage(Component.literal("§a✓ Заказ выполнен! Жители благодарят тебя: +5 репутации."), false);
-        tag.remove("vr_order_village");
-        tag.remove("vr_order_item");
-        tag.remove("vr_order_amount");
+        VillagerPersonality.remember(villager, player.getUUID(), 8);
+        villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), 8, 0.35D, 0.4D, 0.35D, 0.02D);
+        data.addNews(village, "Игрок доставил припасы для деревни");
+        player.displayClientMessage(Component.literal("§a✓ Заказ сдан жителю! +" + reward
+                + " репутации. Запасы деревни пополнены."), false);
+        clearVillageOrder(tag);
+        data.markChanged();
     }
 
     private void runSocialGatherings(ServerLevel level, VillageSavedData data) {
