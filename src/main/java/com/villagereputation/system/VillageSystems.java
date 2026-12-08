@@ -1442,17 +1442,25 @@ public final class VillageSystems {
 
         AABB search = new AABB(village.center()).inflate(32.0D, 10.0D, 32.0D);
         BlockPos bell = BlockPos.betweenClosedStream(search)
+                // betweenClosedStream reuses a MutableBlockPos; copy each candidate before min() retains it.
+                .map(BlockPos::immutable)
                 .filter(pos -> level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.BELL))
                 .min(Comparator.comparingDouble(pos -> pos.distToCenterSqr(
                         village.center().getX() + 0.5D, village.center().getY() + 0.5D,
                         village.center().getZ() + 0.5D)))
-                .map(BlockPos::immutable).orElse(null);
+                .orElse(null);
         if (bell != null) {
-            alertBellPositions.put(key, bell);
-            alertDefenseUntil.put(key, now + 300L);
-            ((BellBlock) level.getBlockState(bell).getBlock()).attemptToRing(level, bell, Direction.UP);
-            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, bell.getX() + 0.5D,
-                    bell.getY() + 1.2D, bell.getZ() + 0.5D, 10, 0.8D, 0.5D, 0.8D, 0.02D);
+            BlockState bellState = level.getBlockState(bell);
+            if (bellState.getBlock() instanceof BellBlock bellBlock) {
+                alertBellPositions.put(key, bell);
+                alertDefenseUntil.put(key, now + 300L);
+                bellBlock.attemptToRing(level, bell, Direction.UP);
+                level.sendParticles(ParticleTypes.ANGRY_VILLAGER, bell.getX() + 0.5D,
+                        bell.getY() + 1.2D, bell.getZ() + 0.5D, 10, 0.8D, 0.5D, 0.8D, 0.02D);
+            } else {
+                // A bell may be removed between discovery and use; never cast an arbitrary block.
+                bell = null;
+            }
         }
 
         List<Villager> residents = level.getEntitiesOfClass(Villager.class,
