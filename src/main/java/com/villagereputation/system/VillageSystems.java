@@ -84,6 +84,9 @@ public final class VillageSystems {
     private static final long GUARD_PATH_REFRESH_TICKS = 20L;
     private static final long ZOMBIE_ALARM_COOLDOWN_TICKS = 20L * 60L * 5L;
     private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
+    private static final long VILLAGER_PHRASE_COOLDOWN_TICKS = 20L * 30L;
+    private static final long VILLAGER_ASSAULT_WINDOW_TICKS = 20L * 15L;
+    private static final int VILLAGER_ASSAULTS_TO_CALL_GUARD = 2;
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
@@ -730,13 +733,14 @@ public final class VillageSystems {
 
         int reputation = village.getReputation(player.getUUID());
         double distance = villager.distanceToSqr(player);
-        if (reputation > 74) {
+
+        if (reputation > 70) {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
-        } else if (reputation < 25) {
+        } else if (reputation < 30) {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
+            // Very hostile, brave adults may occasionally strike back.
             int bravery = VillagerPersonality.bravery(villager);
-
             if (reputation < 20 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
                 String attackKey = "vr_villager_next_attack_" + playerKey;
                 if (now >= villager.getPersistentData().getLong(attackKey)) {
@@ -745,46 +749,118 @@ public final class VillageSystems {
                     villager.swing(InteractionHand.MAIN_HAND);
                     boolean landedHit = player.hurt(level.damageSources().mobAttack(villager), 2.0F);
                     villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
-                    if (landedHit) {
-                        registerVillagerStrike(level, data, village, player);
-                    }
+                    if (landedHit) registerVillagerStrike(level, data, village, player);
                     fleeFromPlayer(villager, player);
                     return;
                 }
             }
-
-            if (reputation < 20 && VillagerPersonality.friendliness(villager) <= 42) {
-                String phraseKey = "vr_enemy_phrase_next_" + playerKey;
-                if (now >= villager.getPersistentData().getLong(phraseKey)) {
-                    String[] phrases = {
-                            "Убирайся отсюда, вор!",
-                            "Тебе здесь не рады!",
-                            "Не смей приближаться к нашему дому!",
-                            "Стража! Гоните его!",
-                            "Из-за тебя деревня страдает!"
-                    };
-                    String phrase = phrases[level.random.nextInt(phrases.length)];
-                    player.sendSystemMessage(Component.literal("§c" + villager.getName().getString() + ": " + phrase));
-                    villager.getPersistentData().putLong(phraseKey, now + 600L);
-                    villager.playSound(SoundEvents.VILLAGER_NO, 0.55F, 0.8F);
-                }
-            }
-        } else {
-            return;
         }
 
-        String key = village.id() + ":" + villager.getUUID() + ":" + player.getUUID();
-        if (now < dispositionCooldowns.getOrDefault(key, 0L)) return;
-        dispositionCooldowns.put(key, now + 1200L);
+        speakAboutReputation(level, villager, player, reputation, now);
 
-        if (reputation > 74) {
+        String effectKey = village.id() + ":" + villager.getUUID() + ":" + player.getUUID();
+        if (now < dispositionCooldowns.getOrDefault(effectKey, 0L)) return;
+        dispositionCooldowns.put(effectKey, now + 1200L);
+
+        if (reputation > 70) {
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                     villager.getZ(), 3, 0.25D, 0.3D, 0.25D, 0.01D);
-            villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.25F, 1.15F);
-        } else {
+            if (reputation > 90) {
+                level.sendParticles(ParticleTypes.HEART, villager.getX(), villager.getY() + 1.1D,
+                        villager.getZ(), 2, 0.25D, 0.3D, 0.25D, 0.01D);
+            }
+            villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.25F, 1.05F);
+        } else if (reputation < 30) {
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                     villager.getZ(), 2, 0.25D, 0.3D, 0.25D, 0.01D);
             villager.playSound(SoundEvents.VILLAGER_NO, 0.25F, 0.9F);
+        } else {
+            villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+        }
+    }
+
+    private void speakAboutReputation(ServerLevel level, Villager villager,
+                                      ServerPlayer player, int reputation, long now) {
+        String phraseKey = "vr_villager_phrase_next_" + player.getUUID();
+        CompoundTag tag = villager.getPersistentData();
+        if (now < tag.getLong(phraseKey)) return;
+
+        String[] phrases;
+        String color;
+        if (reputation < 10) {
+            color = "§4";
+            phrases = new String[]{
+                    "Это враг деревни! Стража, сюда!",
+                    "Не подпускайте его к нашим домам!",
+                    "Позовите охрану, пока он снова что-нибудь не натворил!",
+                    "Держите детей подальше от него!",
+                    "Убирайся! Здесь тебе больше не рады!",
+                    "Кто-нибудь, вызовите стражу!"
+            };
+        } else if (reputation < 30) {
+            color = "§c";
+            phrases = new String[]{
+                    "Стража! Позовите стражу, он опять здесь!",
+                    "Не думай, что мы забыли твои поступки!",
+                    "Не подходи к нашим сундукам!",
+                    "Тебе лучше держаться подальше от деревни.",
+                    "Я бы на твоём месте не стал здесь задерживаться.",
+                    "Эй, кто-нибудь, присмотрите за ним!",
+                    "Сначала заслужи наше доверие, а потом разговаривай.",
+                    "Опять ты? Только неприятностей от тебя и жди!",
+                    "Не трогай наши дома и урожай!",
+                    "Я сейчас позову охрану, понял?"
+            };
+        } else if (reputation > 90) {
+            color = "§6";
+            phrases = new String[]{
+                    "Вот и наш герой! Рады тебя видеть!",
+                    "Без тебя деревне было бы гораздо труднее!",
+                    "Тебе здесь всегда рады. Спасибо за всё!",
+                    "Все помнят, как ты нам помог!",
+                    "Настоящий друг нашей деревни!",
+                    "Заходи, у нас для тебя всегда найдётся доброе слово!",
+                    "Пусть все берут с тебя пример!",
+                    "Если тебе понадобится помощь, только скажи!"
+            };
+        } else if (reputation > 70) {
+            color = "§a";
+            phrases = new String[]{
+                    "Добро пожаловать! Хорошо, что ты заглянул.",
+                    "Спасибо за помощь нашей деревне!",
+                    "С тобой здесь стало спокойнее.",
+                    "Рад тебя видеть! Как твои дела?",
+                    "Ты надёжный человек, мы это ценим.",
+                    "Заходи почаще, у нас всегда есть новости!",
+                    "Твои добрые дела не остались незамеченными.",
+                    "Приятно иметь такого соседа!"
+            };
+        } else {
+            color = "§f";
+            phrases = new String[]{
+                    "Здравствуй. Как поживаешь?",
+                    "Сегодня тихий день, правда?",
+                    "Не забудь заглянуть к торговцам.",
+                    "Слышал последние новости из деревни?",
+                    "Хорошо, что на площади спокойно.",
+                    "Привет! Погода сегодня неплохая.",
+                    "Поищи торговца, возможно, у него есть что-то полезное."
+            };
+        }
+
+        String phrase = phrases[level.random.nextInt(phrases.length)];
+        player.sendSystemMessage(Component.literal(color + villager.getName().getString() + ": " + phrase));
+        tag.putLong(phraseKey, now + VILLAGER_PHRASE_COOLDOWN_TICKS);
+
+        if (reputation > 70) {
+            villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.45F,
+                    0.95F + level.random.nextFloat() * 0.2F);
+        } else if (reputation < 30) {
+            villager.playSound(SoundEvents.VILLAGER_NO, 0.5F,
+                    0.8F + level.random.nextFloat() * 0.2F);
+        } else {
+            villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.35F,
+                    0.95F + level.random.nextFloat() * 0.15F);
         }
     }
 
@@ -1370,7 +1446,9 @@ public final class VillageSystems {
 
     @SubscribeEvent
     public void onLivingHurt(LivingHurtEvent event) {
-        if (!(event.getEntity() instanceof GuardEntity guard)) return;
+        if (event.getAmount() <= 0.0F) return;
+        if (!(event.getEntity().level() instanceof ServerLevel level)) return;
+
         ServerPlayer attacker = null;
         Entity source = event.getSource().getEntity();
         if (source instanceof ServerPlayer player) attacker = player;
@@ -1380,12 +1458,69 @@ public final class VillageSystems {
                 attacker = shooter;
             }
         }
+
+        // The previous handler returned for every non-guard victim, so player hits
+        // on ordinary villagers were never recorded or charged to village reputation.
+        if (attacker != null && event.getEntity() instanceof Villager villager
+                && attacker.isAlive() && !attacker.isCreative() && !attacker.isSpectator()
+                && attacker.serverLevel() == level) {
+            registerPlayerAssaultOnVillager(level, villager, attacker);
+        }
+
+        if (!(event.getEntity() instanceof GuardEntity guard)) return;
         if (attacker == null || !attacker.isAlive() || attacker.serverLevel() != guard.level()) return;
         long now = guard.level().getGameTime();
         guard.getPersistentData().putUUID("vr_retaliation_target", attacker.getUUID());
         guard.getPersistentData().putLong("vr_retaliation_until", now + 20L * 30L);
         guard.getPersistentData().putString("vr_retaliation_village",
                 guard.getPersistentData().getString("vr_village_id"));
+    }
+
+    private void registerPlayerAssaultOnVillager(ServerLevel level, Villager villager,
+                                                  ServerPlayer player) {
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), villager.blockPosition(), data.villageRadius());
+        if (village == null) return;
+
+        long now = level.getGameTime();
+        ReputationFeedback.change(level, data, village, player.getUUID(), player, -5,
+                now, ModConfig.FORGIVENESS_INTERVAL_TICKS, "Нападение на жителя");
+        VillagerPersonality.remember(villager, player.getUUID(), -20);
+        village.adjustEconomy(0, 0, -1, -1);
+        data.addNews(village, player.getName().getString() + " ударил жителя " + villager.getName().getString());
+
+        level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), 5, 0.3D, 0.4D, 0.3D, 0.02D);
+        villager.playSound(SoundEvents.VILLAGER_NO, 0.75F, 0.8F);
+
+        String countKey = "vr_player_assault_count_" + village.id();
+        String lastHitKey = "vr_player_assault_last_" + village.id();
+        CompoundTag playerData = player.getPersistentData();
+        long lastHit = playerData.getLong(lastHitKey);
+        int hits = now - lastHit > VILLAGER_ASSAULT_WINDOW_TICKS
+                ? 1 : playerData.getInt(countKey) + 1;
+        playerData.putInt(countKey, hits);
+        playerData.putLong(lastHitKey, now);
+
+        if (hits < VILLAGER_ASSAULTS_TO_CALL_GUARD) {
+            player.sendSystemMessage(Component.literal(
+                    "§cЖитель сообщил о нападении. Ещё один удар по жителю — и вызовут стражу."));
+            return;
+        }
+
+        playerData.remove(countKey);
+        playerData.remove(lastHitKey);
+        if (!data.guardsEnabled()) {
+            player.sendSystemMessage(Component.literal("§cЖители разгневаны, но стража отключена в настройках мира."));
+            return;
+        }
+
+        dispatchGuardToPlayer(level, data, village, player,
+                "§c⚔ Ты напал на жителей дважды! Деревня вызвала стражу!",
+                "Стража вызвана после двух нападений игрока на жителей",
+                "§cЖители позвали стражу, но она пока не смогла выйти на маршрут.",
+                "Жители вызвали стражу после нападения игрока, но она не смогла начать погоню");
     }
 
     @SubscribeEvent
