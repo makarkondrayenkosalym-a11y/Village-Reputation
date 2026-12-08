@@ -29,6 +29,15 @@ class ReputationScaleTest {
     }
 
     @Test
+    void positiveGainsSlowDownNearHeroStatus() {
+        assertEquals(6, ReputationScale.applyPositiveGain(79, 6));
+        assertEquals(3, ReputationScale.applyPositiveGain(80, 6));
+        assertEquals(1, ReputationScale.applyPositiveGain(90, 4));
+        assertEquals(1, ReputationScale.applyPositiveGain(99, 1));
+        assertEquals(-5, ReputationScale.applyPositiveGain(95, -5));
+    }
+
+    @Test
     void interpolationIsMonotonic() {
         double previous = ReputationScale.priceMultiplier(0);
         for (int score = 1; score <= 100; score++) {
