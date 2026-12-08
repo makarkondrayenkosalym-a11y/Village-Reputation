@@ -94,7 +94,7 @@ public final class VillageSyncPacket {
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readUtf(512), buffer.readUtf(2048), buffer.readUtf(512), buffer.readUtf(256), buffer.readUtf(512),
-                buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
+                buffer.readUtf(8192), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
     }
 
     public static void handle(VillageSyncPacket packet, Supplier<NetworkEvent.Context> supplier) {
