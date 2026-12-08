@@ -80,6 +80,8 @@ public final class VillageSystems {
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
     private final Map<String, Long> dispositionCooldowns = new HashMap<>();
     private final Map<String, Long> alarmCooldowns = new HashMap<>();
+    private final Map<String, Long> alertDefenseUntil = new HashMap<>();
+    private final Map<String, BlockPos> alertBellPositions = new HashMap<>();
     private final Map<String, Long> residentCheckTicks = new HashMap<>();
     private final Map<String, Long> gatheringDays = new HashMap<>();
 
@@ -223,6 +225,7 @@ public final class VillageSystems {
         }
         VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
+        if (guideVillagerToShelter(level, villager)) return;
 
         if (villager.tickCount % 200 == 0) {
             int age = VillagerLifecycle.updateAge(villager, level);
@@ -404,15 +407,36 @@ public final class VillageSystems {
             return;
         }
 
+        String alarmKey = level.dimension().location() + ":" + village.id();
+        BlockPos alarmBell = alertBellPositions.get(alarmKey);
+        long alarmUntil = alertDefenseUntil.getOrDefault(alarmKey, 0L);
+        if (alarmBell != null && now >= alarmUntil) {
+            alertBellPositions.remove(alarmKey);
+            alertDefenseUntil.remove(alarmKey);
+            alarmBell = null;
+        }
+        if (alarmBell != null && now < alarmUntil) {
+            double rallyDistance = guard.distanceToSqr(
+                    alarmBell.getX() + 0.5D, alarmBell.getY(), alarmBell.getZ() + 0.5D);
+            if (rallyDistance > 16.0D) {
+                guard.getNavigation().moveTo(alarmBell.getX() + 0.5D,
+                        alarmBell.getY(), alarmBell.getZ() + 0.5D, 1.2D);
+                return;
+            }
+        }
+
         List<Monster> targets = level.getEntitiesOfClass(Monster.class,
                 guard.getBoundingBox().inflate(18.0D),
                 target -> target.isAlive() && !target.isRemoved());
         if (targets.isEmpty()) {
+            boolean night = level.getDayTime() % 24000L >= 13000L
+                    && level.getDayTime() % 24000L < 23000L;
             if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone()
-                    && level.random.nextInt(4) == 0) {
-                double x = village.center().getX() + level.random.nextInt(25) - 12;
-                double z = village.center().getZ() + level.random.nextInt(25) - 12;
-                guard.getNavigation().moveTo(x, village.center().getY(), z, 0.8D);
+                    && level.random.nextInt(night ? 2 : 4) == 0) {
+                int patrolRange = night ? 20 : 12;
+                double x = village.center().getX() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
+                double z = village.center().getZ() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
+                guard.getNavigation().moveTo(x, village.center().getY(), z, night ? 0.95D : 0.8D);
             }
             return;
         }
@@ -1326,9 +1350,19 @@ public final class VillageSystems {
                         village.center().getZ() + 0.5D)))
                 .map(BlockPos::immutable).orElse(null);
         if (bell != null) {
+            alertBellPositions.put(key, bell);
+            alertDefenseUntil.put(key, now + 300L);
             ((BellBlock) level.getBlockState(bell).getBlock()).attemptToRing(level, bell, Direction.UP);
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, bell.getX() + 0.5D,
                     bell.getY() + 1.2D, bell.getZ() + 0.5D, 10, 0.8D, 0.5D, 0.8D, 0.02D);
+        }
+
+        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
+                new AABB(village.center()).inflate(40.0D, 12.0D, 40.0D), Villager::isAlive);
+        for (Villager resident : residents) {
+            resident.getPersistentData().putLong("vr_shelter_until", now + 300L);
+            resident.getPersistentData().putLong("vr_shelter_next_path", now);
+            resident.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.8F);
         }
 
         data.addNews(village, bell == null
@@ -1341,6 +1375,39 @@ public final class VillageSystems {
                         : "§c⚠ ТРЕВОГА! Жители заметили зомби — звонит колокол!"), false);
             }
         }
+    }
+
+    private boolean guideVillagerToShelter(ServerLevel level, Villager villager) {
+        long now = level.getGameTime();
+        long shelterUntil = villager.getPersistentData().getLong("vr_shelter_until");
+        if (shelterUntil <= now) {
+            villager.getPersistentData().remove("vr_shelter_until");
+            villager.getPersistentData().remove("vr_shelter_next_path");
+            return false;
+        }
+
+        long nextPath = villager.getPersistentData().getLong("vr_shelter_next_path");
+        if (now >= nextPath) {
+            villager.getPersistentData().putLong("vr_shelter_next_path", now + 60L);
+            Optional<BlockPos> home = level.getPoiManager().findClosest(
+                    holder -> holder.is(PoiTypes.HOME), villager.blockPosition(), 32, PoiManager.Occupancy.ANY);
+            if (home.isPresent()) {
+                BlockPos bed = home.get();
+                villager.getNavigation().moveTo(bed.getX() + 0.5D, bed.getY(), bed.getZ() + 0.5D, 1.15D);
+            } else {
+                List<Zombie> threats = level.getEntitiesOfClass(Zombie.class,
+                        villager.getBoundingBox().inflate(24.0D), Zombie::isAlive);
+                Zombie nearest = threats.stream().min(Comparator.comparingDouble(villager::distanceToSqr)).orElse(null);
+                if (nearest != null) {
+                    double dx = villager.getX() - nearest.getX();
+                    double dz = villager.getZ() - nearest.getZ();
+                    double length = Math.max(0.001D, Math.sqrt(dx * dx + dz * dz));
+                    villager.getNavigation().moveTo(villager.getX() + dx / length * 10.0D,
+                            villager.getY(), villager.getZ() + dz / length * 10.0D, 1.2D);
+                }
+            }
+        }
+        return true;
     }
 
     private boolean isWithinVillageCenter(LivingEntity entity, VillageSavedData.Village village, double radius) {
@@ -1514,6 +1581,7 @@ public final class VillageSystems {
             if (gatheringDays.getOrDefault(key, -1L) >= day) continue;
             gatheringDays.put(key, day);
             gatherResidents(level, village);
+            gatherChildren(level, village);
         }
     }
 
@@ -1537,6 +1605,26 @@ public final class VillageSystems {
         }
     }
 
+    private void gatherChildren(ServerLevel level, VillageSavedData.Village village) {
+        List<Villager> children = level.getEntitiesOfClass(Villager.class,
+                new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
+                child -> child.isAlive() && child.isBaby());
+        if (children.isEmpty()) return;
+        Collections.shuffle(children, new Random(level.getGameTime() ^ village.id().hashCode() ^ 0x51A7L));
+        int playmates = Math.min(2, children.size());
+        for (int i = 0; i < playmates; i++) {
+            Villager child = children.get(i);
+            double angle = level.random.nextDouble() * Math.PI * 2.0D;
+            double radius = 3.0D + level.random.nextDouble() * 3.0D;
+            double x = village.center().getX() + 0.5D + Math.cos(angle) * radius;
+            double z = village.center().getZ() + 0.5D + Math.sin(angle) * radius;
+            child.getNavigation().moveTo(x, village.center().getY(), z, 0.9D);
+            child.playSound(SoundEvents.VILLAGER_AMBIENT, 0.25F, 1.15F);
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, child.getX(), child.getY() + 0.8D,
+                    child.getZ(), 2, 0.25D, 0.25D, 0.25D, 0.01D);
+        }
+    }
+
     private void runVillageFestival(ServerLevel level, VillageSavedData.Village village) {
         double x = village.center().getX() + 0.5D;
         double y = village.center().getY() + 1.0D;
@@ -1544,6 +1632,7 @@ public final class VillageSystems {
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, x, y, z, 36, 5.0D, 1.0D, 5.0D, 0.06D);
         level.sendParticles(ParticleTypes.HEART, x, y + 0.3D, z, 10, 4.0D, 0.8D, 4.0D, 0.03D);
         gatherResidents(level, village);
+        gatherChildren(level, village);
         level.playSound(null, village.center(), SoundEvents.VILLAGER_CELEBRATE,
                 net.minecraft.sounds.SoundSource.NEUTRAL, 1.0F, 1.0F);
     }
@@ -1554,6 +1643,7 @@ public final class VillageSystems {
         village.addStock("minecraft:iron_ingot", 2);
         village.adjustEconomy(2, 8, 1, 4);
         gatherResidents(level, village);
+        gatherChildren(level, village);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                 village.center().getX() + 0.5D, village.center().getY() + 1.0D,
                 village.center().getZ() + 0.5D, 20, 4.0D, 0.8D, 4.0D, 0.04D);

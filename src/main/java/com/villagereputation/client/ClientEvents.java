@@ -56,9 +56,10 @@ public final class ClientEvents {
     }
 
     private static int reputationColor(int reputation) {
-        if (reputation <= 10) return 0xFFE35C55;
-        if (reputation <= 25) return 0xFFD98654;
-        if (reputation <= 49) return 0xFFE0B85A;
+        if (reputation == 0) return 0xFFE35C55;
+        if (reputation <= 10) return 0xFFD98654;
+        if (reputation <= 25) return 0xFFE0B85A;
+        if (reputation <= 49) return 0xFFC9B77A;
         if (reputation <= 74) return 0xFFB9C2CA;
         if (reputation <= 89) return 0xFF79C879;
         if (reputation <= 99) return 0xFF55D4A0;
@@ -68,7 +69,7 @@ public final class ClientEvents {
     private static Component hudStatus(int reputation) {
         if (reputation == 0) return Component.translatable("village_reputation.status.enemy");
         if (reputation <= 10) return Component.translatable("village_reputation.status.unwelcome");
-        if (reputation <= 24) return Component.translatable("village_reputation.status.suspicious");
+        if (reputation <= 25) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
         if (reputation <= 89) return Component.translatable("village_reputation.status.friend");
