@@ -142,7 +142,8 @@ public final class VillageSystems {
         for (int attempt = 0; attempt < 18; attempt++) {
             int x = center.getX() + level.random.nextInt(17) - 8;
             int z = center.getZ() + level.random.nextInt(17) - 8;
-            BlockPos surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    new BlockPos(x, center.getY(), z));
             if (level.hasChunkAt(surface) && level.getBlockState(surface).isAir()
                     && level.getFluidState(surface).isEmpty()
                     && level.getBlockState(surface.below()).isSolid()) {
