@@ -309,6 +309,7 @@ public final class VillageSystems {
                 guard.getPersistentData().remove("vr_retaliation_target");
                 guard.getPersistentData().remove("vr_retaliation_until");
                 guard.getPersistentData().remove("vr_retaliation_village");
+                guard.getNavigation().stop();
             } else if (guard.distanceToSqr(attacker) > MAX_GUARD_CHASE_DISTANCE_SQR) {
                 guard.getPersistentData().remove("vr_retaliation_target");
                 guard.getPersistentData().remove("vr_retaliation_until");
@@ -404,12 +405,16 @@ public final class VillageSystems {
             UUID unwantedId = guard.getPersistentData().getUUID("vr_expel_target");
             ServerPlayer unwanted = level.getServer().getPlayerList().getPlayer(unwantedId);
             String unwantedVillage = guard.getPersistentData().getString("vr_expel_village");
-            if (unwanted == null) return;
+            if (unwanted == null) {
+                guard.getNavigation().stop();
+                return;
+            }
             if (unwanted.serverLevel() != level || !village.id().equals(unwantedVillage)
                     || !ExpulsionPolicy.shouldWarn(village.getReputation(unwantedId))
                     || distanceFromVillageCenter(unwanted, village) > EXPEL_EXIT_RADIUS) {
                 guard.getPersistentData().remove("vr_expel_target");
                 guard.getPersistentData().remove("vr_expel_village");
+                guard.getNavigation().stop();
             } else {
                 beginExpulsion(unwanted, village);
                 warnPlayerToLeave(level, village, unwanted, now);
@@ -1205,6 +1210,14 @@ public final class VillageSystems {
             return false;
         }
 
+        guard.getPersistentData().remove("vr_retaliation_target");
+        guard.getPersistentData().remove("vr_retaliation_until");
+        guard.getPersistentData().remove("vr_retaliation_village");
+        guard.getPersistentData().remove("vr_zero_target");
+        guard.getPersistentData().remove("vr_zero_target_village");
+        guard.getPersistentData().remove("vr_expel_target");
+        guard.getPersistentData().remove("vr_expel_village");
+        guard.getNavigation().stop();
         guard.getPersistentData().putUUID("vr_pursuit_target", target.getUUID());
         guard.getPersistentData().putLong("vr_pursuit_until", level.getGameTime() + 20L * 90L);
         guard.getPersistentData().putString("vr_pursuit_village", village.id());
