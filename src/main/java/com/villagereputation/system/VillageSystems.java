@@ -183,9 +183,15 @@ public final class VillageSystems {
         }
         VillageSavedData data = VillageSavedData.get(level);
         if (entity instanceof GuardEntity guard) {
-            VillageSavedData.Village guardVillage = data.findNearest(
-                    level.dimension(), guard.blockPosition(), data.villageRadius());
+            String assignedVillageId = guard.getPersistentData().getString("vr_village_id");
+            VillageSavedData.Village guardVillage = data.getVillage(assignedVillageId);
+            if (guardVillage == null
+                    || !guardVillage.dimension().equals(level.dimension().location().toString())) {
+                guardVillage = data.findNearest(level.dimension(), guard.blockPosition(), data.villageRadius());
+            }
             if (data.guardsEnabled() && guardVillage != null) {
+                // Keep using the village that issued a pursuit order even after the
+                // guard crosses the edge of its normal influence radius.
                 guardCombat(level, data, guardVillage, guard);
             }
             return;
@@ -596,6 +602,7 @@ public final class VillageSystems {
         if (witnessed) markWitnesses(level, player, pos, -penalty);
 
         if (valuablesInContainer > 0) {
+            openChests.remove(player.getUUID());
             data.addNews(village, "Игрок разбил хранилище и украл ценные вещи");
             dispatchGuardAfterTheft(level, data, village, player);
         } else {
