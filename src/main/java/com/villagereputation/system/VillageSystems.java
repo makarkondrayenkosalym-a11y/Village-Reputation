@@ -75,6 +75,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import java.util.*;
 
 public final class VillageSystems {
+    private static final double EXPEL_EXIT_RADIUS = 64.0D;
+    private static final int EXPEL_MAX_HITS = 2;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
@@ -384,12 +386,20 @@ public final class VillageSystems {
             if (unwanted.serverLevel() != level || !village.id().equals(unwantedVillage)
                     || village.getReputation(unwantedId) == 0
                     || village.getReputation(unwantedId) > 10
-                    || !isWithinVillageCenter(unwanted, village, 64.0D)) {
+                    || !isWithinVillageCenter(unwanted, village, EXPEL_EXIT_RADIUS)) {
                 guard.getPersistentData().remove("vr_expel_target");
                 guard.getPersistentData().remove("vr_expel_village");
             } else {
+                beginExpulsion(unwanted, village);
                 warnPlayerToLeave(level, village, unwanted, now);
                 guard.getNavigation().moveTo(unwanted, 1.12D);
+                if (guard.distanceToSqr(unwanted) <= 4.0D && now >= nextAttack
+                        && expulsionHits(unwanted, village) < EXPEL_MAX_HITS) {
+                    attackWithGuardWeapon(guard, unwanted);
+                    registerExpulsionHit(unwanted, village);
+                    guard.getPersistentData().putLong("vr_next_attack", now + 24L);
+                    unwanted.displayClientMessage(Component.literal("§cСтраж ударил тебя! Уходи из деревни."), true);
+                }
                 return;
             }
         }
@@ -400,10 +410,18 @@ public final class VillageSystems {
                         && isWithinVillageCenter(player, village, 48.0D))
                 .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (unwantedPlayer != null) {
+            beginExpulsion(unwantedPlayer, village);
             guard.getPersistentData().putUUID("vr_expel_target", unwantedPlayer.getUUID());
             guard.getPersistentData().putString("vr_expel_village", village.id());
             warnPlayerToLeave(level, village, unwantedPlayer, now);
             guard.getNavigation().moveTo(unwantedPlayer, 1.12D);
+            if (guard.distanceToSqr(unwantedPlayer) <= 4.0D && now >= nextAttack
+                    && expulsionHits(unwantedPlayer, village) < EXPEL_MAX_HITS) {
+                attackWithGuardWeapon(guard, unwantedPlayer);
+                registerExpulsionHit(unwantedPlayer, village);
+                guard.getPersistentData().putLong("vr_next_attack", now + 24L);
+                unwantedPlayer.displayClientMessage(Component.literal("§cСтраж ударил тебя! Уходи из деревни."), true);
+            }
             return;
         }
 
@@ -472,6 +490,67 @@ public final class VillageSystems {
         double dy = player.getY() - (village.center().getY() + 0.5D);
         double dz = player.getZ() - (village.center().getZ() + 0.5D);
         return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
+    private void beginExpulsion(ServerPlayer player, VillageSavedData.Village village) {
+        CompoundTag tag = player.getPersistentData();
+        if (!village.id().equals(tag.getString("vr_expel_state_village"))) {
+            tag.putString("vr_expel_state_village", village.id());
+            tag.putInt("vr_expel_state_hits", 0);
+        }
+    }
+
+    private int expulsionHits(ServerPlayer player, VillageSavedData.Village village) {
+        CompoundTag tag = player.getPersistentData();
+        if (!village.id().equals(tag.getString("vr_expel_state_village"))) return 0;
+        return Math.max(0, tag.getInt("vr_expel_state_hits"));
+    }
+
+    private void registerExpulsionHit(ServerPlayer player, VillageSavedData.Village village) {
+        beginExpulsion(player, village);
+        CompoundTag tag = player.getPersistentData();
+        tag.putInt("vr_expel_state_hits", Math.min(EXPEL_MAX_HITS,
+                tag.getInt("vr_expel_state_hits") + 1));
+    }
+
+    private double distanceFromVillageCenter(ServerPlayer player, VillageSavedData.Village village) {
+        double dx = player.getX() - (village.center().getX() + 0.5D);
+        double dz = player.getZ() - (village.center().getZ() + 0.5D);
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    private void updateExpulsionProgress(ServerLevel level, VillageSavedData data, ServerPlayer player) {
+        CompoundTag tag = player.getPersistentData();
+        String villageId = tag.getString("vr_expel_state_village");
+        if (villageId.isEmpty()) return;
+
+        VillageSavedData.Village village = data.getVillage(villageId);
+        if (village == null || !village.dimension().equals(level.dimension().location().toString())
+                || village.getReputation(player.getUUID()) == 0
+                || village.getReputation(player.getUUID()) > 10) {
+            clearExpulsionState(player);
+            return;
+        }
+
+        double distance = distanceFromVillageCenter(player, village);
+        int remaining = Math.max(0, (int) Math.ceil(EXPEL_EXIT_RADIUS - distance));
+        if (remaining <= 0) {
+            clearExpulsionState(player);
+            player.displayClientMessage(Component.literal("§a✓ Ты покинул деревню. Стража отстала."), true);
+            return;
+        }
+
+        if (player.tickCount % 20 == 0) {
+            int hits = expulsionHits(player, village);
+            player.displayClientMessage(Component.literal("§eДо выхода из деревни осталось §f"
+                    + remaining + " §eблоков §7(предупреждений: " + hits + "/" + EXPEL_MAX_HITS + ")"), true);
+        }
+    }
+
+    private void clearExpulsionState(ServerPlayer player) {
+        CompoundTag tag = player.getPersistentData();
+        tag.remove("vr_expel_state_village");
+        tag.remove("vr_expel_state_hits");
     }
 
     private void warnPlayerToLeave(ServerLevel level, VillageSavedData.Village village,
@@ -593,6 +672,23 @@ public final class VillageSystems {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
             int bravery = VillagerPersonality.bravery(villager);
+            if (reputation > 0 && reputation <= 10 && bravery >= 60
+                    && !villager.isBaby() && distance <= 10.0D
+                    && isWithinVillageCenter(player, village, EXPEL_EXIT_RADIUS)) {
+                beginExpulsion(player, village);
+                String expelAttackKey = "vr_expulsion_villager_next_attack_" + playerKey;
+                if (expulsionHits(player, village) < EXPEL_MAX_HITS
+                        && now >= villager.getPersistentData().getLong(expelAttackKey)) {
+                    villager.getPersistentData().putLong(expelAttackKey, now + 80L);
+                    villager.swing(InteractionHand.MAIN_HAND);
+                    player.hurt(level.damageSources().mobAttack(villager), 1.5F);
+                    registerExpulsionHit(player, village);
+                    villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
+                    player.displayClientMessage(Component.literal("§cЖитель ударил тебя! Уходи из деревни."), true);
+                    return;
+                }
+            }
+
             if (reputation == 0 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
                 String attackKey = "vr_villager_next_attack_" + playerKey;
                 if (now >= villager.getPersistentData().getLong(attackKey)) {
@@ -1260,9 +1356,11 @@ public final class VillageSystems {
 
     @SubscribeEvent
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player) || player.tickCount % 40 != 0) return;
+        if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) return;
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
+        if (player.tickCount % 10 == 0) updateExpulsionProgress(level, data, player);
+        if (player.tickCount % 40 != 0) return;
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
         if (village == null) {
             NetworkHandler.sendToPlayer(player, VillageSyncPacket.empty(data.villageRadius(), data.guardsEnabled(), data.eventsEnabled(),
