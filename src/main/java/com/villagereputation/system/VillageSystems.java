@@ -569,7 +569,7 @@ public final class VillageSystems {
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
         if (village == null) {
-            NetworkHandler.sendToPlayer(player, VillageSyncPacket.empty(data.guardsEnabled(), data.eventsEnabled(),
+            NetworkHandler.sendToPlayer(player, VillageSyncPacket.empty(data.villageRadius(), data.guardsEnabled(), data.eventsEnabled(),
                     data.restorationEnabled(), data.hudEnabled()));
             return;
         }
@@ -583,7 +583,7 @@ public final class VillageSystems {
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
                 village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
-                news, residents, history, stocks,
+                data.villageRadius(), news, residents, history, stocks,
                 data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
     }
 

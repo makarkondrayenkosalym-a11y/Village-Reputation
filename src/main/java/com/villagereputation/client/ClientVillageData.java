@@ -13,6 +13,7 @@ public final class ClientVillageData {
     public static int wealth;
     public static int safety;
     public static int wellbeing;
+    public static int villageRadius = 500;
     public static String latestNews = "";
     public static String residentSummary = "";
     public static String reputationHistory = "";
@@ -33,6 +34,7 @@ public final class ClientVillageData {
         wealth = packet.wealth();
         safety = packet.safety();
         wellbeing = packet.wellbeing();
+        villageRadius = packet.villageRadius();
         latestNews = packet.latestNews();
         residentSummary = packet.residentSummary();
         reputationHistory = packet.reputationHistory();

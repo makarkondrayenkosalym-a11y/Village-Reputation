@@ -46,6 +46,10 @@ public final class VillageMenuScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("HUD " + enabled(ClientVillageData.hudEnabled)),
                 button -> toggle("hud", !ClientVillageData.hudEnabled))
                 .bounds(left + 254, top + 185, 78, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("-50"),
+                button -> changeRadius(-50)).bounds(left + 248, top + 157, 36, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("+50"),
+                button -> changeRadius(50)).bounds(left + 288, top + 157, 36, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
                 .bounds(this.width / 2 - 48, top + 216, 96, 20).build());
     }
@@ -60,6 +64,13 @@ public final class VillageMenuScreen extends Screen {
             case "restoration" -> ClientVillageData.restorationEnabled = value;
             case "hud" -> ClientVillageData.hudEnabled = value;
         }
+        Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab));
+    }
+
+    private void changeRadius(int amount) {
+        int radius = Math.max(64, Math.min(2000, ClientVillageData.villageRadius + amount));
+        NetworkHandler.sendToServer(new SettingsPacket("radius", radius));
+        ClientVillageData.villageRadius = radius;
         Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab));
     }
 
@@ -87,6 +98,8 @@ public final class VillageMenuScreen extends Screen {
                 default -> renderReputation(graphics, left, top);
             }
         }
+        graphics.drawString(font, "Радиус влияния: " + ClientVillageData.villageRadius + " блоков",
+                left + 16, top + 162, 0xCAD4DE);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
