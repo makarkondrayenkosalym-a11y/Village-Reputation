@@ -9,11 +9,17 @@ class ReputationScaleTest {
         assertEquals(2.50D, ReputationScale.priceMultiplier(0), 0.00001D);
         assertEquals(2.50D, ReputationScale.priceMultiplier(10), 0.00001D);
         assertEquals(2.00D, ReputationScale.priceMultiplier(25), 0.00001D);
-        assertEquals(1.50D, ReputationScale.priceMultiplier(49), 0.00001D);
+        assertEquals(1.05D, ReputationScale.priceMultiplier(49), 0.00001D);
+        assertEquals(1.00D, ReputationScale.priceMultiplier(50), 0.00001D);
         assertEquals(1.00D, ReputationScale.priceMultiplier(74), 0.00001D);
         assertEquals(0.80D, ReputationScale.priceMultiplier(89), 0.00001D);
         assertEquals(0.60D, ReputationScale.priceMultiplier(99), 0.00001D);
         assertEquals(0.10D, ReputationScale.priceMultiplier(100), 0.00001D);
+    }
+
+    @Test
+    void neutralStartingReputationKeepsNormalPrices() {
+        assertEquals(1.00D, ReputationScale.priceMultiplier(50), 0.00001D);
     }
 
     @Test

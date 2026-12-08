@@ -2,11 +2,14 @@ package com.villagereputation.reputation;
 
 /**
  * Centralized reputation pricing curve.
- * Values are interpolated between the approved tier endpoints.
+ * A neutral reputation of 50 keeps the vanilla trade price unchanged.
+ * Poor reputation raises prices; trusted residents offer gradual discounts.
  */
 public final class ReputationScale {
-    private static final int[] REPUTATION_POINTS = {0, 10, 25, 49, 74, 89, 99, 100};
-    private static final double[] PRICE_FACTORS = {2.50D, 2.50D, 2.00D, 1.50D, 1.00D, 0.80D, 0.60D, 0.10D};
+    private static final int[] REPUTATION_POINTS = {0, 10, 25, 49, 50, 74, 89, 99, 100};
+    private static final double[] PRICE_FACTORS = {
+            2.50D, 2.50D, 2.00D, 1.05D, 1.00D, 1.00D, 0.80D, 0.60D, 0.10D
+    };
 
     public static double priceMultiplier(int reputation) {
         int score = Math.max(0, Math.min(100, reputation));
