@@ -1166,13 +1166,15 @@ public final class VillageSystems {
         AABB searchArea = new AABB(village.center()).inflate(112.0D, 32.0D, 112.0D);
         GuardEntity guard = level.getEntitiesOfClass(GuardEntity.class, searchArea,
                 candidate -> candidate.isAlive()
-                        && candidate.getPersistentData().getString("vr_village_id").equals(village.id()))
+                        && candidate.getPersistentData().getString("vr_village_id").equals(village.id())
+                        && candidate.distanceToSqr(target) <= MAX_GUARD_CHASE_DISTANCE_SQR)
                 .stream()
                 .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(target)))
                 .orElse(null);
 
         if (guard == null) {
-            BlockPos spawnPos = findGuardSpawnPosition(level, village.center());
+            // Spawn close to the incident, not at a possibly distant village centre.
+            BlockPos spawnPos = findGuardSpawnPosition(level, target.blockPosition());
             if (spawnPos != null) {
                 GuardEntity created = ModEntities.VILLAGE_GUARD.get().create(level);
                 if (created != null) {
