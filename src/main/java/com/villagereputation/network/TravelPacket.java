@@ -71,10 +71,19 @@ public final class TravelPacket {
                 return;
             }
 
+            // Never synchronously generate/load destination chunks from a network packet.
+            // That can stall the integrated server for a long time on distant villages.
+            if (!targetLevel.hasChunkAt(village.center())) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "§eЧанки этой деревни сейчас не загружены. Чтобы не подвесить мир, "
+                                + "перемещение отменено. Посети деревню пешком и попробуй позже."), true);
+                return;
+            }
+
             BlockPos safePos = findSafePosition(targetLevel, village.center(), player);
             if (safePos == null) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "§cНе удалось найти безопасное место рядом с деревней."), true);
+                        "§cРядом нет загруженного безопасного места. Подойди к деревне пешком и попробуй снова."), true);
                 return;
             }
 
@@ -121,6 +130,8 @@ public final class TravelPacket {
 
     private static BlockPos tryColumn(ServerLevel level, int x, int z, ServerPlayer player) {
         if (!level.getWorldBorder().isWithinBounds(new BlockPos(x, level.getMinBuildHeight(), z))) return null;
+        // getHeight can trigger chunk loading; only inspect chunks already present.
+        if (!level.hasChunkAt(new BlockPos(x, level.getMinBuildHeight(), z))) return null;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (y <= level.getMinBuildHeight() || y + 1 >= level.getMaxBuildHeight()) return null;
         BlockPos feet = new BlockPos(x, y, z);
