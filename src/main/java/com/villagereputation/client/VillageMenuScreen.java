@@ -16,6 +16,7 @@ public final class VillageMenuScreen extends Screen {
     private static final int TEXT = 0xFFE7E9EC;
     private static final int MUTED = 0xFF9BA7B3;
     private final int selectedTab;
+    private final int villagePage;
 
     private static final String[] TAB_KEYS = {
             "village_reputation.tab.reputation",
@@ -26,11 +27,15 @@ public final class VillageMenuScreen extends Screen {
             "village_reputation.tab.villages"
     };
 
-    public VillageMenuScreen() { this(0); }
+    public VillageMenuScreen() { this(0, 0); }
 
-    public VillageMenuScreen(int selectedTab) {
+    public VillageMenuScreen(int selectedTab) { this(selectedTab, 0); }
+
+    public VillageMenuScreen(int selectedTab, int villagePage) {
         super(Component.translatable("village_reputation.menu.title"));
         this.selectedTab = Math.max(0, Math.min(5, selectedTab));
+        int maxPage = Math.max(0, (villageEntryCount() - 1) / 6);
+        this.villagePage = Math.max(0, Math.min(maxPage, villagePage));
     }
 
     @Override
@@ -61,7 +66,22 @@ public final class VillageMenuScreen extends Screen {
                     button -> changeRadius(50)).bounds(left + 366, top + 228, 38, 20).build());
         }
 
-                if (selectedTab == 5) addVillageTravelButtons(left, top);
+        if (selectedTab == 5) {
+            addVillageTravelButtons(left, top);
+            int pages = Math.max(1, (villageEntryCount() + 5) / 6);
+            if (pages > 1) {
+                if (villagePage > 0) {
+                    addRenderableWidget(Button.builder(Component.literal("‹"),
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage - 1)))
+                            .bounds(left + 326, top + 84, 36, 18).build());
+                }
+                if (villagePage + 1 < pages) {
+                    addRenderableWidget(Button.builder(Component.literal("›"),
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage + 1)))
+                            .bounds(left + 366, top + 84, 36, 18).build());
+                }
+            }
+        }
         addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"),
                 button -> onClose()).bounds(this.width / 2 - 48, top + 290, 96, 20).build());
     }
@@ -70,9 +90,10 @@ public final class VillageMenuScreen extends Screen {
         String summary = ClientVillageData.visitedVillages;
         if (summary == null || summary.isBlank()) return;
         String[] entries = summary.split("\\n");
+        int start = villagePage * 6;
         int shown = 0;
-        for (String entry : entries) {
-            if (shown >= 6) break;
+        for (int index = start; index < entries.length && shown < 6; index++) {
+            String entry = entries[index];
             String[] fields = entry.split("\\|", -1);
             if (fields.length < 5 || fields[0].isBlank()) continue;
             String villageId = fields[0];
@@ -240,6 +261,11 @@ public final class VillageMenuScreen extends Screen {
         drawLines(graphics, ClientVillageData.latestNews, left + 22, top + 105, 4, 16);
     }
 
+    private static int villageEntryCount() {
+        String summary = ClientVillageData.visitedVillages;
+        return summary == null || summary.isBlank() ? 0 : summary.split("\\n").length;
+    }
+
     private void renderVillages(GuiGraphics graphics, int left, int top) {
         drawCard(graphics, left + 12, top + 76, PANEL_WIDTH - 24, 137);
         graphics.drawString(font, Component.translatable("village_reputation.visited.title"),
@@ -255,19 +281,24 @@ public final class VillageMenuScreen extends Screen {
         }
 
         String[] entries = summary.split("\\n");
+        int start = villagePage * 6;
         int row = 0;
-        for (String entry : entries) {
-            if (row >= 6) break;
+        for (int index = start; index < entries.length && row < 6; index++) {
+            String entry = entries[index];
             String[] fields = entry.split("\\|", -1);
             if (fields.length < 5) continue;
             try {
                 int x = Integer.parseInt(fields[2]);
                 int z = Integer.parseInt(fields[3]);
                 int reputation = Math.max(0, Math.min(100, Integer.parseInt(fields[4])));
-                String dimension = fields[1];
-                if (dimension.length() > 22) dimension = dimension.substring(0, 19) + "...";
-                String label = "◆ " + (row + 1) + ". Деревня " + x + ", " + z
-                        + "  ·  " + dimension + "  ·  " + status(reputation).getString() + "  ·  " + reputation + "/100";
+                String dimension = switch (fields[1]) {
+                    case "minecraft:overworld" -> "Обычный мир";
+                    case "minecraft:the_nether" -> "Незер";
+                    case "minecraft:the_end" -> "Энд";
+                    default -> fields[1].length() > 14 ? fields[1].substring(0, 11) + "..." : fields[1];
+                };
+                String label = "Деревня " + x + ", " + z + " · " + dimension
+                        + " · " + status(reputation).getString() + " · " + reputation + "/100";
                 graphics.drawString(font, label, left + 22, top + 124 + row * 15,
                         statusColor(reputation));
                 row++;
@@ -279,8 +310,11 @@ public final class VillageMenuScreen extends Screen {
             graphics.drawString(font, Component.translatable("village_reputation.visited.empty"),
                     left + 22, top + 132, TEXT);
         }
-        graphics.drawString(font, Component.translatable("village_reputation.visited.footer"),
+        int pages = Math.max(1, (villageEntryCount() + 5) / 6);
+        graphics.drawString(font, "Страница " + (villagePage + 1) + "/" + pages,
                 left + 22, top + 221, MUTED);
+        graphics.drawString(font, Component.translatable("village_reputation.visited.footer"),
+                left + 110, top + 221, MUTED);
     }
 
     private void renderOrders(GuiGraphics graphics, int left, int top) {
