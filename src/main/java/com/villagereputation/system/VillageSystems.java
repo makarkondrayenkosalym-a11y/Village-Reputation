@@ -10,6 +10,7 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -50,6 +51,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.phys.AABB;
@@ -137,6 +139,11 @@ public final class VillageSystems {
             guard.setCustomNameVisible(true);
             guard.setPersistenceRequired();
             if (level.addFreshEntity(guard)) {
+                // Re-apply equipment after insertion so it is included in entity tracking
+                // for players who begin watching the newly spawned guard.
+                guard.setItemSlot(EquipmentSlot.MAINHAND,
+                        new ItemStack(archer ? Items.BOW : Items.IRON_SWORD));
+                if (archer) guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 24));
                 data.markChanged();
                 data.addNews(village, archer ? "В деревне появился лучник" : "В деревне появился стражник");
             } else {
@@ -233,79 +240,123 @@ public final class VillageSystems {
         }
     }
 
-    private void guardCombat(ServerLevel level, VillageSavedData data, VillageSavedData.Village village, Villager guard) {
+    private void guardCombat(ServerLevel level, VillageSavedData data,
+                             VillageSavedData.Village village, GuardEntity guard) {
         String role = guard.getPersistentData().getString("vr_guard_role");
         if (role.isEmpty()) return;
 
         long now = level.getGameTime();
         long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
+
+        // A theft assigns one guard a timed pursuit order. It does not depend on
+        // villager witnesses and remains active while the thief is still online.
+        if (guard.getPersistentData().hasUUID("vr_pursuit_target")) {
+            UUID wantedId = guard.getPersistentData().getUUID("vr_pursuit_target");
+            long pursuitUntil = guard.getPersistentData().getLong("vr_pursuit_until");
+            String pursuitVillage = guard.getPersistentData().getString("vr_pursuit_village");
+            ServerPlayer wanted = level.getServer().getPlayerList().getPlayer(wantedId);
+            if (now > pursuitUntil || !village.id().equals(pursuitVillage)
+                    || wanted == null || wanted.serverLevel() != level || !wanted.isAlive()) {
+                guard.getPersistentData().remove("vr_pursuit_target");
+                guard.getPersistentData().remove("vr_pursuit_until");
+                guard.getPersistentData().remove("vr_pursuit_village");
+            } else {
+                double distance = guard.distanceToSqr(wanted);
+                if (role.equals("archer") && distance > 25.0D && guard.hasLineOfSight(wanted)) {
+                    ItemStack arrows = guard.getOffhandItem();
+                    if (arrows.is(Items.ARROW) && !arrows.isEmpty() && now >= nextAttack) {
+                        fireGuardArrow(level, guard, wanted, arrows);
+                        guard.getPersistentData().putLong("vr_next_attack", now + 28L);
+                    } else {
+                        guard.getNavigation().moveTo(wanted, 1.25D);
+                    }
+                } else {
+                    guard.getNavigation().moveTo(wanted, 1.3D);
+                    if (distance <= 4.0D && now >= nextAttack) {
+                        attackWithGuardWeapon(guard, wanted);
+                        guard.getPersistentData().putLong("vr_next_attack", now + 18L);
+                    }
+                }
+                return;
+            }
+        }
+
+        // A player whose reputation has reached the enemy tier is also a target.
         List<ServerPlayer> hostilePlayers = level.getEntitiesOfClass(ServerPlayer.class,
-                guard.getBoundingBox().inflate(12.0D),
+                guard.getBoundingBox().inflate(24.0D),
                 player -> player.isAlive() && village.getReputation(player.getUUID()) <= 10);
         if (!hostilePlayers.isEmpty()) {
             ServerPlayer targetPlayer = hostilePlayers.stream()
                     .min(Comparator.comparingDouble(guard::distanceToSqr))
                     .orElse(null);
             if (targetPlayer != null) {
-                guard.getNavigation().moveTo(targetPlayer, 1.15D);
-                if (now >= nextAttack && guard.distanceToSqr(targetPlayer) <= 4.0D) {
-                    guard.doHurtTarget(targetPlayer);
-                    guard.getPersistentData().putLong("vr_next_attack", now + 20L);
+                guard.getNavigation().moveTo(targetPlayer, 1.25D);
+                if (guard.distanceToSqr(targetPlayer) <= 4.0D && now >= nextAttack) {
+                    attackWithGuardWeapon(guard, targetPlayer);
+                    guard.getPersistentData().putLong("vr_next_attack", now + 18L);
                 }
                 return;
             }
         }
 
-        List<Monster> targets = level.getEntitiesOfClass(Monster.class, guard.getBoundingBox().inflate(14.0D),
+        List<Monster> targets = level.getEntitiesOfClass(Monster.class,
+                guard.getBoundingBox().inflate(18.0D),
                 target -> target.isAlive() && !target.isRemoved());
         if (targets.isEmpty()) {
-            if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone() && level.random.nextInt(4) == 0) {
+            if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone()
+                    && level.random.nextInt(4) == 0) {
                 double x = village.center().getX() + level.random.nextInt(25) - 12;
                 double z = village.center().getZ() + level.random.nextInt(25) - 12;
-                guard.getNavigation().moveTo(x, village.center().getY(), z, 0.75D);
+                guard.getNavigation().moveTo(x, village.center().getY(), z, 0.8D);
             }
             return;
         }
 
         Monster target = targets.stream().min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
         if (target == null) return;
-        guard.getNavigation().moveTo(target, role.equals("archer") ? 0.95D : 1.15D);
 
-        if (role.equals("archer")) {
-            double distance = guard.distanceToSqr(target);
-            if (distance <= 4.0D && now >= nextAttack) {
-                // Archers can defend themselves in melee when a hostile mob reaches them.
-                guard.doHurtTarget(target);
-                guard.getPersistentData().putLong("vr_next_attack", now + 20L);
-                return;
-            }
-
+        double distance = guard.distanceToSqr(target);
+        if (role.equals("archer") && distance > 25.0D && guard.hasLineOfSight(target)) {
             ItemStack arrows = guard.getOffhandItem();
-            if (!arrows.is(Items.ARROW) || arrows.isEmpty()) {
-                if (village.consumeStock("minecraft:arrow", 8)) {
-                    data.markChanged();
-                    guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
-                    arrows = guard.getOffhandItem();
-                } else {
-                    return;
-                }
+            if ((!arrows.is(Items.ARROW) || arrows.isEmpty()) && village.consumeStock("minecraft:arrow", 8)) {
+                data.markChanged();
+                guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
+                arrows = guard.getOffhandItem();
             }
-            if (now >= nextAttack && distance > 16.0D && guard.hasLineOfSight(target)) {
-                Vec3 origin = guard.position().add(0.0D, guard.getEyeHeight() - 0.1D, 0.0D);
-                Vec3 destination = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
-                Vec3 direction = destination.subtract(origin);
-                Arrow arrow = new Arrow(level, guard);
-                arrow.setBaseDamage(3.0D);
-                arrow.setPos(origin.x, origin.y, origin.z);
-                arrow.shoot(direction.x, direction.y, direction.z, 1.65F, 8.0F);
-                level.addFreshEntity(arrow);
-                arrows.shrink(1);
-                guard.getPersistentData().putLong("vr_next_attack", now + 32L);
+            if (arrows.is(Items.ARROW) && !arrows.isEmpty() && now >= nextAttack) {
+                fireGuardArrow(level, guard, target, arrows);
+                guard.getPersistentData().putLong("vr_next_attack", now + 28L);
+            } else {
+                guard.getNavigation().moveTo(target, 1.0D);
             }
-        } else if (now >= nextAttack && guard.distanceToSqr(target) <= 4.0D) {
-            guard.doHurtTarget(target);
-            guard.getPersistentData().putLong("vr_next_attack", now + 20L);
+        } else {
+            guard.getNavigation().moveTo(target, role.equals("archer") ? 1.0D : 1.25D);
+            if (distance <= 4.0D && now >= nextAttack) {
+                attackWithGuardWeapon(guard, target);
+                guard.getPersistentData().putLong("vr_next_attack", now + 18L);
+            }
         }
+    }
+
+    private void attackWithGuardWeapon(GuardEntity guard, LivingEntity target) {
+        guard.swing(InteractionHand.MAIN_HAND);
+        guard.doHurtTarget(target);
+        guard.playSound(SoundEvents.PLAYER_ATTACK_STRONG, 0.85F,
+                0.88F + guard.level().random.nextFloat() * 0.18F);
+    }
+
+    private void fireGuardArrow(ServerLevel level, GuardEntity guard, LivingEntity target, ItemStack arrows) {
+        Vec3 origin = guard.position().add(0.0D, guard.getEyeHeight() - 0.1D, 0.0D);
+        Vec3 destination = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
+        Vec3 direction = destination.subtract(origin);
+        Arrow arrow = new Arrow(level, guard);
+        arrow.setBaseDamage(5.0D);
+        arrow.setPos(origin.x, origin.y, origin.z);
+        arrow.shoot(direction.x, direction.y, direction.z, 2.0F, 2.0F);
+        level.addFreshEntity(arrow);
+        arrows.shrink(1);
+        guard.swing(InteractionHand.MAIN_HAND);
+        guard.playSound(SoundEvents.ARROW_SHOOT, 0.9F, 0.9F + level.random.nextFloat() * 0.15F);
     }
 
     private void processGifts(ServerLevel level, VillageSavedData data, Villager villager, VillageSavedData.Village village) {
@@ -325,7 +376,7 @@ public final class VillageSystems {
             if (reward <= 0) continue;
 
             long day = level.getDayTime() / 24000L;
-            if (!data.acceptGift(village, owner, day)) {
+            if (!data.acceptGift(village, villager.getUUID(), day)) {
                 // Leave excess gifts in the world so the player can pick them back up.
                 entity.getPersistentData().putBoolean("vr_gift_processed", true);
                 continue;
@@ -611,8 +662,7 @@ public final class VillageSystems {
         if (village == null) return;
 
         if (event.getContainer() instanceof ChestMenu chestMenu
-                && nearVillageAnchor(level, player.blockPosition(), 12)
-                && hasWitness(level, player, player.blockPosition())) {
+                && nearVillageAnchor(level, player.blockPosition(), 12)) {
             openChests.put(player.getUUID(), new ChestSnapshot(village.id(), countItems(chestMenu.getContainer())));
         }
 
@@ -692,6 +742,7 @@ public final class VillageSystems {
     private void handleChestClose(ServerPlayer player, ChestMenu menu) {
         ChestSnapshot snapshot = openChests.remove(player.getUUID());
         if (snapshot == null) return;
+
         Map<String, Integer> after = countItems(menu.getContainer());
         int removed = 0;
         int emeralds = 0;
@@ -701,8 +752,8 @@ public final class VillageSystems {
             int difference = Math.max(0, entry.getValue() - after.getOrDefault(entry.getKey(), 0));
             removed += difference;
             if (entry.getKey().equals("minecraft:emerald")) emeralds += difference;
-            else if (entry.getKey().equals("minecraft:bread")) bread += difference;
-            else if (isValuable(entry.getKey())) valuables += difference;
+            if (entry.getKey().equals("minecraft:bread")) bread += difference;
+            if (isValuable(entry.getKey())) valuables += difference;
         }
         if (removed == 0) return;
 
@@ -710,12 +761,82 @@ public final class VillageSystems {
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.getVillage(snapshot.villageId);
         if (village == null) return;
-        int penalty = emeralds > 0 ? 15 : bread > 0 ? 2 : valuables > 0 ? 10 : 5;
+
+        int penalty = valuables > 0
+                ? Math.min(30, 14 + valuables * 2)
+                : bread > 0 ? 2 : 5;
+        String reason = valuables > 0
+                ? "Кража ценных вещей из деревенского сундука"
+                : "Кража из деревенского сундука";
         ReputationFeedback.change(level, data, village, player.getUUID(), player, -penalty,
-                level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Кража из деревенского сундука");
-        village.adjustEconomy(-Math.min(10, removed), -Math.min(5, removed), -1, -1);
-        data.addNews(village, "Из деревенского сундука пропали предметы");
+                level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
+        village.adjustEconomy(-Math.min(12, removed), -Math.min(8, removed), -2, -2);
+        data.addNews(village, valuables > 0
+                ? "Из деревенского хранилища украли ценные вещи"
+                : "Из деревенского сундука пропали предметы");
+
+        // Valuable theft is treated as a crime even when no villager witnessed it.
+        if (valuables > 0) {
+            dispatchGuardAfterTheft(level, data, village, player);
+        }
         markWitnesses(level, player, player.blockPosition(), -penalty);
+    }
+
+    private void dispatchGuardAfterTheft(ServerLevel level, VillageSavedData data,
+                                         VillageSavedData.Village village, ServerPlayer thief) {
+        if (!data.guardsEnabled()) return;
+
+        ensureGuards(level, data, village);
+        AABB searchArea = new AABB(village.center()).inflate(112.0D, 32.0D, 112.0D);
+        GuardEntity guard = level.getEntitiesOfClass(GuardEntity.class, searchArea,
+                candidate -> candidate.isAlive()
+                        && candidate.getPersistentData().getString("vr_village_id").equals(village.id()))
+                .stream()
+                .min(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(thief)))
+                .orElse(null);
+
+        if (guard == null) {
+            BlockPos spawnPos = findGuardSpawnPosition(level, village.center());
+            if (spawnPos != null) {
+                GuardEntity created = ModEntities.VILLAGE_GUARD.get().create(level);
+                if (created != null) {
+                    created.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(),
+                            spawnPos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
+                    created.setVillagerData(new VillagerData(VillagerType.PLAINS,
+                            VillagerProfession.ARMORER, 3));
+                    created.getPersistentData().putString("vr_guard_role", "swordsman");
+                    created.getPersistentData().putString("vr_village_id", village.id());
+                    created.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                    created.setCustomName(Component.translatable("entity.village_reputation.guard"));
+                    created.setCustomNameVisible(true);
+                    created.setPersistenceRequired();
+                    if (level.addFreshEntity(created)) {
+                        // Set the weapon again after insertion so it is synchronized to clients.
+                        created.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                        data.markChanged();
+                        guard = created;
+                    } else {
+                        created.discard();
+                    }
+                }
+            }
+        }
+
+        if (guard == null) {
+            thief.displayClientMessage(Component.literal("§cДеревня объявила тебя вором, но страж не смог выйти на маршрут."), true);
+            data.addNews(village, "Страж не смог начать погоню за вором");
+            return;
+        }
+
+        guard.getPersistentData().putUUID("vr_pursuit_target", thief.getUUID());
+        guard.getPersistentData().putLong("vr_pursuit_until", level.getGameTime() + 20L * 90L);
+        guard.getPersistentData().putString("vr_pursuit_village", village.id());
+        guard.getNavigation().moveTo(thief, 1.3D);
+        level.sendParticles(ParticleTypes.ANGRY_VILLAGER, guard.getX(), guard.getY() + 1.0D,
+                guard.getZ(), 8, 0.35D, 0.45D, 0.35D, 0.02D);
+        guard.playSound(SoundEvents.IRON_GOLEM_ATTACK, 0.8F, 0.9F);
+        thief.displayClientMessage(Component.literal("§c⚔ Деревня отправила стража за тобой за кражу ценных вещей!"), true);
+        data.addNews(village, "Страж отправился в погоню за вором");
     }
 
     private Map<String, Integer> countItems(Container container) {
@@ -731,9 +852,15 @@ public final class VillageSystems {
     }
 
     private boolean isValuable(String itemId) {
-        return itemId.contains("diamond") || itemId.contains("gold_ingot") ||
-                itemId.contains("iron_ingot") || itemId.contains("emerald") ||
-                itemId.contains("netherite") || itemId.contains("amethyst_shard");
+        return itemId.contains("diamond") || itemId.contains("emerald")
+                || itemId.contains("netherite") || itemId.contains("gold_ingot")
+                || itemId.contains("iron_ingot") || itemId.contains("raw_gold")
+                || itemId.contains("raw_iron") || itemId.contains("ancient_debris")
+                || itemId.contains("amethyst_shard") || itemId.contains("enchanted_book")
+                || itemId.contains("totem_of_undying") || itemId.contains("elytra")
+                || itemId.contains("trident") || itemId.contains("nether_star")
+                || itemId.contains("beacon") || itemId.contains("shulker_box")
+                || itemId.contains("music_disc") || itemId.contains("lapis_lazuli");
     }
 
     @SubscribeEvent

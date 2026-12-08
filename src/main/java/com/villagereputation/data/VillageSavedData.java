@@ -181,14 +181,15 @@ public final class VillageSavedData extends SavedData {
         setDirty();
     }
 
-    public boolean acceptGift(Village village, UUID playerId, long day) {
-        if (village == null) return false;
-        GiftUsage usage = village.giftUsage.computeIfAbsent(playerId, ignored -> new GiftUsage());
+    public boolean acceptGift(Village village, UUID villagerId, long day) {
+        if (village == null || villagerId == null) return false;
+        GiftUsage usage = village.giftUsage.computeIfAbsent(villagerId, ignored -> new GiftUsage());
         if (usage.day != day) {
             usage.day = day;
             usage.count = 0;
         }
-        if (usage.count >= 3) return false;
+        // Every resident can accept two gifts per Minecraft day.
+        if (usage.count >= 2) return false;
         usage.count++;
         setDirty();
         return true;
@@ -467,7 +468,7 @@ public final class VillageSavedData extends SavedData {
             ListTag giftTag = new ListTag();
             giftUsage.forEach((uuid, usage) -> {
                 CompoundTag value = new CompoundTag();
-                value.putUUID("player", uuid);
+                value.putUUID("villager", uuid);
                 value.putLong("day", usage.day);
                 value.putInt("count", usage.count);
                 giftTag.add(value);
@@ -576,11 +577,15 @@ public final class VillageSavedData extends SavedData {
             ListTag giftTag = tag.getList("giftUsage", Tag.TAG_COMPOUND);
             for (int i = 0; i < giftTag.size(); i++) {
                 CompoundTag value = giftTag.getCompound(i);
-                if (!value.hasUUID("player")) continue;
+                // Read the new villager-scoped key; keep compatibility with old worlds
+                // where the daily gift counter was stored under the player's UUID.
+                UUID recipientId = value.hasUUID("villager") ? value.getUUID("villager")
+                        : value.hasUUID("player") ? value.getUUID("player") : null;
+                if (recipientId == null) continue;
                 GiftUsage usage = new GiftUsage();
                 usage.day = value.getLong("day");
-                usage.count = value.getInt("count");
-                village.giftUsage.put(value.getUUID("player"), usage);
+                usage.count = Math.max(0, Math.min(2, value.getInt("count")));
+                village.giftUsage.put(recipientId, usage);
             }
 
             ListTag tradeTag = tag.getList("tradeUsage", Tag.TAG_COMPOUND);

@@ -78,3 +78,11 @@ MIT. См. [LICENSE](LICENSE).
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
 - The HUD and village menu use a darker stone-and-gold Minecraft-style frame, clearer reputation colours, and segmented progress bars.
 - Successful trades and gifts use villager particles, sounds, and clearer reputation feedback.
+
+
+## Guards and theft response (latest)
+
+- Each villager can accept up to **two gifts per Minecraft day**. The limit is tracked per resident, so gifts can be distributed across the village.
+- Guards now have explicit attack damage, a faster movement speed and a wider follow range. Melee attacks trigger a weapon swing; archers use stronger arrows and visible bow shots.
+- Taking valuable items from a chest near a village is tracked even when no villager can see the player. The village assigns a guard to pursue the thief for up to 90 seconds.
+- Valuable items include emeralds, diamonds, gold/iron resources, netherite, enchanted books, totems, elytra, tridents, nether stars, beacons, shulker boxes, music discs and lapis.
