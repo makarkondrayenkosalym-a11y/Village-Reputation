@@ -24,5 +24,16 @@ public final class ReputationScale {
         return PRICE_FACTORS[PRICE_FACTORS.length - 1];
     }
 
+    /**
+     * Positive reputation gains slow down near the top of the scale.
+     * This keeps 90+ as a long-term achievement without making early progress grindy.
+     */
+    public static int applyPositiveGain(int reputation, int requestedChange) {
+        if (requestedChange <= 0) return requestedChange;
+        int score = Math.max(0, Math.min(100, reputation));
+        double factor = score >= 90 ? 0.25D : score >= 80 ? 0.50D : 1.0D;
+        return Math.max(1, (int) Math.ceil(requestedChange * factor));
+    }
+
     private ReputationScale() {}
 }
