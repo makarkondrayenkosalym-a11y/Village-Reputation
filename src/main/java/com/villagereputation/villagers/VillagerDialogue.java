@@ -69,9 +69,6 @@ public final class VillagerDialogue {
                 }
             }
 
-            int total = result.values().stream()
-                    .flatMap(map -> map.values().stream())
-                    .mapToInt(List::size).sum();
             return Collections.unmodifiableMap(result);
         } catch (Exception exception) {
             throw new IllegalStateException("Could not load villager dialogue resource " + RESOURCE, exception);
@@ -108,6 +105,16 @@ public final class VillagerDialogue {
         return DIALOGUES.values().stream()
                 .flatMap(map -> map.values().stream())
                 .mapToInt(List::size).sum();
+    }
+
+    public static int lineCountForReputation(int reputation) {
+        return DIALOGUES.getOrDefault(tierFor(reputation), Map.of()).values().stream()
+                .mapToInt(List::size).sum();
+    }
+
+    public static int lineCountForContext(int reputation, String context) {
+        return DIALOGUES.getOrDefault(tierFor(reputation), Map.of())
+                .getOrDefault(context, List.of()).size();
     }
 
     private VillagerDialogue() {}
