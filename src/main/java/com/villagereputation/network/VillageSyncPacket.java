@@ -1,0 +1,90 @@
+package com.villagereputation.network;
+
+import com.villagereputation.client.ClientVillageData;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.network.NetworkEvent;
+
+import java.util.function.Supplier;
+
+public final class VillageSyncPacket {
+    private final boolean hasVillage;
+    private final String villageId;
+    private final int reputation;
+    private final int population;
+    private final int food;
+    private final int wealth;
+    private final int safety;
+    private final int wellbeing;
+    private final String latestNews;
+    private final boolean guardsEnabled;
+    private final boolean eventsEnabled;
+    private final boolean restorationEnabled;
+    private final boolean hudEnabled;
+
+    public VillageSyncPacket(boolean hasVillage, String villageId, int reputation, int population,
+                             int food, int wealth, int safety, int wellbeing, String latestNews,
+                             boolean guardsEnabled, boolean eventsEnabled, boolean restorationEnabled, boolean hudEnabled) {
+        this.hasVillage = hasVillage;
+        this.villageId = villageId;
+        this.reputation = reputation;
+        this.population = population;
+        this.food = food;
+        this.wealth = wealth;
+        this.safety = safety;
+        this.wellbeing = wellbeing;
+        this.latestNews = latestNews;
+        this.guardsEnabled = guardsEnabled;
+        this.eventsEnabled = eventsEnabled;
+        this.restorationEnabled = restorationEnabled;
+        this.hudEnabled = hudEnabled;
+    }
+
+    public static VillageSyncPacket empty(boolean guards, boolean events, boolean restoration, boolean hud) {
+        return new VillageSyncPacket(false, "", 50, 0, 0, 0, 0, 0, "", guards, events, restoration, hud);
+    }
+
+    public void encode(FriendlyByteBuf buffer) {
+        buffer.writeBoolean(hasVillage);
+        buffer.writeUtf(villageId, 64);
+        buffer.writeVarInt(reputation);
+        buffer.writeVarInt(population);
+        buffer.writeVarInt(food);
+        buffer.writeVarInt(wealth);
+        buffer.writeVarInt(safety);
+        buffer.writeVarInt(wellbeing);
+        buffer.writeUtf(latestNews, 512);
+        buffer.writeBoolean(guardsEnabled);
+        buffer.writeBoolean(eventsEnabled);
+        buffer.writeBoolean(restorationEnabled);
+        buffer.writeBoolean(hudEnabled);
+    }
+
+    public static VillageSyncPacket decode(FriendlyByteBuf buffer) {
+        return new VillageSyncPacket(buffer.readBoolean(), buffer.readUtf(64),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readUtf(512),
+                buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
+    }
+
+    public static void handle(VillageSyncPacket packet, Supplier<NetworkEvent.Context> supplier) {
+        NetworkEvent.Context context = supplier.get();
+        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientVillageData.accept(packet)));
+        context.setPacketHandled(true);
+    }
+
+    public boolean hasVillage() { return hasVillage; }
+    public String villageId() { return villageId; }
+    public int reputation() { return reputation; }
+    public int population() { return population; }
+    public int food() { return food; }
+    public int wealth() { return wealth; }
+    public int safety() { return safety; }
+    public int wellbeing() { return wellbeing; }
+    public String latestNews() { return latestNews; }
+    public boolean guardsEnabled() { return guardsEnabled; }
+    public boolean eventsEnabled() { return eventsEnabled; }
+    public boolean restorationEnabled() { return restorationEnabled; }
+    public boolean hudEnabled() { return hudEnabled; }
+}

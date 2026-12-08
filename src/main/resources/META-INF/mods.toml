@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="village_reputation"
+version="0.1.0"
+displayName="Village Reputation"
+authors="Village Reputation Team"
+description='''A living village expansion with reputation, gifts, guards, economy, events and restoration.'''
+
+[[dependencies.village_reputation]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.village_reputation]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="BOTH"

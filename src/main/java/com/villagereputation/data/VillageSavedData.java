@@ -1,0 +1,474 @@
+package com.villagereputation.data;
+
+import com.villagereputation.config.ModConfig;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+
+import java.util.*;
+
+public final class VillageSavedData extends SavedData {
+    private static final String DATA_NAME = "village_reputation";
+    private final Map<String, Village> villages = new LinkedHashMap<>();
+    private boolean guardsEnabled = true;
+    private boolean eventsEnabled = true;
+    private boolean restorationEnabled = true;
+    private boolean hudEnabled = true;
+    private int villageRadius;
+
+    public VillageSavedData() {
+        villageRadius = ModConfig.VILLAGE_RADIUS.get();
+        guardsEnabled = ModConfig.GUARDS_ENABLED.get();
+        eventsEnabled = ModConfig.EVENTS_ENABLED.get();
+        restorationEnabled = ModConfig.RESTORATION_ENABLED.get();
+    }
+
+    public static VillageSavedData get(ServerLevel level) {
+        return level.getServer().overworld().getDataStorage()
+                .computeIfAbsent(VillageSavedData::load, VillageSavedData::new, DATA_NAME);
+    }
+
+    public Collection<Village> villages() {
+        return Collections.unmodifiableCollection(villages.values());
+    }
+
+    public Village registerVillager(ServerLevel level, Villager villager) {
+        String dimension = level.dimension().location().toString();
+        BlockPos pos = villager.blockPosition();
+        Village closest = null;
+        double bestDistance = 128.0D * 128.0D;
+
+        for (Village candidate : villages.values()) {
+            if (!candidate.dimension.equals(dimension)) continue;
+            double distance = candidate.center().distToCenterSqr(pos);
+            if (distance < bestDistance) {
+                closest = candidate;
+                bestDistance = distance;
+            }
+        }
+
+        if (closest == null) {
+            closest = new Village(UUID.randomUUID().toString(), dimension, pos);
+            villages.put(closest.id, closest);
+        }
+        closest.observe(villager.getUUID(), pos, level.getGameTime());
+        setDirty();
+        return closest;
+    }
+
+    public void unregisterVillager(ResourceKey<Level> dimension, BlockPos pos, UUID villagerId) {
+        Village village = findNearest(dimension, pos, 128);
+        if (village != null && village.removeResident(villagerId)) setDirty();
+    }
+
+    public Village findNearest(ResourceKey<Level> dimension, BlockPos pos, int radius) {
+        String dimensionId = dimension.location().toString();
+        double radiusSquared = (double) radius * radius;
+        Village result = null;
+        double bestDistance = radiusSquared;
+        for (Village village : villages.values()) {
+            if (!village.dimension.equals(dimensionId)) continue;
+            double distance = village.center().distToCenterSqr(pos);
+            if (distance <= bestDistance) {
+                result = village;
+                bestDistance = distance;
+            }
+        }
+        return result;
+    }
+
+    public Village getVillage(String id) { return villages.get(id); }
+    public int villageRadius() { return villageRadius; }
+    public boolean guardsEnabled() { return guardsEnabled; }
+    public boolean eventsEnabled() { return eventsEnabled; }
+    public boolean restorationEnabled() { return restorationEnabled; }
+    public boolean hudEnabled() { return hudEnabled; }
+
+    public void setSetting(String key, boolean value) {
+        switch (key) {
+            case "guards" -> guardsEnabled = value;
+            case "events" -> eventsEnabled = value;
+            case "restoration" -> restorationEnabled = value;
+            case "hud" -> hudEnabled = value;
+            default -> { return; }
+        }
+        setDirty();
+    }
+
+    public void setVillageRadius(int value) {
+        villageRadius = clamp(value, 64, 2000);
+        setDirty();
+    }
+
+    public int changeReputation(Village village, UUID playerId, int amount, long gameTime, int forgivenessInterval) {
+        if (village == null || amount == 0) return village == null ? 50 : village.getReputation(playerId);
+        ReputationEntry entry = village.reputation.computeIfAbsent(playerId, ignored -> new ReputationEntry());
+        entry.score = clamp(entry.score + amount, 0, 100);
+        if (amount < 0) {
+            entry.lastCrimeTick = gameTime;
+            entry.nextForgivenessTick = gameTime + Math.max(1, forgivenessInterval);
+        }
+        setDirty();
+        return entry.score;
+    }
+
+    public void processForgiveness(long gameTime, int interval) {
+        boolean changed = false;
+        int safeInterval = Math.max(1, interval);
+        for (Village village : villages.values()) {
+            for (ReputationEntry entry : village.reputation.values()) {
+                if (entry.score < 50 && entry.nextForgivenessTick > 0 && gameTime >= entry.nextForgivenessTick) {
+                    long elapsedSteps = 1L + (gameTime - entry.nextForgivenessTick) / safeInterval;
+                    int gain = (int) Math.min(50 - entry.score, elapsedSteps);
+                    entry.score += gain;
+                    entry.nextForgivenessTick = entry.score < 50
+                            ? entry.nextForgivenessTick + elapsedSteps * safeInterval : 0;
+                    changed = true;
+                }
+            }
+        }
+        if (changed) setDirty();
+    }
+
+    public void addNews(Village village, String message) {
+        if (village == null) return;
+        village.addNews(message);
+        setDirty();
+    }
+
+    public boolean acceptGift(Village village, UUID playerId, long day) {
+        if (village == null) return false;
+        GiftUsage usage = village.giftUsage.computeIfAbsent(playerId, ignored -> new GiftUsage());
+        if (usage.day != day) {
+            usage.day = day;
+            usage.count = 0;
+        }
+        if (usage.count >= 3) return false;
+        usage.count++;
+        setDirty();
+        return true;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag) {
+        tag.putBoolean("guardsEnabled", guardsEnabled);
+        tag.putBoolean("eventsEnabled", eventsEnabled);
+        tag.putBoolean("restorationEnabled", restorationEnabled);
+        tag.putBoolean("hudEnabled", hudEnabled);
+        tag.putInt("villageRadius", villageRadius);
+        ListTag villageList = new ListTag();
+        for (Village village : villages.values()) villageList.add(village.save());
+        tag.put("villages", villageList);
+        return tag;
+    }
+
+    public static VillageSavedData load(CompoundTag tag) {
+        VillageSavedData data = new VillageSavedData();
+        if (tag.contains("guardsEnabled")) data.guardsEnabled = tag.getBoolean("guardsEnabled");
+        if (tag.contains("eventsEnabled")) data.eventsEnabled = tag.getBoolean("eventsEnabled");
+        if (tag.contains("restorationEnabled")) data.restorationEnabled = tag.getBoolean("restorationEnabled");
+        if (tag.contains("hudEnabled")) data.hudEnabled = tag.getBoolean("hudEnabled");
+        if (tag.contains("villageRadius")) data.villageRadius = clamp(tag.getInt("villageRadius"), 64, 2000);
+        ListTag villageList = tag.getList("villages", Tag.TAG_COMPOUND);
+        for (int i = 0; i < villageList.size(); i++) {
+            Village village = Village.load(villageList.getCompound(i));
+            data.villages.put(village.id, village);
+        }
+        return data;
+    }
+
+    public static final class Village {
+        private final String id;
+        private final String dimension;
+        private double x;
+        private double y;
+        private double z;
+        private int centerSamples = 1;
+        private long lastSeen;
+        private final Set<UUID> residents = new LinkedHashSet<>();
+        private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
+        private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
+        private final Map<String, Integer> stock = new LinkedHashMap<>();
+        private final Map<String, Integer> relationships = new LinkedHashMap<>();
+        private final Map<UUID, UUID> parents = new HashMap<>();
+        private final List<String> news = new ArrayList<>();
+        private final List<RepairEntry> repairs = new ArrayList<>();
+        private int food = 55;
+        private int wealth = 50;
+        private int safety = 75;
+        private int wellbeing = 55;
+        private long lastEventDay = -1;
+
+        private Village(String id, String dimension, BlockPos center) {
+            this.id = id;
+            this.dimension = dimension;
+            x = center.getX();
+            y = center.getY();
+            z = center.getZ();
+            stock.put("minecraft:oak_planks", 24);
+            stock.put("minecraft:cobblestone", 20);
+            stock.put("minecraft:oak_log", 8);
+            stock.put("minecraft:glass", 8);
+            stock.put("minecraft:torch", 8);
+            stock.put("minecraft:wheat", 8);
+            stock.put("minecraft:bread", 8);
+        }
+
+        private void observe(UUID villagerId, BlockPos pos, long gameTime) {
+            if (residents.add(villagerId)) {
+                centerSamples++;
+                x += (pos.getX() - x) / centerSamples;
+                y += (pos.getY() - y) / centerSamples;
+                z += (pos.getZ() - z) / centerSamples;
+            }
+            lastSeen = gameTime;
+        }
+
+        private boolean removeResident(UUID villagerId) {
+            return residents.remove(villagerId);
+        }
+
+        public String id() { return id; }
+        public String dimension() { return dimension; }
+        public BlockPos center() { return BlockPos.containing(x, y, z); }
+        public int population() { return residents.size(); }
+        public int food() { return food; }
+        public int wealth() { return wealth; }
+        public int safety() { return safety; }
+        public int wellbeing() { return wellbeing; }
+        public long lastEventDay() { return lastEventDay; }
+        public void setLastEventDay(long day) { lastEventDay = day; }
+        public List<String> latestNews() { return List.copyOf(news); }
+        public List<RepairEntry> repairs() { return repairs; }
+
+        public int getReputation(UUID playerId) {
+            ReputationEntry entry = reputation.get(playerId);
+            return entry == null ? 50 : entry.score;
+        }
+
+        public void addStock(String itemId, int amount) {
+            if (amount > 0) stock.merge(itemId, amount, Integer::sum);
+        }
+
+        public boolean consumeStock(String itemId, int amount) {
+            int current = stock.getOrDefault(itemId, 0);
+            if (amount <= 0 || current < amount) return false;
+            stock.put(itemId, current - amount);
+            return true;
+        }
+
+        public int stock(String itemId) { return stock.getOrDefault(itemId, 0); }
+
+        public void adjustEconomy(int foodDelta, int wealthDelta, int safetyDelta, int wellbeingDelta) {
+            food = clamp(food + foodDelta, 0, 100);
+            wealth = clamp(wealth + wealthDelta, 0, 100);
+            safety = clamp(safety + safetyDelta, 0, 100);
+            wellbeing = clamp(wellbeing + wellbeingDelta, 0, 100);
+        }
+
+        public void addRelationship(UUID first, UUID second, int amount) {
+            if (first.equals(second)) return;
+            String a = first.toString();
+            String b = second.toString();
+            String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
+            relationships.put(key, clamp(relationships.getOrDefault(key, 0) + amount, 0, 100));
+        }
+
+        public void addFamilyLink(UUID parent, UUID child) {
+            parents.put(child, parent);
+            addRelationship(parent, child, 100);
+        }
+
+        public void addNews(String message) {
+            news.add(0, message);
+            while (news.size() > 12) news.remove(news.size() - 1);
+        }
+
+        public void queueRepair(BlockPos pos, String blockId) {
+            for (RepairEntry entry : repairs) if (entry.pos.equals(pos)) return;
+            repairs.add(new RepairEntry(pos, blockId));
+            if (repairs.size() > 128) repairs.remove(0);
+        }
+
+        public void removeRepair(RepairEntry entry) { repairs.remove(entry); }
+
+        private CompoundTag save() {
+            CompoundTag tag = new CompoundTag();
+            tag.putString("id", id);
+            tag.putString("dimension", dimension);
+            tag.putDouble("x", x);
+            tag.putDouble("y", y);
+            tag.putDouble("z", z);
+            tag.putInt("centerSamples", centerSamples);
+            tag.putLong("lastSeen", lastSeen);
+            tag.putInt("food", food);
+            tag.putInt("wealth", wealth);
+            tag.putInt("safety", safety);
+            tag.putInt("wellbeing", wellbeing);
+            tag.putLong("lastEventDay", lastEventDay);
+
+            ListTag residentTag = new ListTag();
+            for (UUID resident : residents) residentTag.add(StringTag.valueOf(resident.toString()));
+            tag.put("residents", residentTag);
+
+            ListTag reputationTag = new ListTag();
+            reputation.forEach((uuid, entry) -> {
+                CompoundTag value = new CompoundTag();
+                value.putUUID("player", uuid);
+                value.putInt("score", entry.score);
+                value.putLong("lastCrimeTick", entry.lastCrimeTick);
+                value.putLong("nextForgivenessTick", entry.nextForgivenessTick);
+                reputationTag.add(value);
+            });
+            tag.put("reputation", reputationTag);
+
+            ListTag giftTag = new ListTag();
+            giftUsage.forEach((uuid, usage) -> {
+                CompoundTag value = new CompoundTag();
+                value.putUUID("player", uuid);
+                value.putLong("day", usage.day);
+                value.putInt("count", usage.count);
+                giftTag.add(value);
+            });
+            tag.put("giftUsage", giftTag);
+
+            CompoundTag stockTag = new CompoundTag();
+            stock.forEach(stockTag::putInt);
+            tag.put("stock", stockTag);
+
+            ListTag relationshipTag = new ListTag();
+            relationships.forEach((key, value) -> {
+                CompoundTag relation = new CompoundTag();
+                relation.putString("pair", key);
+                relation.putInt("value", value);
+                relationshipTag.add(relation);
+            });
+            tag.put("relationships", relationshipTag);
+
+            ListTag familyTag = new ListTag();
+            parents.forEach((child, parent) -> {
+                CompoundTag family = new CompoundTag();
+                family.putUUID("child", child);
+                family.putUUID("parent", parent);
+                familyTag.add(family);
+            });
+            tag.put("families", familyTag);
+
+            ListTag newsTag = new ListTag();
+            for (String item : news) newsTag.add(StringTag.valueOf(item));
+            tag.put("news", newsTag);
+
+            ListTag repairTag = new ListTag();
+            for (RepairEntry repair : repairs) {
+                CompoundTag value = new CompoundTag();
+                value.putLong("pos", repair.pos.asLong());
+                value.putString("block", repair.blockId);
+                repairTag.add(value);
+            }
+            tag.put("repairs", repairTag);
+            return tag;
+        }
+
+        private static Village load(CompoundTag tag) {
+            Village village = new Village(
+                    tag.getString("id"), tag.getString("dimension"),
+                    BlockPos.containing(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"))
+            );
+            village.x = tag.getDouble("x");
+            village.y = tag.getDouble("y");
+            village.z = tag.getDouble("z");
+            village.centerSamples = Math.max(1, tag.getInt("centerSamples"));
+            village.lastSeen = tag.getLong("lastSeen");
+            village.food = clamp(tag.getInt("food"), 0, 100);
+            village.wealth = clamp(tag.getInt("wealth"), 0, 100);
+            village.safety = clamp(tag.getInt("safety"), 0, 100);
+            village.wellbeing = clamp(tag.getInt("wellbeing"), 0, 100);
+            village.lastEventDay = tag.getLong("lastEventDay");
+
+            ListTag residentTag = tag.getList("residents", Tag.TAG_STRING);
+            for (int i = 0; i < residentTag.size(); i++) {
+                try { village.residents.add(UUID.fromString(residentTag.getString(i))); }
+                catch (IllegalArgumentException ignored) {}
+            }
+
+            ListTag reputationTag = tag.getList("reputation", Tag.TAG_COMPOUND);
+            for (int i = 0; i < reputationTag.size(); i++) {
+                CompoundTag value = reputationTag.getCompound(i);
+                if (!value.hasUUID("player")) continue;
+                ReputationEntry entry = new ReputationEntry();
+                entry.score = clamp(value.getInt("score"), 0, 100);
+                entry.lastCrimeTick = value.getLong("lastCrimeTick");
+                entry.nextForgivenessTick = value.getLong("nextForgivenessTick");
+                village.reputation.put(value.getUUID("player"), entry);
+            }
+
+            ListTag giftTag = tag.getList("giftUsage", Tag.TAG_COMPOUND);
+            for (int i = 0; i < giftTag.size(); i++) {
+                CompoundTag value = giftTag.getCompound(i);
+                if (!value.hasUUID("player")) continue;
+                GiftUsage usage = new GiftUsage();
+                usage.day = value.getLong("day");
+                usage.count = value.getInt("count");
+                village.giftUsage.put(value.getUUID("player"), usage);
+            }
+
+            CompoundTag stockTag = tag.getCompound("stock");
+            for (String key : stockTag.getAllKeys()) village.stock.put(key, Math.max(0, stockTag.getInt(key)));
+
+            ListTag relationshipTag = tag.getList("relationships", Tag.TAG_COMPOUND);
+            for (int i = 0; i < relationshipTag.size(); i++) {
+                CompoundTag relation = relationshipTag.getCompound(i);
+                village.relationships.put(relation.getString("pair"), clamp(relation.getInt("value"), 0, 100));
+            }
+
+            ListTag familyTag = tag.getList("families", Tag.TAG_COMPOUND);
+            for (int i = 0; i < familyTag.size(); i++) {
+                CompoundTag family = familyTag.getCompound(i);
+                if (family.hasUUID("child") && family.hasUUID("parent")) {
+                    village.parents.put(family.getUUID("child"), family.getUUID("parent"));
+                }
+            }
+
+            ListTag newsTag = tag.getList("news", Tag.TAG_STRING);
+            for (int i = 0; i < newsTag.size(); i++) village.news.add(newsTag.getString(i));
+
+            ListTag repairTag = tag.getList("repairs", Tag.TAG_COMPOUND);
+            for (int i = 0; i < repairTag.size(); i++) {
+                CompoundTag value = repairTag.getCompound(i);
+                village.repairs.add(new RepairEntry(BlockPos.of(value.getLong("pos")), value.getString("block")));
+            }
+            return village;
+        }
+    }
+
+    public static final class RepairEntry {
+        public final BlockPos pos;
+        public final String blockId;
+        public RepairEntry(BlockPos pos, String blockId) {
+            this.pos = pos.immutable();
+            this.blockId = blockId;
+        }
+    }
+
+    private static final class ReputationEntry {
+        private int score = 50;
+        private long lastCrimeTick;
+        private long nextForgivenessTick;
+    }
+
+    private static final class GiftUsage {
+        private long day = -1;
+        private int count;
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

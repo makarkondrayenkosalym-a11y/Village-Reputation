@@ -1,0 +1,702 @@
+package com.villagereputation.system;
+
+import com.villagereputation.config.ModConfig;
+import com.villagereputation.data.VillageSavedData;
+import com.villagereputation.network.NetworkHandler;
+import com.villagereputation.network.VillageSyncPacket;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.TieredItem;
+import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.item.ItemTossEvent;
+import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerContainerEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+
+import java.util.*;
+
+public final class VillageSystems {
+    private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
+    private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
+
+    @SubscribeEvent
+    public void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (event.getEntity() instanceof Villager villager) {
+            VillageSavedData data = VillageSavedData.get(level);
+            VillageSavedData.Village village = data.registerVillager(level, villager);
+            if (!villager.isBaby()) assignGuard(level, data, village, villager);
+        }
+    }
+
+    private void assignGuard(ServerLevel level, VillageSavedData data, VillageSavedData.Village village, Villager villager) {
+        if (!data.guardsEnabled() || villager.isBaby() || villager.getPersistentData().contains("vr_guard_role")) return;
+        int population = village.population();
+        int desired = population <= 5 ? 1 : population <= 12 ? 2 : population <= 20 ? 3 : ModConfig.GUARD_LIMIT.get();
+        desired = Math.min(desired, ModConfig.GUARD_LIMIT.get());
+        AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
+        List<Villager> guards = level.getEntitiesOfClass(Villager.class, villageArea,
+                candidate -> candidate.getPersistentData().contains("vr_guard_role"));
+        if (guards.size() >= desired) return;
+        if (!guards.isEmpty() && level.random.nextInt(8) != 0) return;
+
+        boolean archer = Math.floorMod(villager.getUUID().hashCode(), 3) == 0;
+        villager.getPersistentData().putString("vr_guard_role", archer ? "archer" : "swordsman");
+        villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(archer ? Items.BOW : Items.IRON_SWORD));
+        if (archer) {
+            villager.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 24));
+            village.addStock("minecraft:arrow", 8);
+        }
+        data.addNews(village, archer ? "В деревне появился лучник" : "В деревне появился стражник");
+    }
+
+    @SubscribeEvent
+    public void onLivingTick(LivingEvent.LivingTickEvent event) {
+        if (!(event.getEntity() instanceof Villager villager) || !(villager.level() instanceof ServerLevel level)) return;
+        if (villager.tickCount % 10 != 0) return;
+
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
+        if (village == null) return;
+
+        if (villager.tickCount % 200 == 0 && data.guardsEnabled()) assignGuard(level, data, village, villager);
+        if (data.guardsEnabled()) guardCombat(level, data, village, villager);
+        processGifts(level, data, villager, village);
+        spreadRumor(level, villager);
+        if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
+    }
+
+    private void guardCombat(ServerLevel level, VillageSavedData data, VillageSavedData.Village village, Villager guard) {
+        String role = guard.getPersistentData().getString("vr_guard_role");
+        if (role.isEmpty()) return;
+
+        List<Monster> targets = level.getEntitiesOfClass(Monster.class, guard.getBoundingBox().inflate(14.0D),
+                target -> target.isAlive() && !target.isRemoved());
+        if (targets.isEmpty()) {
+            if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone() && level.random.nextInt(4) == 0) {
+                double x = village.center().getX() + level.random.nextInt(25) - 12;
+                double z = village.center().getZ() + level.random.nextInt(25) - 12;
+                guard.getNavigation().moveTo(x, village.center().getY(), z, 0.75D);
+            }
+            return;
+        }
+
+        Monster target = targets.stream().min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
+        if (target == null) return;
+        long now = level.getGameTime();
+        guard.getNavigation().moveTo(target, role.equals("archer") ? 0.95D : 1.15D);
+        long nextAttack = guard.getPersistentData().getLong("vr_next_attack");
+
+        if (role.equals("archer")) {
+            ItemStack arrows = guard.getOffhandItem();
+            if (!arrows.is(Items.ARROW) || arrows.isEmpty()) {
+                if (village.consumeStock("minecraft:arrow", 8)) {
+                    guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
+                } else {
+                    return;
+                }
+            }
+            if (now >= nextAttack && guard.distanceToSqr(target) > 16.0D && guard.hasLineOfSight(target)) {
+                Vec3 origin = guard.position().add(0.0D, guard.getEyeHeight() - 0.1D, 0.0D);
+                Vec3 destination = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
+                Vec3 direction = destination.subtract(origin);
+                Arrow arrow = new Arrow(level, guard);
+                arrow.setBaseDamage(3.0D);
+                arrow.setPos(origin.x, origin.y, origin.z);
+                arrow.shoot(direction.x, direction.y, direction.z, 1.65F, 8.0F);
+                level.addFreshEntity(arrow);
+                arrows.shrink(1);
+                guard.getPersistentData().putLong("vr_next_attack", now + 32L);
+            }
+        } else if (now >= nextAttack && guard.distanceToSqr(target) <= 4.0D) {
+            guard.doHurtTarget(target);
+            guard.getPersistentData().putLong("vr_next_attack", now + 20L);
+        }
+    }
+
+    private void processGifts(ServerLevel level, VillageSavedData data, Villager villager, VillageSavedData.Village village) {
+        List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, villager.getBoundingBox().inflate(1.7D),
+                item -> item.getPersistentData().hasUUID("vr_gift_owner")
+                        && !item.getPersistentData().getBoolean("vr_gift_processed"));
+        for (ItemEntity entity : items) {
+            UUID owner = entity.getPersistentData().getUUID("vr_gift_owner");
+            ItemStack stack = entity.getItem();
+            int reward = giftValue(villager, stack.getItem());
+            if (reward <= 0) continue;
+            long day = level.getDayTime() / 24000L;
+            if (!data.acceptGift(village, owner, day)) {
+                entity.getPersistentData().putBoolean("vr_gift_processed", true);
+                continue;
+            }
+
+            Item giftedItem = stack.getItem();
+            stack.shrink(1);
+            entity.getPersistentData().putBoolean("vr_gift_processed", true);
+            String itemId = BuiltInRegistries.ITEM.getKey(giftedItem).toString();
+            village.addStock(itemId, 1);
+            data.changeReputation(village, owner, reward, level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+            village.adjustEconomy(1, 1, 0, 2);
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                    villager.getZ(), 6, 0.35D, 0.35D, 0.35D, 0.02D);
+            data.addNews(village, "Житель получил подарок");
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
+            if (player != null) player.displayClientMessage(
+                    net.minecraft.network.chat.Component.literal("Житель рад подарку: +" + reward + " репутации"), true);
+            if (stack.isEmpty()) entity.discard();
+        }
+    }
+
+    private int giftValue(Villager villager, Item item) {
+        VillagerProfession profession = villager.getVillagerData().getProfession();
+        if (profession == VillagerProfession.FARMER) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.BREAD || item == Items.WHEAT || item == Items.CARROT || item == Items.POTATO) return 2;
+        }
+        if (profession == VillagerProfession.WEAPONSMITH) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.IRON_INGOT || item == Items.COAL || item == Items.IRON_SWORD) return 2;
+        }
+        if (profession == VillagerProfession.ARMORER) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.IRON_INGOT || item == Items.SHIELD || item == Items.IRON_CHESTPLATE) return 2;
+        }
+        if (profession == VillagerProfession.LIBRARIAN) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.PAPER || item == Items.BOOK || item == Items.ENCHANTED_BOOK) return 2;
+        }
+        if (profession == VillagerProfession.CLERIC) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.REDSTONE || item == Items.LAPIS_LAZULI || item == Items.GLOWSTONE_DUST) return 2;
+        }
+        if (profession == VillagerProfession.NONE || profession == VillagerProfession.NITWIT) {
+            if (item == Items.EMERALD) return 5;
+            if (item == Items.BREAD || item == Items.APPLE) return 2;
+        }
+        return 0;
+    }
+
+    @SubscribeEvent
+    public void onItemToss(ItemTossEvent event) {
+        if (event.getEntity().level().isClientSide) return;
+        event.getEntity().getPersistentData().putUUID("vr_gift_owner", event.getPlayer().getUUID());
+    }
+
+    @SubscribeEvent
+    public void onBabySpawn(BabyEntitySpawnEvent event) {
+        if (!(event.getParentA() instanceof Villager parentA)
+                || !(event.getParentB() instanceof Villager parentB)
+                || !(event.getChild() instanceof Villager child)
+                || !(parentA.level() instanceof ServerLevel level)) return;
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
+        if (village == null) return;
+        village.addFamilyLink(parentA.getUUID(), child.getUUID());
+        village.addFamilyLink(parentB.getUUID(), child.getUUID());
+        data.addNews(village, "В одной из семей деревни родился ребёнок");
+    }
+
+    private void spreadRumor(ServerLevel level, Villager villager) {
+        if (!villager.getPersistentData().hasUUID("vr_rumor_player") || level.getGameTime() % 100 != 0) return;
+        long rumorTime = villager.getPersistentData().getLong("vr_rumor_time");
+        if (level.getGameTime() - rumorTime > 24000L * 3L) {
+            villager.getPersistentData().remove("vr_rumor_player");
+            return;
+        }
+        List<Villager> neighbors = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(6.0D),
+                other -> other != villager && !other.getPersistentData().hasUUID("vr_rumor_player"));
+        if (!neighbors.isEmpty() && level.random.nextInt(4) == 0) {
+            Villager recipient = neighbors.get(level.random.nextInt(neighbors.size()));
+            recipient.getPersistentData().putUUID("vr_rumor_player", villager.getPersistentData().getUUID("vr_rumor_player"));
+            recipient.getPersistentData().putInt("vr_rumor_delta", villager.getPersistentData().getInt("vr_rumor_delta"));
+            recipient.getPersistentData().putLong("vr_rumor_time", rumorTime);
+        }
+    }
+
+    private void socialize(ServerLevel level, VillageSavedData.Village village, Villager villager) {
+        List<Villager> friends = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(4.0D),
+                other -> other != villager);
+        if (friends.isEmpty() || level.random.nextInt(5) != 0) return;
+        Villager other = friends.get(level.random.nextInt(friends.size()));
+        village.addRelationship(villager.getUUID(), other.getUUID(), 1);
+    }
+
+    @SubscribeEvent
+    public void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (!(event.getPlayer() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
+        VillageSavedData data = VillageSavedData.get(level);
+        BlockPos pos = event.getPos();
+        VillageSavedData.Village village = data.findNearest(level.dimension(), pos, data.villageRadius());
+        if (village == null || !hasWitness(level, player, pos)) return;
+
+        BlockState state = event.getState();
+        int penalty = 0;
+        String reason = "";
+        if (isMatureCrop(state) && nearComposter(level, pos, 16)) {
+            penalty = 3;
+            reason = "сбор урожая без разрешения";
+            village.adjustEconomy(-3, 0, 0, -1);
+        } else if (state.is(BlockTags.BEDS) && nearVillageAnchor(level, pos, 10)) {
+            penalty = 10;
+            reason = "разрушение кровати";
+            village.adjustEconomy(0, 0, -5, -3);
+        } else if (isWorkstation(state.getBlock()) && nearVillageAnchor(level, pos, 10)) {
+            penalty = 8;
+            reason = "разрушение рабочего блока";
+            village.adjustEconomy(0, -2, -3, -2);
+        } else if (isHouseBlock(state) && nearBed(level, pos, 9)) {
+            penalty = 3;
+            reason = "разрушение дома";
+            village.adjustEconomy(0, 0, -2, -1);
+        }
+
+        if (penalty <= 0) return;
+        data.changeReputation(village, player.getUUID(), -penalty, level.getGameTime(),
+                ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+        markWitnesses(level, player, pos, -penalty);
+        data.addNews(village, "Игрок замечен за действием: " + reason);
+
+        if (data.restorationEnabled() && isRestorable(state.getBlock()) && !isMatureCrop(state)) {
+            village.queueRepair(pos, BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+        }
+    }
+
+    private boolean hasWitness(ServerLevel level, ServerPlayer player, BlockPos pos) {
+        return level.getEntitiesOfClass(Villager.class, new AABB(pos).inflate(20.0D))
+                .stream().anyMatch(villager -> villager.distanceToSqr(player) <= 64.0D || villager.hasLineOfSight(player));
+    }
+
+    private void markWitnesses(ServerLevel level, ServerPlayer player, BlockPos pos, int delta) {
+        for (Villager witness : level.getEntitiesOfClass(Villager.class, new AABB(pos).inflate(20.0D))) {
+            if (witness.distanceToSqr(player) <= 64.0D || witness.hasLineOfSight(player)) {
+                witness.getPersistentData().putUUID("vr_rumor_player", player.getUUID());
+                witness.getPersistentData().putInt("vr_rumor_delta", delta);
+                witness.getPersistentData().putLong("vr_rumor_time", level.getGameTime());
+            }
+        }
+    }
+
+    private boolean nearBed(ServerLevel level, BlockPos pos, int radius) {
+        return hasNearbyBlock(level, pos, radius, 4, state -> state.is(BlockTags.BEDS));
+    }
+
+    private boolean nearComposter(ServerLevel level, BlockPos pos, int radius) {
+        return hasNearbyBlock(level, pos, radius, 4, state -> state.is(Blocks.COMPOSTER));
+    }
+
+    private boolean nearVillageAnchor(ServerLevel level, BlockPos pos, int radius) {
+        return hasNearbyBlock(level, pos, radius, 5, state ->
+                state.is(BlockTags.BEDS) || isWorkstation(state.getBlock()) || state.is(Blocks.BELL));
+    }
+
+    private boolean hasNearbyBlock(ServerLevel level, BlockPos center, int radius, int vertical,
+                                   java.util.function.Predicate<BlockState> predicate) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -vertical; y <= vertical; y++) {
+                for (int z = -radius; z <= radius; z++) {
+                    if (predicate.test(level.getBlockState(center.offset(x, y, z)))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isMatureCrop(BlockState state) {
+        if (!(state.getBlock() instanceof CropBlock)) return false;
+        for (var property : state.getProperties()) {
+            if (property instanceof IntegerProperty age) {
+                int current = state.getValue(age);
+                int max = age.getPossibleValues().stream().mapToInt(Integer::intValue).max().orElse(0);
+                return current >= max;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWorkstation(Block block) {
+        return block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.BLAST_FURNACE ||
+                block == Blocks.SMOKER || block == Blocks.LECTERN || block == Blocks.CARTOGRAPHY_TABLE ||
+                block == Blocks.FLETCHING_TABLE || block == Blocks.SMITHING_TABLE || block == Blocks.STONECUTTER ||
+                block == Blocks.LOOM || block == Blocks.COMPOSTER || block == Blocks.BARREL ||
+                block == Blocks.BREWING_STAND;
+    }
+
+    private boolean isHouseBlock(BlockState state) {
+        return state.is(BlockTags.PLANKS) || state.is(BlockTags.WOODEN_DOORS) ||
+                state.is(BlockTags.WOODEN_FENCES) || state.is(Blocks.GLASS) ||
+                state.is(Blocks.GLASS_PANE) || state.is(Blocks.COBBLESTONE) ||
+                state.is(Blocks.STONE_BRICKS) || state.is(Blocks.BRICKS);
+    }
+
+    private boolean isRestorable(Block block) {
+        return block.defaultBlockState().is(BlockTags.PLANKS) || block instanceof FenceBlock ||
+                block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE ||
+                block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER ||
+                block == Blocks.BARREL || block == Blocks.TORCH || block == Blocks.OAK_FENCE ||
+                block == Blocks.STONE_BRICKS || block == Blocks.BRICKS;
+    }
+
+    @SubscribeEvent
+    public void onContainerOpen(PlayerContainerEvent.Open event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        ServerLevel level = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
+        if (village == null) return;
+
+        if (event.getContainer() instanceof ChestMenu chestMenu
+                && nearVillageAnchor(level, player.blockPosition(), 12)
+                && hasWitness(level, player, player.blockPosition())) {
+            openChests.put(player.getUUID(), new ChestSnapshot(village.id(), countItems(chestMenu.getContainer())));
+        }
+
+        if (event.getContainer() instanceof MerchantMenu merchantMenu) {
+            applyTradePrices(player, village, merchantMenu);
+        }
+    }
+
+    @SubscribeEvent
+    public void onContainerClose(PlayerContainerEvent.Close event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (event.getContainer() instanceof ChestMenu chestMenu) {
+            handleChestClose(player, chestMenu);
+        }
+        if (event.getContainer() instanceof MerchantMenu) {
+            restoreTradePrices(player.getUUID());
+        }
+    }
+
+    private void applyTradePrices(ServerPlayer player, VillageSavedData.Village village, MerchantMenu menu) {
+        restoreTradePrices(player.getUUID());
+        int reputation = village.getReputation(player.getUUID());
+        double reputationFactor = reputationMultiplier(reputation);
+
+        List<OfferAdjustment> changes = new ArrayList<>();
+        for (MerchantOffer offer : menu.getOffers()) {
+            double multiplier = Math.max(0.10D, Math.min(3.0D,
+                    reputationFactor + economyPriceAdjustment(village, offer.getResult())));
+            int baseCount = Math.max(1, offer.getBaseCostA().getCount());
+            int delta = (int) Math.round(baseCount * (multiplier - 1.0D));
+            delta = Math.max(1 - baseCount, Math.min(baseCount * 3, delta));
+            if (delta != 0) {
+                offer.addToSpecialPriceDiff(delta);
+                changes.add(new OfferAdjustment(offer, delta));
+            }
+        }
+        if (!changes.isEmpty()) {
+            adjustedTrades.put(player.getUUID(), changes);
+            player.sendMerchantOffers(menu.containerId, menu.getOffers(), menu.getTraderLevel(),
+                    menu.getTraderXp(), menu.showProgressBar(), menu.canRestock());
+        }
+    }
+
+    private double reputationMultiplier(int reputation) {
+        int[] points = {0, 10, 25, 49, 74, 89, 99, 100};
+        double[] multipliers = {2.50D, 2.50D, 2.00D, 1.50D, 1.00D, 0.80D, 0.60D, 0.10D};
+        int score = Math.max(0, Math.min(100, reputation));
+        for (int i = 0; i < points.length - 1; i++) {
+            if (score <= points[i + 1]) {
+                double ratio = (score - points[i]) / (double) (points[i + 1] - points[i]);
+                return multipliers[i] + (multipliers[i + 1] - multipliers[i]) * ratio;
+            }
+        }
+        return 0.10D;
+    }
+
+    private double economyPriceAdjustment(VillageSavedData.Village village, ItemStack result) {
+        Item item = result.getItem();
+        double adjustment = (50.0D - village.wealth()) / 500.0D;
+        if (isFoodItem(item)) adjustment += (50.0D - village.food()) / 180.0D;
+        if (isGearItem(item)) adjustment += (50.0D - village.safety()) / 180.0D;
+        return adjustment;
+    }
+
+    private boolean isFoodItem(Item item) {
+        return item == Items.BREAD || item == Items.COOKED_BEEF || item == Items.COOKED_PORKCHOP
+                || item == Items.COOKED_CHICKEN || item == Items.COOKED_MUTTON || item == Items.COOKED_COD
+                || item == Items.COOKED_SALMON || item == Items.BAKED_POTATO || item == Items.CARROT
+                || item == Items.POTATO || item == Items.APPLE;
+    }
+
+    private boolean isGearItem(Item item) {
+        return item instanceof ArmorItem || item instanceof TieredItem || item instanceof BowItem
+                || item instanceof CrossbowItem || item instanceof ShieldItem;
+    }
+
+    private void restoreTradePrices(UUID playerId) {
+        List<OfferAdjustment> changes = adjustedTrades.remove(playerId);
+        if (changes == null) return;
+        for (OfferAdjustment change : changes) change.offer.addToSpecialPriceDiff(-change.delta);
+    }
+
+    private void handleChestClose(ServerPlayer player, ChestMenu menu) {
+        ChestSnapshot snapshot = openChests.remove(player.getUUID());
+        if (snapshot == null) return;
+        Map<String, Integer> after = countItems(menu.getContainer());
+        int removed = 0;
+        int emeralds = 0;
+        int bread = 0;
+        int valuables = 0;
+        for (Map.Entry<String, Integer> entry : snapshot.items.entrySet()) {
+            int difference = Math.max(0, entry.getValue() - after.getOrDefault(entry.getKey(), 0));
+            removed += difference;
+            if (entry.getKey().equals("minecraft:emerald")) emeralds += difference;
+            else if (entry.getKey().equals("minecraft:bread")) bread += difference;
+            else if (isValuable(entry.getKey())) valuables += difference;
+        }
+        if (removed == 0) return;
+
+        ServerLevel level = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.getVillage(snapshot.villageId);
+        if (village == null) return;
+        int penalty = emeralds > 0 ? 15 : bread > 0 ? 2 : valuables > 0 ? 10 : 5;
+        data.changeReputation(village, player.getUUID(), -penalty, level.getGameTime(),
+                ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+        village.adjustEconomy(-Math.min(10, removed), -Math.min(5, removed), -1, -1);
+        data.addNews(village, "Из деревенского сундука пропали предметы");
+        markWitnesses(level, player, player.blockPosition(), -penalty);
+    }
+
+    private Map<String, Integer> countItems(Container container) {
+        Map<String, Integer> result = new HashMap<>();
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            ItemStack stack = container.getItem(i);
+            if (!stack.isEmpty()) {
+                String key = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                result.merge(key, stack.getCount(), Integer::sum);
+            }
+        }
+        return result;
+    }
+
+    private boolean isValuable(String itemId) {
+        return itemId.contains("diamond") || itemId.contains("gold_ingot") ||
+                itemId.contains("iron_ingot") || itemId.contains("emerald") ||
+                itemId.contains("netherite") || itemId.contains("amethyst_shard");
+    }
+
+    @SubscribeEvent
+    public void onLivingDeath(LivingDeathEvent event) {
+        if (!(event.getEntity().level() instanceof ServerLevel level)) return;
+        ServerPlayer player = resolvePlayerAttacker(event);
+        if (player == null) return;
+
+        if (event.getEntity() instanceof Villager || event.getEntity() instanceof net.minecraft.world.entity.animal.IronGolem) {
+            if (!hasWitness(level, player, event.getEntity().blockPosition())) return;
+            boolean villagerKilled = event.getEntity() instanceof Villager;
+            int penalty = villagerKilled ? 30 : 25;
+            VillageSavedData data = VillageSavedData.get(level);
+            VillageSavedData.Village village = data.findNearest(level.dimension(), event.getEntity().blockPosition(), data.villageRadius());
+            if (village == null) return;
+            if (villagerKilled && event.getEntity() instanceof Villager deadVillager) {
+                data.unregisterVillager(level.dimension(), deadVillager.blockPosition(), deadVillager.getUUID());
+            }
+            data.changeReputation(village, player.getUUID(), -penalty, level.getGameTime(),
+                    ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+            village.adjustEconomy(0, -3, -12, -8);
+            data.addNews(village, villagerKilled ? "Погиб житель деревни" : "Погиб железный голем");
+            return;
+        }
+
+        if (event.getEntity() instanceof Monster) {
+            VillageSavedData data = VillageSavedData.get(level);
+            VillageSavedData.Village village = data.findNearest(level.dimension(), event.getEntity().blockPosition(), data.villageRadius());
+            if (village == null) return;
+            boolean protectedVillagerNearby = !level.getEntitiesOfClass(Villager.class,
+                    new AABB(event.getEntity().blockPosition()).inflate(10.0D)).isEmpty();
+            if (protectedVillagerNearby) {
+                data.changeReputation(village, player.getUUID(), 3, level.getGameTime(),
+                        ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+                village.adjustEconomy(0, 0, 3, 2);
+                data.addNews(village, "Игрок помог защитить деревню");
+            }
+        }
+    }
+
+    private ServerPlayer resolvePlayerAttacker(LivingDeathEvent event) {
+        Entity attacker = event.getSource().getEntity();
+        if (attacker instanceof ServerPlayer player) return player;
+        Entity direct = event.getSource().getDirectEntity();
+        if (direct instanceof Projectile projectile && projectile.getOwner() instanceof ServerPlayer player) return player;
+        return null;
+    }
+
+    @SubscribeEvent
+    public void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player) || player.tickCount % 40 != 0) return;
+        ServerLevel level = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
+        if (village == null) {
+            NetworkHandler.sendToPlayer(player, VillageSyncPacket.empty(data.guardsEnabled(), data.eventsEnabled(),
+                    data.restorationEnabled(), data.hudEnabled()));
+            return;
+        }
+        String news = village.latestNews().isEmpty() ? "" : village.latestNews().get(0);
+        NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
+                village.getReputation(player.getUUID()), village.population(), village.food(), village.wealth(),
+                village.safety(), village.wellbeing(), news, data.guardsEnabled(), data.eventsEnabled(),
+                data.restorationEnabled(), data.hudEnabled()));
+    }
+
+    @SubscribeEvent
+    public void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        long gameTime = level.getGameTime();
+        VillageSavedData data = VillageSavedData.get(level);
+
+        if (level.dimension() == Level.OVERWORLD) {
+            data.processForgiveness(gameTime, ModConfig.FORGIVENESS_INTERVAL_TICKS.get());
+        }
+        if (data.eventsEnabled() && gameTime % 100L == 0L) runDailyEvents(level, data);
+        if (gameTime % 200L != 0L) return;
+        if (data.restorationEnabled()) processRepairs(level, data);
+    }
+
+    private void runDailyEvents(ServerLevel level, VillageSavedData data) {
+        long day = level.getDayTime() / 24000L;
+        for (VillageSavedData.Village village : data.villages()) {
+            if (!village.dimension().equals(level.dimension().location().toString()) || village.lastEventDay() >= day) continue;
+            village.setLastEventDay(day);
+            if (level.random.nextFloat() > 0.34F) continue;
+
+            String message;
+            switch (level.random.nextInt(5)) {
+                case 0 -> {
+                    message = "В деревне хороший урожай";
+                    village.adjustEconomy(12, 3, 0, 4);
+                    village.addStock("minecraft:wheat", 8);
+                }
+                case 1 -> {
+                    message = "В деревне не хватает еды";
+                    village.adjustEconomy(-12, 0, 0, -6);
+                }
+                case 2 -> {
+                    message = "В деревне устроили небольшой праздник";
+                    village.adjustEconomy(-1, -2, 0, 10);
+                }
+                case 3 -> {
+                    message = "Путешественник привёз товары";
+                    village.adjustEconomy(0, 8, 1, 3);
+                    village.addStock("minecraft:emerald", 2);
+                }
+                default -> {
+                    message = "Жители заметили опасность неподалёку";
+                    village.adjustEconomy(0, 0, -6, -3);
+                }
+            }
+            data.addNews(village, message);
+            for (ServerPlayer player : level.players()) {
+                if (player.blockPosition().distSqr(village.center()) <= (long) data.villageRadius() * data.villageRadius()) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("§e[Деревня] " + message), false);
+                }
+            }
+        }
+    }
+
+    private void processRepairs(ServerLevel level, VillageSavedData data) {
+        for (VillageSavedData.Village village : data.villages()) {
+            if (!village.dimension().equals(level.dimension().location().toString()) || village.repairs().isEmpty()) continue;
+            VillageSavedData.RepairEntry entry = village.repairs().get(0);
+            if (!level.hasChunkAt(entry.pos)) continue;
+            if (!level.getBlockState(entry.pos).isAir()) {
+                village.removeRepair(entry);
+                continue;
+            }
+            ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
+            if (id == null) { village.removeRepair(entry); continue; }
+            Block block = BuiltInRegistries.BLOCK.get(id);
+            if (block == Blocks.AIR || !isRestorable(block)) { village.removeRepair(entry); continue; }
+
+            if (!village.consumeStock(entry.blockId, 1)
+                    && !withdrawFromNearbyContainer(level, entry.pos, entry.blockId)) continue;
+            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+            village.removeRepair(entry);
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D, entry.pos.getY() + 0.7D,
+                    entry.pos.getZ() + 0.5D, 3, 0.3D, 0.2D, 0.3D, 0.01D);
+        }
+    }
+
+    private boolean withdrawFromNearbyContainer(ServerLevel level, BlockPos repairPos, String itemId) {
+        ResourceLocation resource = ResourceLocation.tryParse(itemId);
+        if (resource == null) return false;
+        Item requested = BuiltInRegistries.ITEM.get(resource);
+        if (requested == Items.AIR) return false;
+
+        if (!nearVillageAnchor(level, repairPos, 12)) return false;
+        for (int x = -8; x <= 8; x++) {
+            for (int y = -4; y <= 4; y++) {
+                for (int z = -8; z <= 8; z++) {
+                    BlockPos chestPos = repairPos.offset(x, y, z);
+                    if (!(level.getBlockEntity(chestPos) instanceof Container container)) continue;
+                    if (!nearVillageAnchor(level, chestPos, 8)) continue;
+                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                        ItemStack stack = container.getItem(slot);
+                        if (!stack.isEmpty() && stack.is(requested)) {
+                            stack.shrink(1);
+                            container.setChanged();
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static final class ChestSnapshot {
+        private final String villageId;
+        private final Map<String, Integer> items;
+        private ChestSnapshot(String villageId, Map<String, Integer> items) {
+            this.villageId = villageId;
+            this.items = items;
+        }
+    }
+
+    private static final class OfferAdjustment {
+        private final MerchantOffer offer;
+        private final int delta;
+        private OfferAdjustment(MerchantOffer offer, int delta) {
+            this.offer = offer;
+            this.delta = delta;
+        }
+    }
+}

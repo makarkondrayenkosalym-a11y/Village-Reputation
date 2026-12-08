@@ -1,0 +1,37 @@
+package com.villagereputation.client;
+
+import com.villagereputation.network.VillageSyncPacket;
+
+public final class ClientVillageData {
+    public static boolean hasVillage;
+    public static String villageId = "";
+    public static int reputation = 50;
+    public static int population;
+    public static int food;
+    public static int wealth;
+    public static int safety;
+    public static int wellbeing;
+    public static String latestNews = "";
+    public static boolean guardsEnabled = true;
+    public static boolean eventsEnabled = true;
+    public static boolean restorationEnabled = true;
+    public static boolean hudEnabled = true;
+
+    public static void accept(VillageSyncPacket packet) {
+        hasVillage = packet.hasVillage();
+        villageId = packet.villageId();
+        reputation = packet.reputation();
+        population = packet.population();
+        food = packet.food();
+        wealth = packet.wealth();
+        safety = packet.safety();
+        wellbeing = packet.wellbeing();
+        latestNews = packet.latestNews();
+        guardsEnabled = packet.guardsEnabled();
+        eventsEnabled = packet.eventsEnabled();
+        restorationEnabled = packet.restorationEnabled();
+        hudEnabled = packet.hudEnabled();
+    }
+
+    private ClientVillageData() {}
+}

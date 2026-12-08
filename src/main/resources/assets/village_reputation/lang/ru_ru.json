@@ -1,0 +1,17 @@
+{
+  "key.categories.village_reputation": "Village Reputation",
+  "key.village_reputation.menu": "Меню деревни",
+  "village_reputation.menu.title": "Репутация деревни",
+  "village_reputation.no_village": "Поблизости нет деревни",
+  "village_reputation.tab.reputation": "Репутация",
+  "village_reputation.tab.villagers": "Жители",
+  "village_reputation.tab.economy": "Экономика",
+  "village_reputation.tab.events": "События",
+  "village_reputation.status.enemy": "Враг",
+  "village_reputation.status.unwelcome": "Нежеланный",
+  "village_reputation.status.suspicious": "Подозрительный",
+  "village_reputation.status.neutral": "Нейтральный",
+  "village_reputation.status.friend": "Друг",
+  "village_reputation.status.respected": "Уважаемый",
+  "village_reputation.status.hero": "Герой"
+}

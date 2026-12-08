@@ -1,0 +1,37 @@
+package com.villagereputation.network;
+
+import com.villagereputation.VillageReputation;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.PacketDistributor;
+
+import java.util.Optional;
+
+public final class NetworkHandler {
+    private static final String PROTOCOL = "1";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            new ResourceLocation(VillageReputation.MOD_ID, "main"),
+            () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
+    private static int nextId = 0;
+
+    public static void register() {
+        CHANNEL.registerMessage(nextId++, VillageSyncPacket.class,
+                VillageSyncPacket::encode, VillageSyncPacket::decode, VillageSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId++, SettingsPacket.class,
+                SettingsPacket::encode, SettingsPacket::decode, SettingsPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    public static void sendToPlayer(net.minecraft.server.level.ServerPlayer player, VillageSyncPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void sendToServer(SettingsPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    private NetworkHandler() {}
+}

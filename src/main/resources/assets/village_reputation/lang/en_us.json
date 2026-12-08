@@ -1,0 +1,17 @@
+{
+  "key.categories.village_reputation": "Village Reputation",
+  "key.village_reputation.menu": "Village menu",
+  "village_reputation.menu.title": "Village Reputation",
+  "village_reputation.no_village": "No village nearby",
+  "village_reputation.tab.reputation": "Reputation",
+  "village_reputation.tab.villagers": "Villagers",
+  "village_reputation.tab.economy": "Economy",
+  "village_reputation.tab.events": "Events",
+  "village_reputation.status.enemy": "Enemy",
+  "village_reputation.status.unwelcome": "Unwelcome",
+  "village_reputation.status.suspicious": "Suspicious",
+  "village_reputation.status.neutral": "Neutral",
+  "village_reputation.status.friend": "Friend",
+  "village_reputation.status.respected": "Respected",
+  "village_reputation.status.hero": "Hero"
+}
