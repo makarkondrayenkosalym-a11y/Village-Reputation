@@ -11,6 +11,7 @@
   "village_reputation.tab.economy": "Economy",
   "village_reputation.tab.events": "Events",
   "village_reputation.tab.orders": "Orders",
+  "village_reputation.tab.villages": "Villages",
   "village_reputation.enabled": "ON",
   "village_reputation.disabled": "OFF",
   "village_reputation.setting.guards": "Guards: %s",
@@ -31,7 +32,7 @@
   "village_reputation.no_entries": "No entries yet.",
   "village_reputation.hud.title": "Village",
   "village_reputation.hud.reputation": "Reputation: %s / 100",
-  "village_reputation.status.enemy": "Enemy",
+  "village_reputation.status.enemy": "Exiled",
   "village_reputation.status.unwelcome": "Unwelcome",
   "village_reputation.status.suspicious": "Suspicious",
   "village_reputation.status.neutral": "Neutral",
@@ -44,5 +45,11 @@
   "village_reputation.stock_header": "Village supplies",
   "village_reputation.gift_hint": "Residents celebrate you with gifts at Hero status",
   "village_reputation.age_hint": "Residents' ages, life stages and family ties appear on the Villagers tab",
-  "village_reputation.contract_hint": "Village orders are listed in the Orders tab. Deliver items to an adult villager with Shift + Right Click."
+  "village_reputation.contract_hint": "Village orders are listed in the Orders tab. Deliver items to an adult villager with Shift + Right Click.",
+  "village_reputation.tab.villages": "Villages",
+  "village_reputation.visited.title": "Visited villages",
+  "village_reputation.visited.unlock": "Your standing in every settlement",
+  "village_reputation.visited.empty": "You have not visited any other villages yet.",
+  "village_reputation.visited.footer": "Fast travel unlocks at 100/100 reputation.",
+  "village_reputation.status.enemy": "Exiled"
 }
