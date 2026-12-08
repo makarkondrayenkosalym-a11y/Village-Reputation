@@ -574,11 +574,17 @@ public final class VillageSystems {
             return;
         }
         String news = String.join("\n", village.latestNews().stream().limit(8).toList());
-        if (news.length() > 1000) news = news.substring(0, 1000);
+        String residents = String.join("\n", village.residentSummaries(8));
+        String history = String.join("\n", village.reputationHistory(player.getUUID(), 6));
+        String stocks = village.stockSummary();
+        if (news.length() > 500) news = news.substring(0, 500);
+        if (residents.length() > 500) residents = residents.substring(0, 500);
+        if (history.length() > 500) history = history.substring(0, 500);
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
                 village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
-                news, data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
+                news, residents, history, stocks,
+                data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
     }
 
     @SubscribeEvent

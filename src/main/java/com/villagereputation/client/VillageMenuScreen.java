@@ -10,7 +10,6 @@ import net.minecraft.network.chat.Component;
 
 public final class VillageMenuScreen extends Screen {
     private final int selectedTab;
-    private static final String[] TAB_NAMES = {"Репутация", "Жители", "Экономика", "События"};
 
     public VillageMenuScreen() {
         this(0);
@@ -26,14 +25,10 @@ public final class VillageMenuScreen extends Screen {
         int left = this.width / 2 - 170;
         int top = this.height / 2 - 125;
 
-        for (int i = 0; i < TAB_NAMES.length; i++) {
+        String[] labels = {"Репутация", "Жители", "Экономика", "События"};
+        for (int i = 0; i < labels.length; i++) {
             final int tab = i;
-            String label = (selectedTab == i ? "• " : "") + switch (i) {
-                case 0 -> "Реп.";
-                case 1 -> "Жители";
-                case 2 -> "Эконом.";
-                default -> "События";
-            };
+            String label = (selectedTab == i ? "• " : "") + labels[i];
             addRenderableWidget(Button.builder(Component.literal(label),
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)))
                     .bounds(left + 8 + i * 81, top + 27, 78, 20).build());
@@ -55,9 +50,7 @@ public final class VillageMenuScreen extends Screen {
                 .bounds(this.width / 2 - 48, top + 216, 96, 20).build());
     }
 
-    private static String enabled(boolean value) {
-        return value ? "ВКЛ" : "ВЫКЛ";
-    }
+    private static String enabled(boolean value) { return value ? "ВКЛ" : "ВЫКЛ"; }
 
     private void toggle(String key, boolean value) {
         NetworkHandler.sendToServer(new SettingsPacket(key, value));
@@ -84,6 +77,8 @@ public final class VillageMenuScreen extends Screen {
             graphics.drawCenteredString(font, "Поблизости не обнаружена деревня", this.width / 2, top + 84, 0xBBBBBB);
             graphics.drawCenteredString(font, "Подойди к жителям и дождись обновления данных", this.width / 2, top + 100, 0x888888);
         } else {
+            graphics.drawString(font, "Поселение: " + shortId(ClientVillageData.villageId),
+                    left + 12, top + 56, 0xAFC2D5);
             switch (selectedTab) {
                 case 0 -> renderReputation(graphics, left, top);
                 case 1 -> renderVillagers(graphics, left, top);
@@ -97,61 +92,58 @@ public final class VillageMenuScreen extends Screen {
 
     private void renderReputation(GuiGraphics graphics, int left, int top) {
         graphics.drawString(font, "Репутация: " + ClientVillageData.reputation + " / 100",
-                left + 16, top + 64, 0xFFFFFF);
+                left + 16, top + 74, 0xFFFFFF);
         graphics.drawString(font, "Статус: " + status(ClientVillageData.reputation),
-                left + 16, top + 82, 0xE8D28A);
-        graphics.fill(left + 16, top + 101, left + 316, top + 108, 0xFF343B43);
+                left + 16, top + 91, 0xE8D28A);
+        graphics.fill(left + 16, top + 109, left + 316, top + 115, 0xFF343B43);
         int bar = Math.max(0, Math.min(300, ClientVillageData.reputation * 3));
-        graphics.fill(left + 16, top + 101, left + 16 + bar, top + 108, 0xFF65B86E);
-        graphics.drawString(font, "Репутация рассчитывается отдельно в каждой деревне.",
-                left + 16, top + 122, 0xC8D0D8);
-        graphics.drawString(font, "Поступки очевидцев распространяются как слухи.",
-                left + 16, top + 139, 0xC8D0D8);
-        graphics.drawString(font, "Последние новости доступны во вкладке «События».",
-                left + 16, top + 156, 0xAAB4BF);
+        graphics.fill(left + 16, top + 109, left + 16 + bar, top + 115, 0xFF65B86E);
+        graphics.drawString(font, "История действий:", left + 16, top + 126, 0xE8D28A);
+        drawLines(graphics, ClientVillageData.reputationHistory, left + 16, top + 141, 4, 15);
     }
 
     private void renderVillagers(GuiGraphics graphics, int left, int top) {
         graphics.drawString(font, "Население: " + ClientVillageData.population,
-                left + 16, top + 64, 0xFFFFFF);
-        graphics.drawString(font, "Социальные связи: " + ClientVillageData.relationships,
-                left + 16, top + 84, 0xFFFFFF);
-        graphics.drawString(font, "Семейные связи: " + ClientVillageData.familyLinks,
-                left + 16, top + 104, 0xFFFFFF);
-        graphics.drawString(font, "Некоторые жители состоят в деревенской страже.",
-                left + 16, top + 130, 0xC8D0D8);
-        graphics.drawString(font, "Стражники сохраняют свою обычную профессию.",
-                left + 16, top + 147, 0xAAB4BF);
+                left + 16, top + 73, 0xFFFFFF);
+        graphics.drawString(font, "Связи: " + ClientVillageData.relationships
+                + "   Семейные: " + ClientVillageData.familyLinks,
+                left + 16, top + 89, 0xFFFFFF);
+        drawLines(graphics, ClientVillageData.residentSummary, left + 16, top + 109, 5, 16);
     }
 
     private void renderEconomy(GuiGraphics graphics, int left, int top) {
-        graphics.drawString(font, "Запасы еды: " + ClientVillageData.food + " / 100",
-                left + 16, top + 64, 0xFFFFFF);
+        graphics.drawString(font, "Еда: " + ClientVillageData.food + " / 100",
+                left + 16, top + 73, 0xFFFFFF);
         graphics.drawString(font, "Богатство: " + ClientVillageData.wealth + " / 100",
-                left + 16, top + 84, 0xFFFFFF);
+                left + 16, top + 89, 0xFFFFFF);
         graphics.drawString(font, "Безопасность: " + ClientVillageData.safety + " / 100",
-                left + 16, top + 104, 0xFFFFFF);
+                left + 16, top + 105, 0xFFFFFF);
         graphics.drawString(font, "Благополучие: " + ClientVillageData.wellbeing + " / 100",
-                left + 16, top + 124, 0xFFFFFF);
-        graphics.drawString(font, "Цены зависят от репутации и состояния деревни.",
-                left + 16, top + 151, 0xC8D0D8);
+                left + 16, top + 121, 0xFFFFFF);
+        drawLines(graphics, ClientVillageData.stockSummary, left + 16, top + 145, 3, 15);
     }
 
     private void renderEvents(GuiGraphics graphics, int left, int top) {
         graphics.drawString(font, "Последние события и слухи:",
-                left + 16, top + 62, 0xE8D28A);
-        if (ClientVillageData.latestNews.isBlank()) {
-            graphics.drawString(font, "Пока нет новостей.", left + 16, top + 84, 0xC8D0D8);
+                left + 16, top + 73, 0xE8D28A);
+        drawLines(graphics, ClientVillageData.latestNews, left + 16, top + 92, 5, 16);
+    }
+
+    private void drawLines(GuiGraphics graphics, String text, int x, int y, int maxLines, int spacing) {
+        if (text == null || text.isBlank()) {
+            graphics.drawString(font, "Пока нет записей.", x, y, 0xAAB4BF);
             return;
         }
-        String[] lines = ClientVillageData.latestNews.split("\\n");
-        int y = top + 83;
-        for (int i = 0; i < Math.min(5, lines.length); i++) {
+        String[] lines = text.split("\\n");
+        for (int i = 0; i < Math.min(maxLines, lines.length); i++) {
             String line = lines[i];
-            if (line.length() > 48) line = line.substring(0, 45) + "...";
-            graphics.drawString(font, "• " + line, left + 16, y, 0xD5DCE3);
-            y += 17;
+            if (line.length() > 42) line = line.substring(0, 39) + "...";
+            graphics.drawString(font, "• " + line, x, y + i * spacing, 0xD5DCE3);
         }
+    }
+
+    private static String shortId(String id) {
+        return id.length() > 8 ? id.substring(0, 8) : id;
     }
 
     private static String status(int reputation) {

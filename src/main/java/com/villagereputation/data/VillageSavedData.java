@@ -58,7 +58,7 @@ public final class VillageSavedData extends SavedData {
             closest = new Village(UUID.randomUUID().toString(), dimension, pos);
             villages.put(closest.id, closest);
         }
-        closest.observe(villager.getUUID(), pos, level.getGameTime());
+        closest.observe(villager.getUUID(), pos, level.getGameTime(), villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()));
         setDirty();
         return closest;
     }
@@ -110,7 +110,9 @@ public final class VillageSavedData extends SavedData {
     public int changeReputation(Village village, UUID playerId, int amount, long gameTime, int forgivenessInterval) {
         if (village == null || amount == 0) return village == null ? 50 : village.getReputation(playerId);
         ReputationEntry entry = village.reputation.computeIfAbsent(playerId, ignored -> new ReputationEntry());
+        int previousScore = entry.score;
         entry.score = clamp(entry.score + amount, 0, 100);
+        village.addReputationHistory(playerId, entry.score - previousScore, gameTime);
         if (amount < 0) {
             entry.lastCrimeTick = gameTime;
             entry.nextForgivenessTick = gameTime + Math.max(1, forgivenessInterval);
@@ -203,7 +205,10 @@ public final class VillageSavedData extends SavedData {
         private int centerSamples = 0;
         private long lastSeen;
         private final Set<UUID> residents = new LinkedHashSet<>();
+        private final Map<UUID, String> residentNames = new LinkedHashMap<>();
+        private final Map<UUID, String> residentProfessions = new LinkedHashMap<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
+        private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
         private final Map<String, Integer> stock = new LinkedHashMap<>();
         private final Map<String, Integer> relationships = new LinkedHashMap<>();
@@ -231,17 +236,21 @@ public final class VillageSavedData extends SavedData {
             stock.put("minecraft:bread", 8);
         }
 
-        private void observe(UUID villagerId, BlockPos pos, long gameTime) {
+        private void observe(UUID villagerId, BlockPos pos, long gameTime, String name, String profession) {
             if (residents.add(villagerId)) {
                 centerSamples++;
                 x += (pos.getX() - x) / centerSamples;
                 y += (pos.getY() - y) / centerSamples;
                 z += (pos.getZ() - z) / centerSamples;
             }
+            residentNames.put(villagerId, name);
+            residentProfessions.put(villagerId, profession);
             lastSeen = gameTime;
         }
 
         private boolean removeResident(UUID villagerId) {
+            residentNames.remove(villagerId);
+            residentProfessions.remove(villagerId);
             return residents.remove(villagerId);
         }
 
@@ -259,6 +268,39 @@ public final class VillageSavedData extends SavedData {
         public int relationshipCount() { return relationships.size(); }
         public int familyLinkCount() { return parents.size(); }
         public List<RepairEntry> repairs() { return repairs; }
+
+        public List<String> residentSummaries(int limit) {
+            List<String> summaries = new ArrayList<>();
+            for (UUID resident : residents) {
+                if (summaries.size() >= limit) break;
+                String name = residentNames.getOrDefault(resident, "Житель");
+                String profession = residentProfessions.getOrDefault(resident, "без профессии")
+                        .replace("minecraft:", "");
+                summaries.add(name + " — " + profession);
+            }
+            return summaries;
+        }
+
+        public List<String> reputationHistory(UUID playerId, int limit) {
+            List<String> entries = reputationHistory.getOrDefault(playerId, List.of());
+            return entries.stream().limit(limit).toList();
+        }
+
+        public String stockSummary() {
+            return "Пшеница: " + stock("minecraft:wheat")
+                    + ", хлеб: " + stock("minecraft:bread")
+                    + ", доски: " + stock("minecraft:oak_planks")
+                    + ", булыжник: " + stock("minecraft:cobblestone")
+                    + ", стрелы: " + stock("minecraft:arrow");
+        }
+
+        private void addReputationHistory(UUID playerId, int delta, long gameTime) {
+            if (delta == 0) return;
+            List<String> entries = reputationHistory.computeIfAbsent(playerId, ignored -> new ArrayList<>());
+            String prefix = delta > 0 ? "+" : "";
+            entries.add(0, prefix + delta + " репутации (время мира " + gameTime + ")");
+            while (entries.size() > 10) entries.remove(entries.size() - 1);
+        }
 
         public int getReputation(UUID playerId) {
             ReputationEntry entry = reputation.get(playerId);
@@ -330,6 +372,16 @@ public final class VillageSavedData extends SavedData {
             for (UUID resident : residents) residentTag.add(StringTag.valueOf(resident.toString()));
             tag.put("residents", residentTag);
 
+            ListTag residentInfoTag = new ListTag();
+            for (UUID resident : residents) {
+                CompoundTag info = new CompoundTag();
+                info.putUUID("id", resident);
+                info.putString("name", residentNames.getOrDefault(resident, "Житель"));
+                info.putString("profession", residentProfessions.getOrDefault(resident, "minecraft:none"));
+                residentInfoTag.add(info);
+            }
+            tag.put("residentInfo", residentInfoTag);
+
             ListTag reputationTag = new ListTag();
             reputation.forEach((uuid, entry) -> {
                 CompoundTag value = new CompoundTag();
@@ -340,6 +392,17 @@ public final class VillageSavedData extends SavedData {
                 reputationTag.add(value);
             });
             tag.put("reputation", reputationTag);
+
+            ListTag historyTag = new ListTag();
+            reputationHistory.forEach((playerId, entries) -> {
+                CompoundTag history = new CompoundTag();
+                history.putUUID("player", playerId);
+                ListTag actions = new ListTag();
+                for (String action : entries) actions.add(StringTag.valueOf(action));
+                history.put("actions", actions);
+                historyTag.add(history);
+            });
+            tag.put("reputationHistory", historyTag);
 
             ListTag giftTag = new ListTag();
             giftUsage.forEach((uuid, usage) -> {
@@ -410,6 +473,15 @@ public final class VillageSavedData extends SavedData {
                 catch (IllegalArgumentException ignored) {}
             }
 
+            ListTag residentInfoTag = tag.getList("residentInfo", Tag.TAG_COMPOUND);
+            for (int i = 0; i < residentInfoTag.size(); i++) {
+                CompoundTag info = residentInfoTag.getCompound(i);
+                if (!info.hasUUID("id")) continue;
+                UUID id = info.getUUID("id");
+                village.residentNames.put(id, info.getString("name"));
+                village.residentProfessions.put(id, info.getString("profession"));
+            }
+
             ListTag reputationTag = tag.getList("reputation", Tag.TAG_COMPOUND);
             for (int i = 0; i < reputationTag.size(); i++) {
                 CompoundTag value = reputationTag.getCompound(i);
@@ -419,6 +491,16 @@ public final class VillageSavedData extends SavedData {
                 entry.lastCrimeTick = value.getLong("lastCrimeTick");
                 entry.nextForgivenessTick = value.getLong("nextForgivenessTick");
                 village.reputation.put(value.getUUID("player"), entry);
+            }
+
+            ListTag historyTag = tag.getList("reputationHistory", Tag.TAG_COMPOUND);
+            for (int i = 0; i < historyTag.size(); i++) {
+                CompoundTag history = historyTag.getCompound(i);
+                if (!history.hasUUID("player")) continue;
+                List<String> actions = new ArrayList<>();
+                ListTag actionTag = history.getList("actions", Tag.TAG_STRING);
+                for (int j = 0; j < actionTag.size() && j < 10; j++) actions.add(actionTag.getString(j));
+                village.reputationHistory.put(history.getUUID("player"), actions);
             }
 
             ListTag giftTag = tag.getList("giftUsage", Tag.TAG_COMPOUND);

@@ -14,6 +14,9 @@ public final class ClientVillageData {
     public static int safety;
     public static int wellbeing;
     public static String latestNews = "";
+    public static String residentSummary = "";
+    public static String reputationHistory = "";
+    public static String stockSummary = "";
     public static boolean guardsEnabled = true;
     public static boolean eventsEnabled = true;
     public static boolean restorationEnabled = true;
@@ -31,6 +34,9 @@ public final class ClientVillageData {
         safety = packet.safety();
         wellbeing = packet.wellbeing();
         latestNews = packet.latestNews();
+        residentSummary = packet.residentSummary();
+        reputationHistory = packet.reputationHistory();
+        stockSummary = packet.stockSummary();
         guardsEnabled = packet.guardsEnabled();
         eventsEnabled = packet.eventsEnabled();
         restorationEnabled = packet.restorationEnabled();
