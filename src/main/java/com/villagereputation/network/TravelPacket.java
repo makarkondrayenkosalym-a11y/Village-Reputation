@@ -83,6 +83,7 @@ public final class TravelPacket {
                     safePos.getZ() + 0.5D, Set.<RelativeMovement>of(),
                     player.getYRot(), player.getXRot());
             player.fallDistance = 0.0F;
+            player.setDeltaMovement(0.0D, 0.0D, 0.0D);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "§6✦ Перемещение в деревню §f" + safePos.getX() + ", " + safePos.getZ()), false);
         });
