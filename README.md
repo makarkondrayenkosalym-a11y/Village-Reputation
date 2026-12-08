@@ -100,5 +100,5 @@ MIT. См. [LICENSE](LICENSE).
 - Village supply contracts now scale through five difficulty bands: simple (0–29), normal (30–59), hard (60–79), expert (80–89), and legendary (90–100).
 - Higher standing unlocks rarer materials, larger deliveries, and shorter deadlines. Positive reputation gains are also reduced to 50% from 80–89 and 25% from 90+, while legendary contracts give smaller rewards. This makes the 90+ hero range a long-term achievement rather than a quick grind.
 - The V menu includes a paginated visited-villages directory with each settlement's coordinates, dimension, current reputation, and status. A village is recorded after the player comes within 48 blocks of its center.
-- Reaching 100/100 reputation in a visited village unlocks its fast-travel button. The server validates the visit and reputation, checks the destination dimension, searches for a safe landing spot, and applies a short travel cooldown.
+- Reaching 100/100 reputation in a visited village unlocks its fast-travel button. The server validates the visit and reputation, checks the destination dimension, searches for a safe landing spot, and applies a short travel cooldown. The network protocol is versioned to prevent old clients from misreading the new travel packet.
 - Reputation remains capped at 100, so the fast-travel threshold is 100/100 (not above 100).
