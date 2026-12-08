@@ -42,5 +42,6 @@
   "village_reputation.residents_header": "Village residents",
   "village_reputation.stock_header": "Village supplies",
   "village_reputation.gift_hint": "Residents celebrate you with gifts at Hero status",
-  "village_reputation.age_hint": "Each resident's age is shown on the Villagers tab"
+  "village_reputation.age_hint": "Residents' ages, life stages and family ties appear on the Villagers tab",
+  "village_reputation.contract_hint": "The village occasionally requests food or materials. Orders appear in chat."
 }

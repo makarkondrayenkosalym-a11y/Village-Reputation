@@ -74,7 +74,7 @@ public final class VillageSyncPacket {
         buffer.writeVarInt(wellbeing);
         buffer.writeVarInt(villageRadius);
         buffer.writeUtf(latestNews, 512);
-        buffer.writeUtf(residentSummary, 512);
+        buffer.writeUtf(residentSummary, 2048);
         buffer.writeUtf(reputationHistory, 512);
         buffer.writeUtf(stockSummary, 256);
         buffer.writeBoolean(guardsEnabled);
@@ -87,7 +87,7 @@ public final class VillageSyncPacket {
         return new VillageSyncPacket(buffer.readBoolean(), buffer.readUtf(64),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
-                buffer.readUtf(512), buffer.readUtf(512), buffer.readUtf(512), buffer.readUtf(256),
+                buffer.readUtf(512), buffer.readUtf(2048), buffer.readUtf(512), buffer.readUtf(256),
                 buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
     }
 

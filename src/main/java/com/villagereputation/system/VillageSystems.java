@@ -11,6 +11,10 @@ import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.villagers.VillagerLifecycle;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
@@ -74,6 +78,9 @@ public final class VillageSystems {
     private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
     private final Map<String, Long> dispositionCooldowns = new HashMap<>();
+    private final Map<String, Long> alarmCooldowns = new HashMap<>();
+    private final Map<String, Long> residentCheckTicks = new HashMap<>();
+    private final Map<String, Long> gatheringDays = new HashMap<>();
 
     @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
@@ -109,10 +116,10 @@ public final class VillageSystems {
         guardCheckTicks.put(checkKey, now);
 
         int population = village.population();
-        int desired = population < 2 ? 0
-                : population <= 6 ? 1
-                : population <= 12 ? 2
-                : population <= 20 ? 3 : ModConfig.GUARD_LIMIT.get();
+        int desired = population < 2 ? 1
+                : population <= 6 ? 2
+                : population <= 12 ? 3
+                : population <= 20 ? 4 : ModConfig.GUARD_LIMIT.get();
         desired = Math.min(desired, ModConfig.GUARD_LIMIT.get());
 
         AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
@@ -178,11 +185,15 @@ public final class VillageSystems {
         LivingEntity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel level) || entity.tickCount % 10 != 0) return;
 
+        VillageSavedData data = VillageSavedData.get(level);
+        if (entity instanceof Zombie zombie) {
+            alertVillageOfZombie(level, data, zombie);
+            return;
+        }
         if (entity instanceof net.minecraft.world.entity.animal.IronGolem golem) {
             processGolemHostility(level, golem);
             return;
         }
-        VillageSavedData data = VillageSavedData.get(level);
         if (entity instanceof GuardEntity guard) {
             if (!guard.getPersistentData().getBoolean("vr_guard_health_scaled")) {
                 guard.setHealth(guard.getMaxHealth());
@@ -225,6 +236,7 @@ public final class VillageSystems {
                 villager.getPersistentData().putBoolean("vr_elder_announced", true);
                 data.addNews(village, villager.getName().getString() + " теперь считается пожилым жителем");
             }
+            maybeSpawnExtraResident(level, data, village);
             if (data.guardsEnabled()) ensureGuards(level, data, village);
         }
         processGifts(level, data, villager, village);
@@ -244,7 +256,7 @@ public final class VillageSystems {
         if (golem.getTarget() instanceof ServerPlayer currentTarget) {
             if (!currentTarget.isAlive()
                     || currentTarget.distanceToSqr(golem) > 24.0D * 24.0D
-                    || village.getReputation(currentTarget.getUUID()) > 10) {
+                    || village.getReputation(currentTarget.getUUID()) != 0) {
                 golem.setTarget(null);
             }
         } else if (golem.getTarget() != null) {
@@ -254,7 +266,7 @@ public final class VillageSystems {
         if (golem.getTarget() != null) return;
         List<ServerPlayer> enemies = level.getEntitiesOfClass(ServerPlayer.class,
                 golem.getBoundingBox().inflate(12.0D),
-                player -> player.isAlive() && village.getReputation(player.getUUID()) <= 10);
+                player -> player.isAlive() && village.getReputation(player.getUUID()) == 0);
         if (enemies.isEmpty()) return;
 
         ServerPlayer nearest = enemies.stream()
@@ -325,23 +337,70 @@ public final class VillageSystems {
             }
         }
 
-        // A player whose reputation has reached the enemy tier is also a target.
-        List<ServerPlayer> hostilePlayers = level.getEntitiesOfClass(ServerPlayer.class,
-                guard.getBoundingBox().inflate(24.0D),
-                player -> player.isAlive() && village.getReputation(player.getUUID()) < 20);
-        if (!hostilePlayers.isEmpty()) {
-            ServerPlayer targetPlayer = hostilePlayers.stream()
-                    .min(Comparator.comparingDouble(guard::distanceToSqr))
-                    .orElse(null);
-            if (targetPlayer != null) {
-                warnPlayerToLeave(level, village, targetPlayer, now);
-                guard.getNavigation().moveTo(targetPlayer, 1.25D);
-                if (guard.distanceToSqr(targetPlayer) <= 4.0D && now >= nextAttack) {
-                    attackWithGuardWeapon(guard, targetPlayer);
-                    guard.getPersistentData().putLong("vr_next_attack", now + 18L);
+        // Zero reputation is the true enemy state: guards remember the player and
+        // continue the hunt even after the player runs far beyond the village centre.
+        if (guard.getPersistentData().hasUUID("vr_zero_target")) {
+            UUID wantedId = guard.getPersistentData().getUUID("vr_zero_target");
+            ServerPlayer wanted = level.getServer().getPlayerList().getPlayer(wantedId);
+            String wantedVillage = guard.getPersistentData().getString("vr_zero_target_village");
+            if (wanted == null) return; // Keep the order through logout; resume when the player returns.
+            if (wanted.serverLevel() != level || !village.id().equals(wantedVillage)
+                    || village.getReputation(wantedId) != 0) {
+                guard.getPersistentData().remove("vr_zero_target");
+                guard.getPersistentData().remove("vr_zero_target_village");
+            } else {
+                guard.getNavigation().moveTo(wanted, 1.42D);
+                if (guard.distanceToSqr(wanted) <= 4.0D && now >= nextAttack) {
+                    attackWithGuardWeapon(guard, wanted);
+                    guard.getPersistentData().putLong("vr_next_attack", now + 16L);
                 }
                 return;
             }
+        }
+
+        ServerPlayer zeroReputationPlayer = level.players().stream()
+                .filter(player -> player.isAlive() && village.getReputation(player.getUUID()) == 0
+                        && isWithinVillageCenter(player, village, 48.0D))
+                .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
+        if (zeroReputationPlayer != null) {
+            guard.getPersistentData().putUUID("vr_zero_target", zeroReputationPlayer.getUUID());
+            guard.getPersistentData().putString("vr_zero_target_village", village.id());
+            guard.getNavigation().moveTo(zeroReputationPlayer, 1.42D);
+            warnPlayerToLeave(level, village, zeroReputationPlayer, now);
+            return;
+        }
+
+        // Reputation from 1 to 10 means "leave now", not "attack on sight".
+        // Guards escort the player out but only retaliate if the player attacks them.
+        if (guard.getPersistentData().hasUUID("vr_expel_target")) {
+            UUID unwantedId = guard.getPersistentData().getUUID("vr_expel_target");
+            ServerPlayer unwanted = level.getServer().getPlayerList().getPlayer(unwantedId);
+            String unwantedVillage = guard.getPersistentData().getString("vr_expel_village");
+            if (unwanted == null) return;
+            if (unwanted.serverLevel() != level || !village.id().equals(unwantedVillage)
+                    || village.getReputation(unwantedId) == 0
+                    || village.getReputation(unwantedId) > 10
+                    || !isWithinVillageCenter(unwanted, village, 64.0D)) {
+                guard.getPersistentData().remove("vr_expel_target");
+                guard.getPersistentData().remove("vr_expel_village");
+            } else {
+                warnPlayerToLeave(level, village, unwanted, now);
+                guard.getNavigation().moveTo(unwanted, 1.12D);
+                return;
+            }
+        }
+
+        ServerPlayer unwantedPlayer = level.players().stream()
+                .filter(player -> player.isAlive() && village.getReputation(player.getUUID()) > 0
+                        && village.getReputation(player.getUUID()) <= 10
+                        && isWithinVillageCenter(player, village, 48.0D))
+                .min(Comparator.comparingDouble(guard::distanceToSqr)).orElse(null);
+        if (unwantedPlayer != null) {
+            guard.getPersistentData().putUUID("vr_expel_target", unwantedPlayer.getUUID());
+            guard.getPersistentData().putString("vr_expel_village", village.id());
+            warnPlayerToLeave(level, village, unwantedPlayer, now);
+            guard.getNavigation().moveTo(unwantedPlayer, 1.12D);
+            return;
         }
 
         List<Monster> targets = level.getEntitiesOfClass(Monster.class,
@@ -383,12 +442,19 @@ public final class VillageSystems {
         }
     }
 
+    private boolean isWithinVillageCenter(ServerPlayer player, VillageSavedData.Village village, double radius) {
+        double dx = player.getX() - (village.center().getX() + 0.5D);
+        double dy = player.getY() - (village.center().getY() + 0.5D);
+        double dz = player.getZ() - (village.center().getZ() + 0.5D);
+        return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
     private void warnPlayerToLeave(ServerLevel level, VillageSavedData.Village village,
                                     ServerPlayer player, long now) {
         String key = "vr_guard_warning_" + village.id();
         if (now < player.getPersistentData().getLong(key)) return;
         player.getPersistentData().putLong(key, now + 200L);
-        player.displayClientMessage(Component.literal("§cСтраж: Убирайся из деревни! Твоя репутация ниже 20."), true);
+        player.displayClientMessage(Component.literal("§cСтраж: Убирайся из деревни! Твоя репутация слишком низкая."), true);
         level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_NO,
                 net.minecraft.sounds.SoundSource.NEUTRAL, 0.8F, 0.8F);
     }
@@ -502,7 +568,7 @@ public final class VillageSystems {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
             int bravery = VillagerPersonality.bravery(villager);
-            if (bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
+            if (reputation == 0 && bravery >= 68 && !villager.isBaby() && distance <= 10.0D) {
                 String attackKey = "vr_villager_next_attack_" + playerKey;
                 if (now >= villager.getPersistentData().getLong(attackKey)) {
                     villager.getPersistentData().putLong(attackKey, now + 1200L);
@@ -630,6 +696,11 @@ public final class VillageSystems {
         village.addFamilyLink(parentA.getUUID(), child.getUUID());
         village.addFamilyLink(parentB.getUUID(), child.getUUID());
         data.addNews(village, "В одной из семей деревни родился ребёнок");
+        level.sendParticles(ParticleTypes.HEART, child.getX(), child.getY() + 0.8D, child.getZ(),
+                7, 0.45D, 0.4D, 0.45D, 0.02D);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, parentA.getX(), parentA.getY() + 1.0D,
+                parentA.getZ(), 5, 0.35D, 0.4D, 0.35D, 0.02D);
+        parentA.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.8F, 1.1F);
     }
 
     private void spreadRumor(ServerLevel level, Villager villager) {
@@ -660,7 +731,29 @@ public final class VillageSystems {
         int socialChance = Math.min(85, 5 + sociability / 3 + friendliness / 6);
         if (friends.isEmpty() || level.random.nextInt(100) >= socialChance) return;
         Villager other = friends.get(level.random.nextInt(friends.size()));
-        VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 1);
+        villager.getLookControl().setLookAt(other, 8.0F, 20.0F);
+        other.getLookControl().setLookAt(villager, 8.0F, 20.0F);
+        if (villager.distanceToSqr(other) > 2.25D) villager.getNavigation().moveTo(other, 0.65D);
+
+        if (level.random.nextInt(100) < 9) {
+            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), -3);
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                    villager.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, other.getX(), other.getY() + 1.0D,
+                    other.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
+            villager.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.85F);
+            other.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.9F);
+            village.addNews(villager.getName().getString() + " и " + other.getName().getString()
+                    + " поссорились");
+        } else {
+            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 2);
+            if (level.random.nextInt(3) == 0) {
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                        villager.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, other.getX(), other.getY() + 1.0D,
+                        other.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -741,7 +834,7 @@ public final class VillageSystems {
     }
 
     private boolean nearBed(ServerLevel level, BlockPos pos, int radius) {
-        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
+        return level.getPoiManager().getInRange(holder -> holder.value().equals(PoiTypes.HOME.value()),
                 pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
@@ -1072,9 +1165,22 @@ public final class VillageSystems {
             village = data.findNearest(level.dimension(), victim.blockPosition(), data.villageRadius());
             if (village != null) {
                 if (villagerKilled) {
+                    Villager deceased = (Villager) victim;
+                    level.sendParticles(ParticleTypes.SOUL, deceased.getX(), deceased.getY() + 0.6D,
+                            deceased.getZ(), 8, 0.35D, 0.35D, 0.35D, 0.015D);
+                    if (deceased.getPersistentData().hasUUID("vr_partner")) {
+                        UUID partnerId = deceased.getPersistentData().getUUID("vr_partner");
+                        List<Villager> bereaved = level.getEntitiesOfClass(Villager.class,
+                                deceased.getBoundingBox().inflate(24.0D), resident -> resident.getUUID().equals(partnerId));
+                        for (Villager partner : bereaved) {
+                            partner.getPersistentData().putBoolean("vr_widowed", true);
+                            partner.playSound(SoundEvents.VILLAGER_NO, 0.8F, 0.75F);
+                        }
+                        data.addNews(village, "Супруг или супруга жителя погиб(ла); семья скорбит");
+                    }
                     data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID());
                     village.adjustEconomy(0, -1, -4, -3);
-                    data.addNews(village, "Житель деревни погиб");
+                    data.addNews(village, "Житель деревни погиб; жители скорбят");
                 } else if (guardKilled) {
                     village.adjustEconomy(0, -2, -8, -5);
                     data.addNews(village, "Погиб деревенский стражник");
@@ -1138,12 +1244,20 @@ public final class VillageSystems {
                     data.restorationEnabled(), data.hudEnabled()));
             return;
         }
+        if (village.getReputation(player.getUUID()) == 0 && data.guardsEnabled()) {
+            String reinforcementKey = "vr_zero_reinforcements_" + village.id();
+            if (!player.getPersistentData().getBoolean(reinforcementKey)
+                    && ensureZeroReputationReinforcements(level, data, village)) {
+                player.getPersistentData().putBoolean(reinforcementKey, true);
+            }
+        }
+        processVillageOrder(level, data, village, player);
         String news = String.join("\n", village.latestNews().stream().limit(8).toList());
-        String residents = String.join("\n", village.residentSummaries(8));
+        String residents = String.join("\n", village.residentSummaries(10));
         String history = String.join("\n", village.reputationHistory(player.getUUID(), 6));
         String stocks = village.stockSummary();
         if (news.length() > 500) news = news.substring(0, 500);
-        if (residents.length() > 500) residents = residents.substring(0, 500);
+        if (residents.length() > 1800) residents = residents.substring(0, 1800);
         if (history.length() > 500) history = history.substring(0, 500);
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
@@ -1186,8 +1300,289 @@ public final class VillageSystems {
         if (gameTime % 100L == 0L && level.getDayTime() % 24000L == 0L) {
             runDailyEvents(level, data);
         }
+        long timeOfDay = level.getDayTime() % 24000L;
+        if (gameTime % 200L == 0L && timeOfDay >= 6000L && timeOfDay <= 8000L) {
+            runSocialGatherings(level, data);
+        }
         if (gameTime % 200L != 0L) return;
         if (data.restorationEnabled()) processRepairs(level, data);
+    }
+
+    private void alertVillageOfZombie(ServerLevel level, VillageSavedData data, Zombie zombie) {
+        VillageSavedData.Village village = data.findNearest(level.dimension(), zombie.blockPosition(), 64);
+        if (village == null || !isWithinVillageCenter(zombie, village, 40.0D)) return;
+
+        long now = level.getGameTime();
+        String key = level.dimension().location() + ":" + village.id();
+        if (now < alarmCooldowns.getOrDefault(key, 0L)) return;
+        alarmCooldowns.put(key, now + 1200L);
+
+        AABB search = new AABB(village.center()).inflate(32.0D, 10.0D, 32.0D);
+        BlockPos bell = BlockPos.betweenClosedStream(search)
+                .filter(pos -> level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.BELL))
+                .min(Comparator.comparingDouble(pos -> pos.distToCenterSqr(
+                        village.center().getX() + 0.5D, village.center().getY() + 0.5D,
+                        village.center().getZ() + 0.5D)))
+                .map(BlockPos::immutable).orElse(null);
+        if (bell != null) {
+            ((BellBlock) level.getBlockState(bell).getBlock()).attemptToRing(level, bell, Direction.UP);
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER, bell.getX() + 0.5D,
+                    bell.getY() + 1.2D, bell.getZ() + 0.5D, 10, 0.8D, 0.5D, 0.8D, 0.02D);
+        }
+
+        data.addNews(village, bell == null
+                ? "Зомби замечен рядом с деревней! Жители подняли тревогу"
+                : "Зомби замечен рядом с деревней — прозвучал тревожный колокол!");
+        for (ServerPlayer player : level.players()) {
+            if (isWithinVillageCenter(player, village, 64.0D)) {
+                player.displayClientMessage(Component.literal(bell == null
+                        ? "§c⚠ Зомби рядом с деревней! Жители подняли тревогу!"
+                        : "§c⚠ ТРЕВОГА! Жители заметили зомби — звонит колокол!"), false);
+            }
+        }
+    }
+
+    private boolean isWithinVillageCenter(LivingEntity entity, VillageSavedData.Village village, double radius) {
+        double dx = entity.getX() - (village.center().getX() + 0.5D);
+        double dy = entity.getY() - (village.center().getY() + 0.5D);
+        double dz = entity.getZ() - (village.center().getZ() + 0.5D);
+        return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
+    private void maybeSpawnExtraResident(ServerLevel level, VillageSavedData data,
+                                         VillageSavedData.Village village) {
+        String key = level.dimension().location() + ":" + village.id();
+        long now = level.getGameTime();
+        if (now - residentCheckTicks.getOrDefault(key, now - 48000L) < 48000L) return;
+        residentCheckTicks.put(key, now);
+        if (village.population() >= 14) return;
+
+        long beds = level.getPoiManager().getInRange(holder -> holder.value().equals(PoiTypes.HOME.value()),
+                village.center(), 48, PoiManager.Occupancy.ANY).count();
+        if (beds <= village.population()) return;
+
+        AABB area = new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D);
+        int extras = level.getEntitiesOfClass(Villager.class, area,
+                resident -> resident.isAlive() && resident.getPersistentData().getBoolean("vr_extra_resident")).size();
+        if (extras >= 2) return;
+
+        BlockPos spawnPos = findGuardSpawnPosition(level, village.center());
+        if (spawnPos == null) return;
+        Villager newcomer = EntityType.VILLAGER.create(level);
+        if (newcomer == null) return;
+        newcomer.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D,
+                level.random.nextFloat() * 360.0F, 0.0F);
+        newcomer.getPersistentData().putBoolean("vr_extra_resident", true);
+        newcomer.setPersistenceRequired();
+        VillagerPersonality.initialize(newcomer);
+        VillagerLifecycle.initialize(newcomer, now);
+        if (level.addFreshEntity(newcomer)) {
+            data.registerVillager(level, newcomer);
+            data.addNews(village, "В деревне поселился новый житель");
+            village.adjustEconomy(1, 1, 0, 1);
+        }
+    }
+
+    private boolean ensureZeroReputationReinforcements(ServerLevel level, VillageSavedData data,
+                                                        VillageSavedData.Village village) {
+        AABB area = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
+        boolean hasExtraGolem = !level.getEntitiesOfClass(net.minecraft.world.entity.animal.IronGolem.class,
+                area, golem -> village.id().equals(golem.getPersistentData().getString("vr_zero_guard_village"))).isEmpty();
+        boolean hasExtraGuard = !level.getEntitiesOfClass(GuardEntity.class, area,
+                guard -> village.id().equals(guard.getPersistentData().getString("vr_zero_guard_village"))).isEmpty();
+        boolean spawnedAny = false;
+        boolean golemReady = hasExtraGolem;
+        boolean guardReady = hasExtraGuard;
+
+        if (!hasExtraGolem) {
+            BlockPos pos = findGuardSpawnPosition(level, village.center());
+            if (pos != null) {
+                net.minecraft.world.entity.animal.IronGolem golem =
+                        EntityType.IRON_GOLEM.create(level);
+                if (golem != null) {
+                    golem.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0F, 0.0F);
+                    golem.getPersistentData().putString("vr_zero_guard_village", village.id());
+                    golem.setPersistenceRequired();
+                    if (level.addFreshEntity(golem)) {
+                        spawnedAny = true;
+                        golemReady = true;
+                    }
+                }
+            }
+        }
+
+        if (!hasExtraGuard) {
+            BlockPos pos = findGuardSpawnPosition(level, village.center());
+            if (pos != null) {
+                GuardEntity guard = ModEntities.VILLAGE_GUARD.get().create(level);
+                if (guard != null) {
+                    guard.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D,
+                            level.random.nextFloat() * 360.0F, 0.0F);
+                    guard.setHealth(guard.getMaxHealth());
+                    guard.getPersistentData().putBoolean("vr_guard_health_scaled", true);
+                    guard.getPersistentData().putBoolean("vr_zero_reinforcement", true);
+                    guard.getPersistentData().putString("vr_zero_guard_village", village.id());
+                    guard.getPersistentData().putString("vr_village_id", village.id());
+                    guard.getPersistentData().putString("vr_guard_role", "swordsman");
+                    guard.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                    guard.setCustomName(Component.translatable("entity.village_reputation.guard"));
+                    guard.setCustomNameVisible(true);
+                    guard.setPersistenceRequired();
+                    if (level.addFreshEntity(guard)) {
+                        spawnedAny = true;
+                        guardReady = true;
+                    }
+                }
+            }
+        }
+        if (spawnedAny) {
+            data.addNews(village, "Из-за вражды с игроком деревня усилила оборону");
+            data.markChanged();
+        }
+        return golemReady && guardReady;
+    }
+
+    private void processVillageOrder(ServerLevel level, VillageSavedData data,
+                                     VillageSavedData.Village village, ServerPlayer player) {
+        CompoundTag tag = player.getPersistentData();
+        long day = level.getDayTime() / 24000L;
+        String orderVillage = tag.getString("vr_order_village");
+        if (!orderVillage.isEmpty() && !orderVillage.equals(village.id())) return;
+
+        if (!orderVillage.isEmpty() && day > tag.getLong("vr_order_expire_day")) {
+            tag.remove("vr_order_village");
+            tag.remove("vr_order_item");
+            tag.remove("vr_order_amount");
+            player.displayClientMessage(Component.literal("§7Заказ деревни просрочен."), true);
+            orderVillage = "";
+        }
+
+        if (orderVillage.isEmpty() && day >= tag.getLong("vr_order_next_day")) {
+            String[] items = {"minecraft:bread", "minecraft:oak_planks", "minecraft:iron_ingot"};
+            String[] itemNames = {"хлеба", "дубовых досок", "железных слитков"};
+            int[] amounts = {8, 16, 4};
+            int choice = level.random.nextInt(items.length);
+            tag.putString("vr_order_village", village.id());
+            tag.putString("vr_order_item", items[choice]);
+            tag.putInt("vr_order_amount", amounts[choice]);
+            tag.putLong("vr_order_expire_day", day + 2L);
+            tag.putLong("vr_order_next_day", day + 3L);
+            orderVillage = village.id();
+            player.displayClientMessage(Component.literal("§e📜 Заказ деревни: принеси "
+                    + amounts[choice] + " " + itemNames[choice]
+                    + ". Награда: +5 репутации. Срок — 2 дня."), false);
+        }
+
+        if (!village.id().equals(orderVillage)) return;
+        ResourceLocation itemId = ResourceLocation.tryParse(tag.getString("vr_order_item"));
+        if (itemId == null) return;
+        Item requested = BuiltInRegistries.ITEM.get(itemId);
+        int amount = Math.max(1, tag.getInt("vr_order_amount"));
+        int available = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.is(requested)) available += stack.getCount();
+        }
+        if (available < amount) return;
+
+        int remaining = amount;
+        for (int slot = 0; slot < player.getInventory().getContainerSize() && remaining > 0; slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (!stack.is(requested)) continue;
+            int taken = Math.min(remaining, stack.getCount());
+            stack.shrink(taken);
+            remaining -= taken;
+        }
+        player.getInventory().setChanged();
+        village.addStock(tag.getString("vr_order_item"), amount);
+        village.adjustEconomy(3, 3, 1, 3);
+        ReputationFeedback.change(level, data, village, player.getUUID(), player, 5,
+                level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
+        data.addNews(village, "Игрок выполнил заказ и помог поселению");
+        player.displayClientMessage(Component.literal("§a✓ Заказ выполнен! Жители благодарят тебя: +5 репутации."), false);
+        tag.remove("vr_order_village");
+        tag.remove("vr_order_item");
+        tag.remove("vr_order_amount");
+    }
+
+    private void runSocialGatherings(ServerLevel level, VillageSavedData data) {
+        long day = level.getDayTime() / 24000L;
+        for (VillageSavedData.Village village : data.villages()) {
+            if (!village.dimension().equals(level.dimension().location().toString())) continue;
+            String key = level.dimension().location() + ":" + village.id();
+            if (gatheringDays.getOrDefault(key, -1L) >= day) continue;
+            gatheringDays.put(key, day);
+            gatherResidents(level, village);
+        }
+    }
+
+    private void gatherResidents(ServerLevel level, VillageSavedData.Village village) {
+        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
+                new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
+                resident -> resident.isAlive() && !resident.isBaby());
+        if (residents.size() < 3) return;
+        Collections.shuffle(residents, new Random(level.getGameTime() ^ village.id().hashCode()));
+        int groupSize = Math.min(residents.size(), 3 + level.random.nextInt(Math.min(3, residents.size() - 2)));
+        double baseX = village.center().getX() + 0.5D;
+        double baseZ = village.center().getZ() + 0.5D;
+        for (int i = 0; i < groupSize; i++) {
+            Villager resident = residents.get(i);
+            double angle = Math.PI * 2.0D * i / groupSize;
+            double x = baseX + Math.cos(angle) * (2.5D + level.random.nextDouble() * 2.0D);
+            double z = baseZ + Math.sin(angle) * (2.5D + level.random.nextDouble() * 2.0D);
+            resident.getNavigation().moveTo(x, village.center().getY(), z, 0.72D);
+            resident.getPersistentData().putLong("vr_social_gathering_until", level.getGameTime() + 900L);
+            resident.playSound(SoundEvents.VILLAGER_AMBIENT, 0.25F, 0.95F + level.random.nextFloat() * 0.1F);
+        }
+    }
+
+    private void runVillageFestival(ServerLevel level, VillageSavedData.Village village) {
+        double x = village.center().getX() + 0.5D;
+        double y = village.center().getY() + 1.0D;
+        double z = village.center().getZ() + 0.5D;
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, x, y, z, 36, 5.0D, 1.0D, 5.0D, 0.06D);
+        level.sendParticles(ParticleTypes.HEART, x, y + 0.3D, z, 10, 4.0D, 0.8D, 4.0D, 0.03D);
+        gatherResidents(level, village);
+        level.playSound(null, village.center(), SoundEvents.VILLAGER_CELEBRATE,
+                net.minecraft.sounds.SoundSource.NEUTRAL, 1.0F, 1.0F);
+    }
+
+    private void runVillageMarket(ServerLevel level, VillageSavedData.Village village) {
+        village.addStock("minecraft:bread", 6);
+        village.addStock("minecraft:emerald", 3);
+        village.addStock("minecraft:iron_ingot", 2);
+        village.adjustEconomy(2, 8, 1, 4);
+        gatherResidents(level, village);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                village.center().getX() + 0.5D, village.center().getY() + 1.0D,
+                village.center().getZ() + 0.5D, 20, 4.0D, 0.8D, 4.0D, 0.04D);
+    }
+
+    private boolean arrangeVillageWedding(ServerLevel level, VillageSavedData data,
+                                          VillageSavedData.Village village) {
+        List<Villager> available = level.getEntitiesOfClass(Villager.class,
+                new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
+                resident -> resident.isAlive() && !resident.isBaby()
+                        && resident.getPersistentData().getInt("vr_age_years") >= 18
+                        && !resident.getPersistentData().hasUUID("vr_partner"));
+        if (available.size() < 2) return false;
+        Collections.shuffle(available, new Random(level.random.nextLong()));
+        Villager first = available.get(0);
+        Villager second = available.get(1);
+        first.getPersistentData().putUUID("vr_partner", second.getUUID());
+        second.getPersistentData().putUUID("vr_partner", first.getUUID());
+        data.recordRelationship(village, first.getUUID(), second.getUUID(), 30);
+        first.getLookControl().setLookAt(second, 10.0F, 20.0F);
+        second.getLookControl().setLookAt(first, 10.0F, 20.0F);
+        first.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.9F, 1.05F);
+        second.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.9F, 1.15F);
+        level.sendParticles(ParticleTypes.HEART, first.getX(), first.getY() + 1.0D,
+                first.getZ(), 10, 0.5D, 0.7D, 0.5D, 0.03D);
+        level.sendParticles(ParticleTypes.HEART, second.getX(), second.getY() + 1.0D,
+                second.getZ(), 10, 0.5D, 0.7D, 0.5D, 0.03D);
+        village.adjustEconomy(0, -1, 0, 9);
+        gatherResidents(level, village);
+        return true;
     }
 
     private void runDailyEvents(ServerLevel level, VillageSavedData data) {
@@ -1200,7 +1595,7 @@ public final class VillageSystems {
             if (!data.eventsEnabled() || level.random.nextFloat() > 0.34F) continue;
 
             String message;
-            switch (level.random.nextInt(5)) {
+            switch (level.random.nextInt(8)) {
                 case 0 -> {
                     message = "В деревне хороший урожай";
                     AABB farmArea = new AABB(village.center()).inflate(96.0D, 24.0D, 96.0D);
@@ -1218,13 +1613,27 @@ public final class VillageSystems {
                     village.adjustEconomy(-12, 0, 0, -6);
                 }
                 case 2 -> {
-                    message = "В деревне устроили небольшой праздник";
+                    message = "В деревне проходит праздник: жители собрались на площади";
+                    runVillageFestival(level, village);
                     village.adjustEconomy(-1, -2, 0, 10);
                 }
                 case 3 -> {
+                    message = "В деревню приехала торговая ярмарка";
+                    runVillageMarket(level, village);
+                }
+                case 4 -> {
                     message = "Путешественник привёз товары";
                     village.adjustEconomy(0, 8, 1, 3);
                     village.addStock("minecraft:emerald", 2);
+                }
+                case 5 -> {
+                    boolean wedding = arrangeVillageWedding(level, data, village);
+                    message = wedding ? "В деревне сыграли свадьбу!" : "Жители устроили вечерний праздник";
+                    if (!wedding) runVillageFestival(level, village);
+                }
+                case 6 -> {
+                    message = "Жители собрались у колодца и общались";
+                    gatherResidents(level, village);
                 }
                 default -> {
                     message = "Жители заметили опасность неподалёку";

@@ -236,8 +236,9 @@ public final class VillageMenuScreen extends Screen {
     private static String shortId(String id) { return id.length() > 8 ? id.substring(0, 8) : id; }
 
     private static Component status(int reputation) {
-        if (reputation <= 10) return Component.translatable("village_reputation.status.enemy");
-        if (reputation <= 25) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation == 0) return Component.translatable("village_reputation.status.enemy");
+        if (reputation <= 10) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation <= 24) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
         if (reputation <= 89) return Component.translatable("village_reputation.status.friend");
