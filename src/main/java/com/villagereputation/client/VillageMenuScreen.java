@@ -2,6 +2,7 @@ package com.villagereputation.client;
 
 import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.network.SettingsPacket;
+import com.villagereputation.network.TravelPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -9,8 +10,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public final class VillageMenuScreen extends Screen {
-    private static final int PANEL_WIDTH = 340;
-    private static final int PANEL_HEIGHT = 300;
+    private static final int PANEL_WIDTH = 420;
+    private static final int PANEL_HEIGHT = 320;
     private static final int GOLD = 0xFFFFC45B;
     private static final int TEXT = 0xFFE7E9EC;
     private static final int MUTED = 0xFF9BA7B3;
@@ -21,14 +22,15 @@ public final class VillageMenuScreen extends Screen {
             "village_reputation.tab.villagers",
             "village_reputation.tab.economy",
             "village_reputation.tab.events",
-            "village_reputation.tab.orders"
+            "village_reputation.tab.orders",
+            "village_reputation.tab.villages"
     };
 
     public VillageMenuScreen() { this(0); }
 
     public VillageMenuScreen(int selectedTab) {
         super(Component.translatable("village_reputation.menu.title"));
-        this.selectedTab = Math.max(0, Math.min(4, selectedTab));
+        this.selectedTab = Math.max(0, Math.min(5, selectedTab));
     }
 
     @Override
@@ -42,25 +44,51 @@ public final class VillageMenuScreen extends Screen {
                     .append(Component.translatable(TAB_KEYS[i]));
             addRenderableWidget(Button.builder(label,
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)))
-                    .bounds(left + 8 + i * 65, top + 31, 62, 20).build());
+                    .bounds(left + 8 + i * 68, top + 31, 66, 20).build());
         }
 
         boolean canEditSettings = Minecraft.getInstance().player != null
                 && Minecraft.getInstance().player.isCreative();
         if (canEditSettings) {
-            addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 235));
-            addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 89, top + 235));
-            addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 170, top + 235));
-            addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 235));
+            addRenderableWidget(settingButton("guards", ClientVillageData.guardsEnabled, left + 8, top + 255));
+            addRenderableWidget(settingButton("events", ClientVillageData.eventsEnabled, left + 89, top + 255));
+            addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 170, top + 255));
+            addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 255));
 
             addRenderableWidget(Button.builder(Component.literal("−50"),
-                    button -> changeRadius(-50)).bounds(left + 245, top + 209, 38, 20).build());
+                    button -> changeRadius(-50)).bounds(left + 325, top + 228, 38, 20).build());
             addRenderableWidget(Button.builder(Component.literal("+50"),
-                    button -> changeRadius(50)).bounds(left + 286, top + 209, 38, 20).build());
+                    button -> changeRadius(50)).bounds(left + 366, top + 228, 38, 20).build());
         }
 
+                if (selectedTab == 5) addVillageTravelButtons(left, top);
         addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"),
-                button -> onClose()).bounds(this.width / 2 - 48, top + 271, 96, 20).build());
+                button -> onClose()).bounds(this.width / 2 - 48, top + 290, 96, 20).build());
+    }
+
+    private void addVillageTravelButtons(int left, int top) {
+        String summary = ClientVillageData.visitedVillages;
+        if (summary == null || summary.isBlank()) return;
+        String[] entries = summary.split("\\n");
+        int shown = 0;
+        for (String entry : entries) {
+            if (shown >= 6) break;
+            String[] fields = entry.split("\\|", -1);
+            if (fields.length < 5 || fields[0].isBlank()) continue;
+            String villageId = fields[0];
+            int reputation;
+            try {
+                reputation = Integer.parseInt(fields[4]);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            Button travel = Button.builder(Component.literal(reputation >= 100 ? "Перейти" : "Закрыто"),
+                    button -> NetworkHandler.sendToServer(new TravelPacket(villageId)))
+                    .bounds(left + 326, top + 91 + shown * 20, 78, 18).build();
+            travel.active = reputation >= 100;
+            addRenderableWidget(travel);
+            shown++;
+        }
     }
 
     private Button settingButton(String key, boolean value, int x, int y) {
@@ -106,12 +134,14 @@ public final class VillageMenuScreen extends Screen {
         graphics.drawString(font, "◆", left + 12, top + 14, GOLD);
         graphics.fill(left + 8, top + 55, left + PANEL_WIDTH - 8, top + 56, 0xFF56616D);
 
-        if (!ClientVillageData.hasVillage) {
-            drawCard(graphics, left + 12, top + 68, 316, 106);
+        if (!ClientVillageData.hasVillage && selectedTab != 5) {
+            drawCard(graphics, left + 12, top + 68, PANEL_WIDTH - 24, 106);
             graphics.drawCenteredString(font, Component.translatable("village_reputation.no_village"),
                     this.width / 2, top + 105, TEXT);
             graphics.drawCenteredString(font, Component.translatable("village_reputation.approach_villagers"),
                     this.width / 2, top + 124, MUTED);
+        } else if (selectedTab == 5) {
+            renderVillages(graphics, left, top);
         } else {
             graphics.drawString(font, Component.translatable("village_reputation.village",
                     shortId(ClientVillageData.villageId)), left + 14, top + 62, 0xFFB8C7D6);
@@ -121,17 +151,18 @@ public final class VillageMenuScreen extends Screen {
                 case 2 -> renderEconomy(graphics, left, top);
                 case 3 -> renderEvents(graphics, left, top);
                 case 4 -> renderOrders(graphics, left, top);
+                case 5 -> renderVillages(graphics, left, top);
                 default -> renderReputation(graphics, left, top);
             }
         }
 
         graphics.drawString(font, Component.translatable("village_reputation.radius", ClientVillageData.villageRadius),
-                left + 14, top + 214, 0xFFD6DCE2);
+                left + 14, top + 233, 0xFFD6DCE2);
         if (Minecraft.getInstance().player == null || !Minecraft.getInstance().player.isCreative()) {
             graphics.drawCenteredString(font, Component.translatable("village_reputation.creative_settings_only"),
-                    this.width / 2, top + 243, 0xFFE8B86A);
+                    this.width / 2, top + 263, 0xFFE8B86A);
         } else {
-            graphics.drawString(font, "◆", left + 10, top + 243, GOLD);
+            graphics.drawString(font, "◆", left + 10, top + 263, GOLD);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -207,6 +238,49 @@ public final class VillageMenuScreen extends Screen {
         graphics.drawString(font, Component.translatable("village_reputation.latest_events"),
                 left + 22, top + 86, GOLD);
         drawLines(graphics, ClientVillageData.latestNews, left + 22, top + 105, 4, 16);
+    }
+
+    private void renderVillages(GuiGraphics graphics, int left, int top) {
+        drawCard(graphics, left + 12, top + 76, PANEL_WIDTH - 24, 137);
+        graphics.drawString(font, Component.translatable("village_reputation.visited.title"),
+                left + 22, top + 86, GOLD);
+        graphics.drawString(font, Component.translatable("village_reputation.visited.unlock"),
+                left + 22, top + 101, MUTED);
+
+        String summary = ClientVillageData.visitedVillages;
+        if (summary == null || summary.isBlank()) {
+            graphics.drawString(font, Component.translatable("village_reputation.visited.empty"),
+                    left + 22, top + 132, TEXT);
+            return;
+        }
+
+        String[] entries = summary.split("\\n");
+        int row = 0;
+        for (String entry : entries) {
+            if (row >= 6) break;
+            String[] fields = entry.split("\\|", -1);
+            if (fields.length < 5) continue;
+            try {
+                int x = Integer.parseInt(fields[2]);
+                int z = Integer.parseInt(fields[3]);
+                int reputation = Math.max(0, Math.min(100, Integer.parseInt(fields[4])));
+                String dimension = fields[1];
+                if (dimension.length() > 22) dimension = dimension.substring(0, 19) + "...";
+                String label = "◆ " + (row + 1) + ". Деревня " + x + ", " + z
+                        + "  ·  " + dimension + "  ·  " + reputation + "/100";
+                graphics.drawString(font, label, left + 22, top + 124 + row * 20,
+                        statusColor(reputation));
+                row++;
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed directory entries rather than breaking the screen.
+            }
+        }
+        if (row == 0) {
+            graphics.drawString(font, Component.translatable("village_reputation.visited.empty"),
+                    left + 22, top + 132, TEXT);
+        }
+        graphics.drawString(font, Component.translatable("village_reputation.visited.footer"),
+                left + 22, top + 221, MUTED);
     }
 
     private void renderOrders(GuiGraphics graphics, int left, int top) {
