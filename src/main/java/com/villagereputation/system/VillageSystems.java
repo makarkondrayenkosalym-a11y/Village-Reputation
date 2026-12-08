@@ -255,7 +255,7 @@ public final class VillageSystems {
             if (data.guardsEnabled()) ensureGuards(level, data, village);
         }
         processGifts(level, data, villager, village);
-        if (villager.tickCount % 20 == 0) processVillagerDisposition(level, villager, village);
+        if (villager.tickCount % 20 == 0) processVillagerDisposition(level, data, villager, village);
         spreadRumor(level, villager);
         if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
     }
@@ -669,8 +669,8 @@ public final class VillageSystems {
         }
     }
 
-    private void processVillagerDisposition(ServerLevel level, Villager villager,
-                                             VillageSavedData.Village village) {
+    private void processVillagerDisposition(ServerLevel level, VillageSavedData data,
+                                             Villager villager, VillageSavedData.Village village) {
         List<ServerPlayer> nearby = level.getEntitiesOfClass(ServerPlayer.class,
                 villager.getBoundingBox().inflate(8.0D),
                 player -> player.isAlive() && !player.isSpectator());
@@ -711,7 +711,7 @@ public final class VillageSystems {
                     boolean landedHit = player.hurt(level.damageSources().mobAttack(villager), 2.0F);
                     villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.75F);
                     if (landedHit) {
-                        registerVillagerStrike(level, VillageSavedData.get(level), village, player);
+                        registerVillagerStrike(level, data, village, player);
                     }
                     fleeFromPlayer(villager, player);
                     return;
