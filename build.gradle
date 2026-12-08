@@ -8,20 +8,35 @@ plugins {
 version = mod_version
 group = mod_group_id
 
-base { archivesName = mod_id }
+base {
+    archivesName = mod_id
+}
+
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+repositories {
+    maven { url = 'https://maven.minecraftforge.net' }
+    mavenCentral()
+}
 
 minecraft {
     mappings channel: 'official', version: minecraft_version
+
     runs {
         configureEach {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'info'
-            mods { village_reputation { source sourceSets.main } }
+            mods {
+                village_reputation {
+                    source sourceSets.main
+                }
+            }
         }
         client {}
-        server { args '--nogui' }
+        server {
+            args '--nogui'
+        }
     }
 }
 
