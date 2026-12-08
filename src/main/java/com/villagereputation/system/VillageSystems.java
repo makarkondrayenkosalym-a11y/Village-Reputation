@@ -10,6 +10,7 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.villagers.VillagerLifecycle;
+import com.villagereputation.villagers.VillagerDialogue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.Direction;
@@ -695,6 +696,10 @@ public final class VillageSystems {
             villager.playSound(net.minecraft.sounds.SoundEvents.VILLAGER_CELEBRATE,
                     0.55F, 0.95F + friendliness / 500.0F);
             data.addNews(village, "Житель получил подарок");
+            if (giftOwner != null) {
+                sendVillagerDialogue(level, villager, giftOwner, village.getReputation(owner),
+                        "gift", 20L * 12L);
+            }
 
             if (stack.isEmpty()) {
                 entity.discard();
@@ -781,86 +786,54 @@ public final class VillageSystems {
 
     private void speakAboutReputation(ServerLevel level, Villager villager,
                                       ServerPlayer player, int reputation, long now) {
-        String phraseKey = "vr_villager_phrase_next_" + player.getUUID();
+        sendVillagerDialogue(level, villager, player, reputation,
+                "greeting", VILLAGER_PHRASE_COOLDOWN_TICKS);
+    }
+
+    private boolean sendVillagerDialogue(ServerLevel level, Villager villager,
+                                         ServerPlayer player, int reputation,
+                                         String context, long cooldownTicks) {
+        if (player == null || !player.isAlive() || villager == null || !villager.isAlive()) return false;
+        long now = level.getGameTime();
         CompoundTag tag = villager.getPersistentData();
-        if (now < tag.getLong(phraseKey)) return;
+        String key = "vr_dialogue_next_" + context + "_" + player.getUUID();
+        if (now < tag.getLong(key)) return false;
 
-        String[] phrases;
-        String color;
-        if (reputation < 10) {
-            color = "§4";
-            phrases = new String[]{
-                    "Это враг деревни! Стража, сюда!",
-                    "Не подпускайте его к нашим домам!",
-                    "Позовите охрану, пока он снова что-нибудь не натворил!",
-                    "Держите детей подальше от него!",
-                    "Убирайся! Здесь тебе больше не рады!",
-                    "Кто-нибудь, вызовите стражу!"
-            };
-        } else if (reputation < 30) {
-            color = "§c";
-            phrases = new String[]{
-                    "Стража! Позовите стражу, он опять здесь!",
-                    "Не думай, что мы забыли твои поступки!",
-                    "Не подходи к нашим сундукам!",
-                    "Тебе лучше держаться подальше от деревни.",
-                    "Я бы на твоём месте не стал здесь задерживаться.",
-                    "Эй, кто-нибудь, присмотрите за ним!",
-                    "Сначала заслужи наше доверие, а потом разговаривай.",
-                    "Опять ты? Только неприятностей от тебя и жди!",
-                    "Не трогай наши дома и урожай!",
-                    "Я сейчас позову охрану, понял?"
-            };
-        } else if (reputation > 90) {
-            color = "§6";
-            phrases = new String[]{
-                    "Вот и наш герой! Рады тебя видеть!",
-                    "Без тебя деревне было бы гораздо труднее!",
-                    "Тебе здесь всегда рады. Спасибо за всё!",
-                    "Все помнят, как ты нам помог!",
-                    "Настоящий друг нашей деревни!",
-                    "Заходи, у нас для тебя всегда найдётся доброе слово!",
-                    "Пусть все берут с тебя пример!",
-                    "Если тебе понадобится помощь, только скажи!"
-            };
+        String phrase = VillagerDialogue.pick(level.random, reputation, context);
+        if (phrase == null) return false;
+        tag.putLong(key, now + Math.max(20L, cooldownTicks));
+        player.sendSystemMessage(Component.literal(
+                VillagerDialogue.colorFor(reputation) + villager.getName().getString() + ": " + phrase));
+        villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+
+        if (reputation < 30) {
+            villager.playSound(SoundEvents.VILLAGER_NO, 0.32F, 0.88F + level.random.nextFloat() * 0.18F);
         } else if (reputation > 70) {
-            color = "§a";
-            phrases = new String[]{
-                    "Добро пожаловать! Хорошо, что ты заглянул.",
-                    "Спасибо за помощь нашей деревне!",
-                    "С тобой здесь стало спокойнее.",
-                    "Рад тебя видеть! Как твои дела?",
-                    "Ты надёжный человек, мы это ценим.",
-                    "Заходи почаще, у нас всегда есть новости!",
-                    "Твои добрые дела не остались незамеченными.",
-                    "Приятно иметь такого соседа!"
-            };
+            villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.28F, 0.98F + level.random.nextFloat() * 0.16F);
         } else {
-            color = "§f";
-            phrases = new String[]{
-                    "Здравствуй. Как поживаешь?",
-                    "Сегодня тихий день, правда?",
-                    "Не забудь заглянуть к торговцам.",
-                    "Слышал последние новости из деревни?",
-                    "Хорошо, что на площади спокойно.",
-                    "Привет! Погода сегодня неплохая.",
-                    "Поищи торговца, возможно, у него есть что-то полезное."
-            };
+            villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.24F, 0.98F + level.random.nextFloat() * 0.12F);
         }
+        return true;
+    }
 
-        String phrase = phrases[level.random.nextInt(phrases.length)];
-        player.sendSystemMessage(Component.literal(color + villager.getName().getString() + ": " + phrase));
-        tag.putLong(phraseKey, now + VILLAGER_PHRASE_COOLDOWN_TICKS);
+    private void notifyNearbyVillagers(ServerLevel level, VillageSavedData.Village village,
+                                       ServerPlayer player, BlockPos position, String context,
+                                       double radius, int maximumSpeakers, long cooldownTicks) {
+        if (player == null || village == null || maximumSpeakers <= 0) return;
+        List<Villager> witnesses = level.getEntitiesOfClass(Villager.class,
+                new AABB(position).inflate(radius),
+                villager -> villager.isAlive() && !villager.isBaby()
+                        && (villager.distanceToSqr(player) <= radius * radius
+                        || villager.hasLineOfSight(player)));
+        witnesses.sort(Comparator.comparingDouble(villager -> villager.distanceToSqr(player)));
 
-        if (reputation > 70) {
-            villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.45F,
-                    0.95F + level.random.nextFloat() * 0.2F);
-        } else if (reputation < 30) {
-            villager.playSound(SoundEvents.VILLAGER_NO, 0.5F,
-                    0.8F + level.random.nextFloat() * 0.2F);
-        } else {
-            villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.35F,
-                    0.95F + level.random.nextFloat() * 0.15F);
+        int spoken = 0;
+        int reputation = village.getReputation(player.getUUID());
+        for (Villager villager : witnesses) {
+            if (sendVillagerDialogue(level, villager, player, reputation, context, cooldownTicks)) {
+                spoken++;
+                if (spoken >= maximumSpeakers) break;
+            }
         }
     }
 
@@ -1004,6 +977,23 @@ public final class VillageSystems {
     }
 
     @SubscribeEvent
+    public void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(event.getLevel() instanceof ServerLevel level)) return;
+        BlockState placed = event.getPlacedBlock();
+        if (placed.isAir() || !placed.getFluidState().isEmpty()) return;
+
+        BlockPos position = event.getPos();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), position, data.villageRadius());
+        if (village == null) return;
+
+        notifyNearbyVillagers(level, village, player, position,
+                "building", 14.0D, 2, 20L * 45L);
+    }
+
+    @SubscribeEvent
     public void onBlockBreak(BlockEvent.BreakEvent event) {
         if (!(event.getPlayer() instanceof ServerPlayer player)
                 || !(event.getLevel() instanceof ServerLevel level)) return;
@@ -1050,6 +1040,8 @@ public final class VillageSystems {
         ReputationFeedback.change(level, data, village, player.getUUID(), player, -penalty,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
         if (witnessed) markWitnesses(level, player, pos, -penalty);
+        notifyNearbyVillagers(level, village, player, pos,
+                "theft", 18.0D, 3, 20L * 12L);
 
         if (valuablesInContainer > 0) {
             openChests.remove(player.getUUID());
@@ -1257,6 +1249,8 @@ public final class VillageSystems {
         data.addNews(village, valuables > 0
                 ? "Из деревенского хранилища украли ценные вещи"
                 : "Из деревенского сундука пропали предметы");
+        notifyNearbyVillagers(level, village, player, player.blockPosition(),
+                "theft", 18.0D, 3, 20L * 12L);
 
         // Valuable theft is treated as a crime even when no villager witnessed it.
         if (valuables > 0) {
@@ -1442,6 +1436,8 @@ public final class VillageSystems {
                 villager.getZ(), 4, 0.3D, 0.35D, 0.3D, 0.015D);
         village.adjustEconomy(0, 1, 0, 1);
         data.addNews(village, "Житель доволен торговлей с игроком");
+        sendVillagerDialogue(level, villager, player, village.getReputation(player.getUUID()),
+                "trade", 20L * 10L);
     }
 
     @SubscribeEvent
@@ -1489,6 +1485,10 @@ public final class VillageSystems {
         VillagerPersonality.remember(villager, player.getUUID(), -20);
         village.adjustEconomy(0, 0, -1, -1);
         data.addNews(village, player.getName().getString() + " ударил жителя " + villager.getName().getString());
+        int newReputation = village.getReputation(player.getUUID());
+        sendVillagerDialogue(level, villager, player, newReputation, "assault", 20L * 5L);
+        notifyNearbyVillagers(level, village, player, villager.blockPosition(),
+                "assault", 12.0D, 2, 20L * 5L);
 
         level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                 villager.getZ(), 5, 0.3D, 0.4D, 0.3D, 0.02D);
@@ -1581,6 +1581,8 @@ public final class VillageSystems {
             markWitnesses(level, player, victim.blockPosition(), -penalty);
             data.addNews(village, guardKilled ? "Игрок убил деревенского стражника"
                     : villagerKilled ? "Игрок убил жителя деревни" : "Игрок уничтожил железного голема");
+            notifyNearbyVillagers(level, village, player, victim.blockPosition(),
+                    "assault", 20.0D, 3, 20L * 5L);
             return;
         }
 
@@ -1598,6 +1600,8 @@ public final class VillageSystems {
                 nearbyVillage.adjustEconomy(0, 0, 3, 2);
                 markWitnesses(level, player, victim.blockPosition(), 3);
                 data.addNews(nearbyVillage, "Игрок помог защитить деревню");
+                notifyNearbyVillagers(level, nearbyVillage, player, victim.blockPosition(),
+                        "help", 16.0D, 2, 20L * 15L);
             }
         }
     }
