@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 
 public final class VillageMenuScreen extends Screen {
     private static final int PANEL_WIDTH = 340;
-    private static final int PANEL_HEIGHT = 270;
+    private static final int PANEL_HEIGHT = 300;
     private static final int GOLD = 0xFFFFC45B;
     private static final int TEXT = 0xFFE7E9EC;
     private static final int MUTED = 0xFF9BA7B3;
@@ -53,13 +53,13 @@ public final class VillageMenuScreen extends Screen {
             addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 211));
 
             addRenderableWidget(Button.builder(Component.literal("−50"),
-                    button -> changeRadius(-50)).bounds(left + 245, top + 183, 38, 20).build());
+                    button -> changeRadius(-50)).bounds(left + 245, top + 209, 38, 20).build());
             addRenderableWidget(Button.builder(Component.literal("+50"),
-                    button -> changeRadius(50)).bounds(left + 286, top + 183, 38, 20).build());
+                    button -> changeRadius(50)).bounds(left + 286, top + 209, 38, 20).build());
         }
 
         addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"),
-                button -> onClose()).bounds(this.width / 2 - 48, top + 242, 96, 20).build());
+                button -> onClose()).bounds(this.width / 2 - 48, top + 271, 96, 20).build());
     }
 
     private Button settingButton(String key, boolean value, int x, int y) {
@@ -124,12 +124,12 @@ public final class VillageMenuScreen extends Screen {
         }
 
         graphics.drawString(font, Component.translatable("village_reputation.radius", ClientVillageData.villageRadius),
-                left + 14, top + 188, 0xFFD6DCE2);
+                left + 14, top + 214, 0xFFD6DCE2);
         if (Minecraft.getInstance().player == null || !Minecraft.getInstance().player.isCreative()) {
             graphics.drawCenteredString(font, Component.translatable("village_reputation.creative_settings_only"),
-                    this.width / 2, top + 216, 0xFFE8B86A);
+                    this.width / 2, top + 243, 0xFFE8B86A);
         } else {
-            graphics.drawString(font, "◆", left + 10, top + 216, GOLD);
+            graphics.drawString(font, "◆", left + 10, top + 243, GOLD);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -160,7 +160,7 @@ public final class VillageMenuScreen extends Screen {
     }
 
     private void renderVillagers(GuiGraphics graphics, int left, int top) {
-        drawCard(graphics, left + 12, top + 76, 316, 101);
+        drawCard(graphics, left + 12, top + 76, 316, 132);
         graphics.drawString(font, Component.translatable("village_reputation.population",
                 ClientVillageData.population), left + 22, top + 86, TEXT);
         graphics.drawString(font, Component.translatable("village_reputation.relationships",
@@ -168,9 +168,25 @@ public final class VillageMenuScreen extends Screen {
                 left + 22, top + 105, 0xFFCAD5DF);
         graphics.drawString(font, Component.translatable("village_reputation.residents_header"),
                 left + 22, top + 126, GOLD);
-        graphics.drawString(font, Component.translatable("village_reputation.gift_hint"),
-                left + 22, top + 141, MUTED);
-        drawLines(graphics, ClientVillageData.residentSummary, left + 22, top + 156, 2, 10);
+        drawResidentsGrid(graphics, left, top);
+    }
+
+    private void drawResidentsGrid(GuiGraphics graphics, int left, int top) {
+        String summary = ClientVillageData.residentSummary;
+        if (summary == null || summary.isBlank()) {
+            graphics.drawString(font, Component.translatable("village_reputation.no_entries"),
+                    left + 22, top + 145, MUTED);
+            return;
+        }
+        String[] residents = summary.split("\\n");
+        for (int i = 0; i < Math.min(10, residents.length); i++) {
+            int column = i % 2;
+            int row = i / 2;
+            String line = residents[i];
+            if (line.length() > 25) line = line.substring(0, 22) + "...";
+            graphics.drawString(font, line, left + 22 + column * 148,
+                    top + 144 + row * 13, 0xFFD6DCE2);
+        }
     }
 
     private void renderEconomy(GuiGraphics graphics, int left, int top) {

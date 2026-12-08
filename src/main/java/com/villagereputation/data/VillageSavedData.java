@@ -70,6 +70,7 @@ public final class VillageSavedData extends SavedData {
         closest.observe(villager.getUUID(), pos, level.getGameTime(),
                 villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()),
                 villagePois.isEmpty());
+        closest.updateResidentAge(villager.getUUID(), villager.getPersistentData().getInt("vr_age_years"));
         if (!villagePois.isEmpty()) closest.updateCenterFromPois(villagePois);
         setDirty();
         return closest;
@@ -91,6 +92,10 @@ public final class VillageSavedData extends SavedData {
     public void unregisterVillager(ResourceKey<Level> dimension, BlockPos pos, UUID villagerId) {
         Village village = findNearest(dimension, pos, 128);
         if (village != null && village.removeResident(villagerId)) setDirty();
+    }
+
+    public void updateResidentAge(Village village, UUID villagerId, int age) {
+        if (village != null && village.updateResidentAge(villagerId, Math.max(0, age))) setDirty();
     }
 
     public Village findNearest(ResourceKey<Level> dimension, BlockPos pos, int radius) {
@@ -247,6 +252,7 @@ public final class VillageSavedData extends SavedData {
         private final Set<UUID> residents = new LinkedHashSet<>();
         private final Map<UUID, String> residentNames = new LinkedHashMap<>();
         private final Map<UUID, String> residentProfessions = new LinkedHashMap<>();
+        private final Map<UUID, Integer> residentAges = new LinkedHashMap<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
@@ -310,6 +316,7 @@ public final class VillageSavedData extends SavedData {
         private boolean removeResident(UUID villagerId) {
             residentNames.remove(villagerId);
             residentProfessions.remove(villagerId);
+            residentAges.remove(villagerId);
             return residents.remove(villagerId);
         }
 
@@ -317,6 +324,10 @@ public final class VillageSavedData extends SavedData {
         public String dimension() { return dimension; }
         public BlockPos center() { return BlockPos.containing(x, y, z); }
         public int population() { return residents.size(); }
+        private boolean updateResidentAge(UUID residentId, int age) {
+            Integer previous = residentAges.put(residentId, age);
+            return previous == null || previous != age;
+        }
         public int food() { return food; }
         public int wealth() { return wealth; }
         public int safety() { return safety; }
@@ -335,9 +346,22 @@ public final class VillageSavedData extends SavedData {
                 String name = residentNames.getOrDefault(resident, "Житель");
                 String profession = residentProfessions.getOrDefault(resident, "без профессии")
                         .replace("minecraft:", "");
-                summaries.add(name + " — " + profession);
+                int age = Math.max(0, residentAges.getOrDefault(resident, 0));
+                String stage = age < 6 ? "ребёнок" : age < 18 ? "молодой"
+                        : age < 65 ? "взрослый" : "пожилой";
+                summaries.add(name + " · " + age + " " + ageWord(age) + " · " + stage);
             }
             return summaries;
+        }
+
+        private String ageWord(int age) {
+            int lastTwo = age % 100;
+            if (lastTwo >= 11 && lastTwo <= 14) return "лет";
+            return switch (age % 10) {
+                case 1 -> "год";
+                case 2, 3, 4 -> "года";
+                default -> "лет";
+            };
         }
 
         public List<String> reputationHistory(UUID playerId, int limit) {
@@ -439,6 +463,7 @@ public final class VillageSavedData extends SavedData {
                 info.putUUID("id", resident);
                 info.putString("name", residentNames.getOrDefault(resident, "Житель"));
                 info.putString("profession", residentProfessions.getOrDefault(resident, "minecraft:none"));
+                info.putInt("age", residentAges.getOrDefault(resident, 0));
                 residentInfoTag.add(info);
             }
             tag.put("residentInfo", residentInfoTag);
@@ -551,6 +576,7 @@ public final class VillageSavedData extends SavedData {
                 UUID id = info.getUUID("id");
                 village.residentNames.put(id, info.getString("name"));
                 village.residentProfessions.put(id, info.getString("profession"));
+                village.residentAges.put(id, Math.max(0, info.getInt("age")));
             }
 
             ListTag reputationTag = tag.getList("reputation", Tag.TAG_COMPOUND);

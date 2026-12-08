@@ -41,5 +41,6 @@
   "entity.village_reputation.guard": "Village Guard",
   "village_reputation.residents_header": "Village residents",
   "village_reputation.stock_header": "Village supplies",
-  "village_reputation.gift_hint": "Drop a gift near a villager"
+  "village_reputation.gift_hint": "Residents celebrate you with gifts at Hero status",
+  "village_reputation.age_hint": "Each resident's age is shown on the Villagers tab"
 }

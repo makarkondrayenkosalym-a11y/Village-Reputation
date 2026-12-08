@@ -24,6 +24,7 @@ public final class ModEntities {
 
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(VILLAGE_GUARD.get(), Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 40.0D)
                 .add(Attributes.ATTACK_DAMAGE, 6.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.58D)
                 .add(Attributes.FOLLOW_RANGE, 40.0D)
