@@ -1650,7 +1650,13 @@ public final class VillageSystems {
     private double economyPriceAdjustment(VillageSavedData.Village village, ItemStack result) {
         Item item = result.getItem();
         double adjustment = (50.0D - village.wealth()) / 500.0D;
-        if (isFoodItem(item)) adjustment += (50.0D - village.food()) / 180.0D;
+        if (isFoodItem(item)) {
+            adjustment += (50.0D - village.food()) / 180.0D;
+            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
+            if (itemId != null) {
+                adjustment += VillageEconomyPolicy.stockPriceAdjustment(village.stock(itemId.toString()));
+            }
+        }
         if (isGearItem(item)) adjustment += (50.0D - village.safety()) / 180.0D;
         return adjustment;
     }
@@ -1659,7 +1665,9 @@ public final class VillageSystems {
         return item == Items.BREAD || item == Items.COOKED_BEEF || item == Items.COOKED_PORKCHOP
                 || item == Items.COOKED_CHICKEN || item == Items.COOKED_MUTTON || item == Items.COOKED_COD
                 || item == Items.COOKED_SALMON || item == Items.BAKED_POTATO || item == Items.CARROT
-                || item == Items.POTATO || item == Items.APPLE;
+                || item == Items.POTATO || item == Items.APPLE || item == Items.COD
+                || item == Items.SALMON || item == Items.BEEF || item == Items.PORKCHOP
+                || item == Items.CHICKEN || item == Items.MUTTON || item == Items.RABBIT;
     }
 
     private boolean isGearItem(Item item) {
