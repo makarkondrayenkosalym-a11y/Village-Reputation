@@ -478,6 +478,10 @@ public final class VillagerConversation {
         return CHOICE_DELAY_TICKS;
     }
 
+    public static long maxConversationTicks() {
+        return MAX_CONVERSATION_TICKS;
+    }
+
     private static void say(ServerPlayer player, Villager villager, String response) {
         player.sendSystemMessage(Component.literal("§f" + VillagerIdentity.name(villager) + ": «" + response + "»"));
     }
