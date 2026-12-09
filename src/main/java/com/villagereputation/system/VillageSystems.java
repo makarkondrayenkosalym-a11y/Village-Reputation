@@ -2008,15 +2008,7 @@ public final class VillageSystems {
                     + "\nСрок: " + daysLeft + " игровых дн."
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
-        if (!village.hasBuildingPermit(player.getUUID())) {
-            boolean taskDone = orderTag.getBoolean("vr_village_task_completed_" + village.id());
-            orderSummary += (orderSummary.isBlank() ? "" : "\\n\\n")
-                    + "Разрешение мэра на строительство"
-                    + "\\n" + (taskDone ? "✓ Задание деревни выполнено" : "1. Выполни хотя бы одно задание деревни")
-                    + "\\n2. Набери больше 60 репутации"
-                    + "\\n3. Подойди к мэру и нажми Shift + ПКМ с 10 изумрудами";
-        }
-                if (news.length() > 500) news = news.substring(0, 500);
+        if (news.length() > 500) news = news.substring(0, 500);
         if (residents.length() > 7900) residents = residents.substring(0, 7900);
         if (history.length() > 500) history = history.substring(0, 500);
         int guardCount = level.getEntitiesOfClass(GuardEntity.class,
