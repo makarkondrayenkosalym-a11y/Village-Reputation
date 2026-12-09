@@ -3422,11 +3422,9 @@ public final class VillageSystems {
         }
         edibleProduction += Math.max(0, village.stock("minecraft:bread") - before);
 
-        int wheatBeforeProduction = village.stock("minecraft:wheat");
         for (int i = 0; i < farmers && remaining > 0; i++, remaining--) {
             village.addStock("minecraft:wheat", 1);
         }
-        int wheatAdded = Math.max(0, village.stock("minecraft:wheat") - wheatBeforeProduction);
 
         before = village.stock("minecraft:cod");
         for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) {
