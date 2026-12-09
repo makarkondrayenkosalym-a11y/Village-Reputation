@@ -11,6 +11,7 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
+import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
 import net.minecraft.core.BlockPos;
@@ -130,6 +131,7 @@ public final class VillageSystems {
             // Village discovery is deferred to LivingTickEvent as well: chunk entity
             // loading should not query village POIs or mutate SavedData.
             VillagerPersonality.initialize(villager);
+            VillagerIdentity.initialize(villager);
             VillagerLifecycle.initialize(villager, level.getGameTime());
         }
     }
@@ -817,11 +819,23 @@ public final class VillageSystems {
         String key = "vr_dialogue_next_" + context + "_" + player.getUUID();
         if (now < tag.getLong(key)) return false;
 
-        String phrase = VillagerDialogue.pick(level.random, reputation, context);
+        VillagerIdentity.initialize(villager);
+        String metKey = "vr_met_player_" + player.getUUID();
+        if ("greeting".equals(context) && !tag.getBoolean(metKey)) {
+            tag.putBoolean(metKey, true);
+            VillagerPersonality.remember(villager, player.getUUID(), 3);
+        }
+        int personalTrust = VillagerPersonality.trust(villager, player.getUUID());
+        int personalReputation = Math.max(0, Math.min(100, (reputation * 3 + personalTrust) / 4));
+        String phrase = VillagerDialogue.pick(level.random, personalReputation, context);
         if (phrase == null) return false;
+        if ("greeting".equals(context) && personalTrust >= 62
+                && level.random.nextInt(4) == 0) {
+            phrase += " " + VillagerIdentity.personalDetail(villager);
+        }
         tag.putLong(key, now + Math.max(20L, cooldownTicks));
         player.sendSystemMessage(Component.literal(
-                VillagerDialogue.colorForContext(context) + villager.getName().getString() + ": " + phrase));
+                VillagerDialogue.colorForContext(context) + VillagerIdentity.name(villager) + ": " + phrase));
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
         if (reputation < 30) {
@@ -966,7 +980,8 @@ public final class VillageSystems {
                 other -> other != villager);
         int sociability = VillagerPersonality.sociability(villager);
         int friendliness = VillagerPersonality.friendliness(villager);
-        int socialChance = Math.min(85, 5 + sociability / 3 + friendliness / 6);
+        int socialChance = Math.max(5, Math.min(88,
+                5 + sociability / 3 + friendliness / 6 + VillagerIdentity.socialBonus(villager)));
         if (friends.isEmpty() || level.random.nextInt(100) >= socialChance) return;
         Villager other = friends.get(level.random.nextInt(friends.size()));
         villager.getLookControl().setLookAt(other, 8.0F, 20.0F);
@@ -1911,35 +1926,94 @@ public final class VillageSystems {
                                          VillageSavedData.Village village) {
         String key = level.dimension().location() + ":" + village.id();
         long now = level.getGameTime();
-        if (now - residentCheckTicks.getOrDefault(key, now - 48000L) < 48000L) return;
+        // Recheck once per Minecraft day. A small batch makes growth visible without
+        // flooding the village or creating a large burst of entities in one tick.
+        if (now - residentCheckTicks.getOrDefault(key, now - 24000L) < 24000L) return;
         residentCheckTicks.put(key, now);
-        if (village.population() >= 14) return;
 
         long beds = level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
-                village.center(), 48, PoiManager.Occupancy.ANY).count();
-        if (beds <= village.population()) return;
+                village.center(), 64, PoiManager.Occupancy.ANY).count();
+        if (beds <= 0) return;
 
-        AABB area = new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D);
-        int extras = level.getEntitiesOfClass(Villager.class, area,
-                resident -> resident.isAlive() && resident.getPersistentData().getBoolean("vr_extra_resident")).size();
-        if (extras >= 2) return;
+        long villagePoints = level.getPoiManager().getInRange(holder -> holder.is(PoiTypeTags.VILLAGE),
+                village.center(), 96, PoiManager.Occupancy.ANY).count();
+        boolean largeVillage = beds >= 14 || villagePoints >= 18;
+        int targetPopulation = largeVillage ? 30 : 23;
+        if (village.population() >= targetPopulation) return;
 
-        BlockPos spawnPos = findGuardSpawnPosition(level, village.center());
-        if (spawnPos == null) return;
-        Villager newcomer = EntityType.VILLAGER.create(level);
-        if (newcomer == null) return;
-        newcomer.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D,
-                level.random.nextFloat() * 360.0F, 0.0F);
-        newcomer.getPersistentData().putBoolean("vr_extra_resident", true);
-        newcomer.setPersistenceRequired();
-        VillagerPersonality.initialize(newcomer);
-        VillagerLifecycle.initialize(newcomer, now);
-        if (level.addFreshEntity(newcomer)) {
+        int created = 0;
+        while (created < 2 && village.population() < targetPopulation) {
+            BlockPos spawnPos = findResidentSpawnPosition(level, village.center());
+            if (spawnPos == null) break;
+
+            Villager newcomer = EntityType.VILLAGER.create(level);
+            if (newcomer == null) break;
+            newcomer.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D,
+                    level.random.nextFloat() * 360.0F, 0.0F);
+            newcomer.getPersistentData().putBoolean("vr_extra_resident", true);
+            newcomer.setVillagerData(newcomer.getVillagerData()
+                    .setProfession(extraResidentProfession(village.population())));
+            newcomer.setPersistenceRequired();
+            VillagerPersonality.initialize(newcomer);
+            VillagerIdentity.initialize(newcomer);
+            VillagerLifecycle.initialize(newcomer, now);
+
+            if (!level.addFreshEntity(newcomer)) {
+                newcomer.discard();
+                break;
+            }
             data.registerVillager(level, newcomer);
             newcomer.getPersistentData().putBoolean("vr_village_registered", true);
-            data.addNews(village, "В деревне поселился новый житель");
-            village.adjustEconomy(1, 1, 0, 1);
+            created++;
         }
+
+        if (created > 0) {
+            data.addNews(village, created == 1
+                    ? "В деревне поселился новый житель"
+                    : "В деревне появились новые жители");
+            village.adjustEconomy(created, created, 0, created);
+            data.markChanged();
+        }
+    }
+
+    private VillagerProfession extraResidentProfession(int residentIndex) {
+        VillagerProfession[] professions = {
+                VillagerProfession.FARMER,
+                VillagerProfession.FISHERMAN,
+                VillagerProfession.SHEPHERD,
+                VillagerProfession.FLETCHER,
+                VillagerProfession.ARMORER,
+                VillagerProfession.WEAPONSMITH,
+                VillagerProfession.TOOLSMITH,
+                VillagerProfession.BUTCHER,
+                VillagerProfession.LEATHERWORKER,
+                VillagerProfession.MASON,
+                VillagerProfession.LIBRARIAN,
+                VillagerProfession.CARTOGRAPHER,
+                VillagerProfession.CLERIC
+        };
+        return professions[Math.floorMod(residentIndex, professions.length)];
+    }
+
+    private BlockPos findResidentSpawnPosition(ServerLevel level, BlockPos center) {
+        for (int attempt = 0; attempt < 36; attempt++) {
+            int x = center.getX() + level.random.nextInt(49) - 24;
+            int z = center.getZ() + level.random.nextInt(49) - 24;
+            BlockPos column = new BlockPos(x, center.getY(), z);
+            // Do not force-load terrain just to populate a village.
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            if (!level.hasChunkAt(surface) || surface.getY() <= level.getMinBuildHeight()
+                    || surface.getY() >= level.getMaxBuildHeight() - 1) continue;
+            if (!level.getBlockState(surface).isAir()
+                    || !level.getFluidState(surface).isEmpty()
+                    || !level.getBlockState(surface.below()).isSolid()) continue;
+            AABB spawnBox = new AABB(surface.getX() + 0.1D, surface.getY(), surface.getZ() + 0.1D,
+                    surface.getX() + 0.9D, surface.getY() + 1.95D, surface.getZ() + 0.9D);
+            if (!level.getEntitiesOfClass(Villager.class, spawnBox.inflate(0.15D)).isEmpty()) continue;
+            return surface;
+        }
+        return null;
     }
 
     private boolean ensureZeroReputationReinforcements(ServerLevel level, VillageSavedData data,
