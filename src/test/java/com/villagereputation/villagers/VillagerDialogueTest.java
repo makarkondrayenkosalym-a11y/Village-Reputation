@@ -3,6 +3,7 @@ package com.villagereputation.villagers;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VillagerDialogueTest {
     @Test
@@ -25,6 +26,21 @@ class VillagerDialogueTest {
                 assertEquals(expected, VillagerDialogue.lineCountForContext(reputation, context),
                         "Missing dialogue lines for " + reputation + "/" + context);
             }
+        }
+    }
+
+    @Test
+    void everyProfessionHasItsOwnConversationLines() {
+        String[] professions = {
+                "farmer", "fisherman", "shepherd", "fletcher", "armorer",
+                "weaponsmith", "toolsmith", "butcher", "leatherworker", "mason",
+                "librarian", "cartographer", "cleric", "unemployed", "nitwit"
+        };
+
+        for (String profession : professions) {
+            int lines = VillagerDialogue.professionLineCount(profession);
+            int minimum = "unemployed".equals(profession) || "nitwit".equals(profession) ? 8 : 10;
+            assertTrue(lines >= minimum, "Missing profession dialogue for " + profession);
         }
     }
 

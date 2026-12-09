@@ -24,6 +24,7 @@ public final class VillagerDialogue {
     private static final String RESOURCE = "/assets/village_reputation/dialogues_ru.json";
     private static final int MINIMUM_LINES_PER_CONTEXT = 22;
     private static final Map<String, Map<String, List<String>>> DIALOGUES = load();
+    private static final Map<String, List<String>> PROFESSION_DIALOGUES = loadProfessionDialogues();
 
     private static Map<String, Map<String, List<String>>> load() {
         Map<String, Map<String, List<String>>> result = new HashMap<>();
@@ -74,6 +75,67 @@ public final class VillagerDialogue {
         } catch (Exception exception) {
             throw new IllegalStateException("Could not load villager dialogue resource " + RESOURCE, exception);
         }
+    }
+
+    private static Map<String, List<String>> loadProfessionDialogues() {
+        Map<String, List<String>> result = new HashMap<>();
+        try (InputStream stream = VillagerDialogue.class.getResourceAsStream(RESOURCE)) {
+            if (stream == null) {
+                throw new IllegalStateException("Missing dialogue resource: " + RESOURCE);
+            }
+            JsonObject root = JsonParser.parseReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject professions = root.getAsJsonObject("professions");
+            if (professions == null) {
+                throw new IllegalStateException("Dialogue resource has no professions object");
+            }
+
+            for (Map.Entry<String, JsonElement> entry : professions.entrySet()) {
+                JsonArray array = entry.getValue().getAsJsonArray();
+                List<String> phrases = new ArrayList<>();
+                for (JsonElement element : array) {
+                    String phrase = element.getAsString().trim();
+                    if (!phrase.isEmpty()) phrases.add(phrase);
+                }
+                int minimum = "unemployed".equals(entry.getKey()) || "nitwit".equals(entry.getKey()) ? 8 : 10;
+                if (phrases.size() < minimum) {
+                    throw new IllegalStateException("Profession dialogue " + entry.getKey()
+                            + " has " + phrases.size() + " lines; expected at least " + minimum);
+                }
+                result.put(entry.getKey(), Collections.unmodifiableList(phrases));
+            }
+
+            String[] required = {"farmer", "fisherman", "shepherd", "fletcher", "armorer",
+                    "weaponsmith", "toolsmith", "butcher", "leatherworker", "mason",
+                    "librarian", "cartographer", "cleric", "unemployed", "nitwit"};
+            for (String profession : required) {
+                if (!result.containsKey(profession)) {
+                    throw new IllegalStateException("Missing profession dialogue: " + profession);
+                }
+            }
+            return Collections.unmodifiableMap(result);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Could not load profession dialogue resource " + RESOURCE, exception);
+        }
+    }
+
+    public static String pickProfession(RandomSource random, String professionKey) {
+        List<String> phrases = PROFESSION_DIALOGUES.getOrDefault(normalizeProfessionKey(professionKey), List.of());
+        if (phrases.isEmpty()) return null;
+        return phrases.get(random.nextInt(phrases.size()));
+    }
+
+    public static int professionLineCount(String professionKey) {
+        return PROFESSION_DIALOGUES.getOrDefault(normalizeProfessionKey(professionKey), List.of()).size();
+    }
+
+    private static String normalizeProfessionKey(String professionKey) {
+        if (professionKey == null || professionKey.isBlank()) return "unemployed";
+        String key = professionKey.toLowerCase(java.util.Locale.ROOT);
+        int namespaceSeparator = key.lastIndexOf(':');
+        if (namespaceSeparator >= 0) key = key.substring(namespaceSeparator + 1);
+        if ("none".equals(key) || "unemployed".equals(key)) return "unemployed";
+        return PROFESSION_DIALOGUES.containsKey(key) ? key : "unemployed";
     }
 
     public static String pick(RandomSource random, int reputation, String context) {
