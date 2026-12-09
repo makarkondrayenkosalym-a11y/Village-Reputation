@@ -1376,7 +1376,8 @@ public final class VillageSystems {
                 block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE ||
                 block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER ||
                 block == Blocks.BARREL || block == Blocks.TORCH || block == Blocks.OAK_FENCE ||
-                block == Blocks.STONE_BRICKS || block == Blocks.BRICKS;
+                block == Blocks.STONE_BRICKS || block == Blocks.BRICKS ||
+                block == Blocks.GRINDSTONE || block == Blocks.CAULDRON;
     }
 
     @SubscribeEvent
