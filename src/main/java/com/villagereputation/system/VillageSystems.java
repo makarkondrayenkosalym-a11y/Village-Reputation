@@ -1149,6 +1149,7 @@ public final class VillageSystems {
         boolean looking = isPlayerLookingAtVillager(player, villager, distance);
         boolean closePass = distance <= 6.25D && !player.isSprinting();
         if (!looking && !closePass) return;
+        if (maybeBackgroundConversation(level, villager, player, now)) return;
 
         VillagerIdentity.initialize(villager);
         String villagerCooldownKey = "vr_ambient_next_" + player.getUUID();
@@ -1203,8 +1204,6 @@ public final class VillageSystems {
         if (personalTrust >= 62 && level.random.nextInt(10) == 0) {
             phrase += " " + VillagerIdentity.personalDetail(villager);
         }
-
-        if (maybeBackgroundConversation(level, villager, player, now)) return;
 
         villagerTag.putLong(villagerCooldownKey, now + VillagerIdentity.ambientCooldownTicks(villager));
         // Keep the crowd readable, but let a lively village speak more often.
