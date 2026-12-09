@@ -598,7 +598,7 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextExpansionTick") : -1L;
             ListTag expandedBuildingsTag = tag.getList("expandedBuildings", Tag.TAG_LONG);
             for (int i = 0; i < expandedBuildingsTag.size(); i++) {
-                village.expandedBuildings.add(BlockPos.of(expandedBuildingsTag.getLong(i)));
+                village.expandedBuildings.add(BlockPos.of(((LongTag) expandedBuildingsTag.get(i)).getAsLong()));
             }
 
             ListTag residentTag = tag.getList("residents", Tag.TAG_STRING);
