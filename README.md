@@ -134,6 +134,11 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - The schedule is an overlay: vanilla villager Brain behaviour still controls actual job-site work, bed use, panic and navigation. This avoids replacing core Minecraft AI and preserves compatibility with existing worlds.
 - The mod's extra family interactions are limited to meeting/leisure and evening home periods; general socializing is limited to meeting/leisure hours.
 - Routine state is stored in each villager's persistent entity data, so it requires no new mandatory SavedData fields and old worlds migrate automatically.
+- Evening family time uses a larger search radius only for strong family bonds, helping spouses, parents and children find one another without pulling ordinary acquaintances across the village.
+- Public village events and the daily economy run during meeting hours; informal resident gatherings run during leisure time instead of interrupting the work period.
+- Wheat is treated as a raw ingredient: complete groups of three are processed into bread before daily food consumption, rather than counting raw wheat as ready-to-eat food.
+- Guard patrol destinations are selected on loaded, dry surface blocks; repair material searches skip unloaded chunks and only use inventories belonging to the same settlement.
+- Villager trade, assault, birth and nearby-monster protection checks now prefer the resident's registered settlement and avoid cross-dimension or cross-village attribution.
 
 ## Living village simulation (1.5)
 
