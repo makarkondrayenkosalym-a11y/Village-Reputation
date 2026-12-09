@@ -304,7 +304,7 @@ public final class VillageEventManager {
             Cat cat = EntityType.CAT.create(level);
             if (cat == null) return false;
             cat.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
-            cat.setTame(true, false); cat.setOwnerUUID(player.getUUID()); cat.setOrderedToSit(false);
+            cat.setTame(true); cat.setOwnerUUID(player.getUUID()); cat.setOrderedToSit(false);
             cat.setCustomName(Component.literal("Потерявшаяся кошка")); cat.setCustomNameVisible(true); cat.setPersistenceRequired();
             if (!level.addFreshEntity(cat)) return false;
             tag.putUUID("vr_event_target", cat.getUUID());
@@ -399,10 +399,10 @@ public final class VillageEventManager {
         tag.putLong("vr_event_pending_until", player.serverLevel().getGameTime() + PROMPT_TICKS);
         player.sendSystemMessage(Component.literal("§6✦ Событие деревни"));
         player.sendSystemMessage(Component.literal("§f" + message));
-        Component yes = Component.literal("§a[Согласиться]").withStyle(s -> s.withUnderlined(true)
+        var yes = Component.literal("§a[Согласиться]").withStyle(s -> s.withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent accept " + id))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Принять просьбу"))));
-        Component no = Component.literal("§c[Отказать]").withStyle(s -> s.withUnderlined(true)
+        var no = Component.literal("§c[Отказать]").withStyle(s -> s.withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent decline " + id))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Отказаться без штрафа"))));
         player.sendSystemMessage(yes.append(Component.literal("   ")).append(no));
@@ -447,24 +447,6 @@ public final class VillageEventManager {
         }
     }
 
-    private static void showInstructions(ServerPlayer player, String type) {
-        if (List.of("food", "farm", "golem", "traveler").contains(type)) {
-            player.sendSystemMessage(Component.literal("§7Подойди к жителю/путнику с нужными предметами и нажми "));
-            player.sendSystemMessage(Component.literal("§e[Сдать предметы]").withStyle(s -> s.withUnderlined(true)
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent deliver"))));
-        } else if ("cat".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Кошка пойдёт за тобой. Вернись с ней к жителю."));
-        } else if (List.of("lost_villager", "missing_trader").contains(type)) {
-            player.sendSystemMessage(Component.literal("§7Найди его и проводи обратно в деревню."));
-        } else if ("fire".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Используй ведро воды на отмеченном костре."));
-        } else if ("raid".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Отрази нападение разбойников."));
-        } else {
-            player.sendSystemMessage(Component.literal("§7Найди караванщика и подойди к нему."));
-        }
-    }
-
     private void expirePending(ServerPlayer player, ServerLevel level) {
         var tag = player.getPersistentData();
         if (!tag.getString(PENDING).isEmpty() && level.getGameTime() > tag.getLong("vr_event_pending_until")) {
@@ -490,7 +472,7 @@ public final class VillageEventManager {
         Entity requester = tag.hasUUID("vr_event_requester") ? level.getEntity(tag.getUUID("vr_event_requester")) : null;
 
         if ("cat".equals(type) && target instanceof Cat cat && requester != null && cat.distanceToSqr(requester) <= 25.0D) {
-            cat.setOwnerUUID(null); cat.setTame(false, true); cat.setOrderedToSit(true);
+            cat.setOwnerUUID(null); cat.setTame(false); cat.setOrderedToSit(true);
             finish(player, level, data, 5, "Ты вернул кошку её хозяину");
             return;
         }
@@ -632,7 +614,7 @@ public final class VillageEventManager {
         if ("cat".equals(tag.getString("vr_event_type")) && tag.hasUUID("vr_event_target")) {
             Entity entity = level.getEntity(tag.getUUID("vr_event_target"));
             if (entity instanceof Cat cat) {
-                cat.setOwnerUUID(null); cat.setTame(false, true); cat.setOrderedToSit(true);
+                cat.setOwnerUUID(null); cat.setTame(false); cat.setOrderedToSit(true);
             }
         }
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
