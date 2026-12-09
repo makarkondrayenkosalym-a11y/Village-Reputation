@@ -288,15 +288,29 @@ public final class VillageEventManager {
             village.adjustEconomy(2, 8, 1, 4);
         } else if ("wedding".equals(type)) {
             List<Villager> adults = level.getEntitiesOfClass(Villager.class, new AABB(center).inflate(48.0D, 16.0D, 48.0D),
-                    v -> v.isAlive() && !v.isBaby()
-                            && v.getPersistentData().getInt("vr_age_years") >= 18
-                            && !v.getPersistentData().hasUUID("vr_partner"));
+                    v -> v.isAlive() && !v.isBaby() && village.containsResident(v.getUUID())
+                            && v.getPersistentData().getInt("vr_age_years") >= 18);
+            for (Villager adult : adults) {
+                CompoundTag tag = adult.getPersistentData();
+                if (tag.hasUUID("vr_partner") && !village.containsResident(tag.getUUID("vr_partner"))) {
+                    tag.remove("vr_partner");
+                    tag.putBoolean("vr_widowed", true);
+                    tag.putLong("vr_widowed_since", now);
+                }
+            }
+            adults = adults.stream()
+                    .filter(v -> !v.getPersistentData().hasUUID("vr_partner"))
+                    .toList();
             if (adults.size() >= 2) {
                 java.util.Collections.shuffle(adults);
                 Villager a = adults.get(0);
                 Villager b = adults.get(1);
                 a.getPersistentData().putUUID("vr_partner", b.getUUID());
                 b.getPersistentData().putUUID("vr_partner", a.getUUID());
+                a.getPersistentData().putBoolean("vr_widowed", false);
+                b.getPersistentData().putBoolean("vr_widowed", false);
+                a.getPersistentData().remove("vr_widowed_since");
+                b.getPersistentData().remove("vr_widowed_since");
                 data.recordRelationship(village, a.getUUID(), b.getUUID(), 25);
                 level.sendParticles(net.minecraft.core.particles.ParticleTypes.HEART,
                         a.getX(), a.getY() + 1.0D, a.getZ(), 8, 0.4D, 0.5D, 0.4D, 0.03D);
