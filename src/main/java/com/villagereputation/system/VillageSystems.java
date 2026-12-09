@@ -2527,6 +2527,25 @@ public final class VillageSystems {
             }
         }
 
+        // A quick second conversation click opens a little more resident interaction.
+        // Shift-click remains reserved for the existing delivery/order interactions.
+        if (!player.isCrouching()) {
+            String secondTalkKey = "vr_second_talk_" + player.getUUID();
+            long previousTalk = villagerTag.getLong(secondTalkKey);
+            long now = level.getGameTime();
+            if (previousTalk > 0L && now - previousTalk <= 20L * 30L) {
+                villagerTag.remove(secondTalkKey);
+                if (level.random.nextInt(3) == 0
+                        && VillageEventManager.offerConversationQuest(player, villager, village)) {
+                    return;
+                }
+                sendVillagerDialogue(level, villager, player,
+                        village.getReputation(player.getUUID()), "ambient", 20L * 8L);
+                return;
+            }
+            villagerTag.putLong(secondTalkKey, now);
+        }
+
         // A person-search assignment is completed by right-clicking the exact resident.
         if ("find".equals(tag.getString("vr_order_type"))
                 && village.id().equals(tag.getString("vr_order_village"))
@@ -2634,9 +2653,9 @@ public final class VillageSystems {
                                        VillageSavedData.Village village, ServerPlayer player,
                                        Villager mayor) {
         int reputation = village.getReputation(player.getUUID());
-        if (reputation < 90) {
+        if (reputation < 60) {
             player.displayClientMessage(Component.literal("§eМэр пока не разрешает строительство. "
-                    + "Нужно 90 репутации и 10 изумрудов."), true);
+                    + "Нужно 60 репутации и 10 изумрудов."), true);
             sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
             return;
         }

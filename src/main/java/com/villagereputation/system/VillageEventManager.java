@@ -151,6 +151,33 @@ public final class VillageEventManager {
         return 1;
     }
 
+    /**
+     * Offers a small personal request when the player deliberately talks to a resident twice.
+     * Uses the existing event acceptance/decline flow, so declining never costs reputation.
+     */
+    public static boolean offerConversationQuest(ServerPlayer player, Villager requester,
+                                                  VillageSavedData.Village village) {
+        var tag = player.getPersistentData();
+        if (!player.isAlive() || requester == null || !requester.isAlive() || requester.isBaby()
+                || !tag.getString(ACTIVE).isEmpty() || !tag.getString(PENDING).isEmpty()
+                || !VillageSavedData.get(player.serverLevel()).eventsEnabled()) return false;
+
+        String cooldownKey = "vr_conversation_quest_next_" + player.getUUID();
+        long now = player.serverLevel().getGameTime();
+        if (now < requester.getPersistentData().getLong(cooldownKey)) return false;
+
+        List<String> choices = new ArrayList<>(List.of("food", "farm", "cat", "lost_villager"));
+        if (!player.serverLevel().getEntitiesOfClass(IronGolem.class,
+                new AABB(village.center()).inflate(56.0D), IronGolem::isAlive).isEmpty()) {
+            choices.add("golem");
+        }
+        String type = choices.get(player.serverLevel().random.nextInt(choices.size()));
+        requester.getPersistentData().putLong(cooldownKey, now + 24000L);
+        requester.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        prompt(player, type, village.id(), requester.getUUID(), personalText(type, requester));
+        return true;
+    }
+
     private static void personalRequest(ServerPlayer player, ServerLevel level,
                                         VillageSavedData data, VillageSavedData.Village village) {
         var tag = player.getPersistentData();
