@@ -32,8 +32,9 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Villager-related trade, assault, birth and protection events resolve against the registered settlement where possible; resident-to-village resolution also checks the current dimension.
 - Extracted routine state handling into VillagerScheduleManager as the first step in separating responsibilities from VillageSystems.
 
-- Added visible regional caravans using persistent wandering-trader entities. Up to two goods are removed from the source stock at departure and credited to the destination on arrival; source reserves and destination demand are respected. If a route expires or the trader is killed, cargo is returned to the source. A saved per-village dispatch day prevents duplicate caravans after restarts.
+- Added visible regional caravans using persistent wandering-trader entities. Up to two goods are removed from the source stock at departure and credited to the destination on arrival; source reserves and destination demand are respected. If a route expires or the trader is killed, cargo is returned to the source. A saved per-village dispatch day and active route ID/expiry prevent duplicate caravans after restarts or chunk unloads.
 - Added pure transfer-policy tests for reserves, demand caps, balancing and invalid inputs.
 
 - Added sibling-aware family recognition through shared parents. Strong family ties encourage evening reunions, but a serious negative relationship still takes precedence.
 - Moved repair queue processing and material sourcing into VillageRepairManager, reducing responsibilities in VillageSystems.
+- Completed caravan traders are discarded after delivery so persistent route NPCs do not accumulate in villages.
