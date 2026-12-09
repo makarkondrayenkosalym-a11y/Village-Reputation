@@ -98,9 +98,9 @@ public final class VillageSyncPacket {
 
     public static VillageSyncPacket decode(FriendlyByteBuf buffer) {
         return new VillageSyncPacket(buffer.readBoolean(), buffer.readUtf(64),
-                buffer.readVarInt(), buffer.readVarInt(), buffer.readUtf(64),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readUtf(64),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
-                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readUtf(512), buffer.readUtf(2048), buffer.readUtf(512), buffer.readUtf(256), buffer.readUtf(512),
                 buffer.readUtf(8192), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
     }
