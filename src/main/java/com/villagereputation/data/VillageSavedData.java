@@ -417,6 +417,15 @@ public final class VillageSavedData extends SavedData {
             }
             return List.copyOf(parents);
         }
+
+        /** Returns true when the resident is recorded as either a parent or a child. */
+        public boolean hasFamily(UUID residentId) {
+            if (residentId == null) return false;
+            for (FamilyLink link : familyLinks.values()) {
+                if (residentId.equals(link.parent) || residentId.equals(link.child)) return true;
+            }
+            return false;
+        }
         public boolean containsResident(UUID residentId) { return residentId != null && residents.contains(residentId); }
         public boolean hasMayor() { return mayorId != null; }
         public boolean isMayor(UUID residentId) { return mayorId != null && mayorId.equals(residentId); }
