@@ -108,7 +108,7 @@ MIT. См. [LICENSE](LICENSE).
 
 The optional village-life event system adds occasional resident requests, public celebrations and rare incidents. Requests include food deliveries, a missing cat, a lost resident, farm supplies and iron golem repairs. Public events include markets, feasts, weddings and winter celebrations in cold biomes. Rare events can involve a caravan, a small fire, pillagers, a missing trader or a lost traveller.
 
-Players receive clickable **Accept** and **Decline** chat choices. Declining has no reputation penalty, and an accepted event can be abandoned without a penalty. Requests and public events use separate long in-game cooldowns. Events are scheduled when a player is near a known village so they are less likely to happen unnoticed.
+Players receive clickable **Accept** and **Decline** chat choices. Declining has no reputation penalty, and an accepted event can be abandoned without a penalty. Requests and public events use separate long in-game cooldowns. Public celebrations and seasonal events run for loaded settlements independently of player proximity; personal requests and player-facing incidents are offered when a player is nearby.
 
 Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent abandon`.
 
@@ -123,3 +123,5 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Ответы проверяются сервером: житель должен быть жив, загружен, находиться рядом и принадлежать тому же поселению; устаревшие варианты диалога не выполняются.
 
 - Семейные связи теперь учитываются в поведении взрослых жителей: родители могут подходить к своим детям и периодически проявлять заботу, а не игнорировать малышей.
+
+- Публичные ярмарки, пиры, свадьбы и сезонные праздники теперь запускаются по времени поселения, даже если игрок находится далеко. Обрабатываются только загруженные центры деревень.
