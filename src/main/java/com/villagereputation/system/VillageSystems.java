@@ -12,6 +12,7 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
+import com.villagereputation.system.VillagerSchedulePolicy;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
@@ -260,10 +261,34 @@ public final class VillageSystems {
         }
     }
 
+    /**
+     * Records the current daily routine without replacing the villager's vanilla Brain.
+     * Vanilla schedules continue to control beds, job sites, panic and pathfinding;
+     * this schedule gates the mod's additional family and social behaviours.
+     */
+    private void updateResidentSchedule(ServerLevel level, VillageSavedData.Village village,
+                                        Villager villager) {
+        CompoundTag tag = villager.getPersistentData();
+        String profession = String.valueOf(villager.getVillagerData().getProfession());
+        boolean hasFamily = tag.hasUUID("vr_partner") || !village.parentsOf(villager.getUUID()).isEmpty();
+        VillagerSchedulePolicy.Schedule schedule = VillagerSchedulePolicy.at(
+                level.getDayTime(), villager.isBaby(), profession,
+                VillagerPersonality.sociability(villager), hasFamily);
+        String activity = schedule.activity().name().toLowerCase(Locale.ROOT);
+        if (!activity.equals(tag.getString("vr_schedule_activity"))) {
+            tag.putString("vr_schedule_activity", activity);
+            tag.putLong("vr_schedule_changed_at", level.getGameTime());
+        }
+        if (!schedule.task().equals(tag.getString("vr_schedule_task"))) {
+            tag.putString("vr_schedule_task", schedule.task());
+        }
+    }
+
     private void processResidentRelationshipBehavior(ServerLevel level, VillageSavedData data,
                                                        VillageSavedData.Village village,
                                                        Villager villager) {
         if (villager.isBaby()) return;
+        if (!VillagerSchedulePolicy.allowsFamilyInteraction(level.getDayTime())) return;
         processPartnerBehavior(level, data, village, villager);
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
                 villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
@@ -418,6 +443,7 @@ public final class VillageSystems {
             }
         }
         if (village == null) return;
+        if (villager.tickCount % 20 == 0) updateResidentSchedule(level, village, villager);
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
@@ -445,7 +471,10 @@ public final class VillageSystems {
         processGifts(level, data, villager, village);
         if (villager.tickCount % 20 == 0) processVillagerDisposition(level, data, villager, village);
         spreadRumor(level, villager);
-        if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
+        if (villager.tickCount % 1200 == 0
+                && VillagerSchedulePolicy.allowsSocializing(level.getDayTime())) {
+            socialize(level, village, villager);
+        }
     }
 
     private void processGolemHostility(ServerLevel level, net.minecraft.world.entity.animal.IronGolem golem) {
