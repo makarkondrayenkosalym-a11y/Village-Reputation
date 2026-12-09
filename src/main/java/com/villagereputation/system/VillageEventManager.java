@@ -493,9 +493,11 @@ public final class VillageEventManager {
             player.sendSystemMessage(Component.literal("§e[Сдать предметы]").withStyle(s -> s.withUnderlined(true)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent deliver"))));
         } else if ("cat".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Кошка будет идти за тобой. Вернись с ней к жителю."));
-        } else if ("lost_villager".equals(type) || "missing_trader".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Найди его и проводи обратно в деревню."));
+            player.sendSystemMessage(Component.literal("§7Найди пропавшую кошку и нажми ПКМ по ней — задание выполнится."));
+        } else if ("lost_villager".equals(type)) {
+            player.sendSystemMessage(Component.literal("§7Найди пропавшего жителя и нажми ПКМ по нему — он будет найден."));
+        } else if ("missing_trader".equals(type)) {
+            player.sendSystemMessage(Component.literal("§7Найди торговца и проводи его обратно в деревню."));
         } else if ("fire".equals(type)) {
             player.sendSystemMessage(Component.literal("§7Используй ведро воды на отмеченном костре."));
         } else if ("raid".equals(type)) {
