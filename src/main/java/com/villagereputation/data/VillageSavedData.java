@@ -43,27 +43,56 @@ public final class VillageSavedData extends SavedData {
         return Collections.unmodifiableCollection(villages.values());
     }
 
+    /**
+     * Resolves the village a resident was registered in. The persistent village ID is
+     * authoritative; the resident set is used to migrate worlds created before IDs existed.
+     */
+    public Village villageForVillager(Villager villager) {
+        if (villager == null) return null;
+        CompoundTag tag = villager.getPersistentData();
+        String savedId = tag.getString("vr_village_id");
+        Village village = savedId.isBlank() ? null : villages.get(savedId);
+        if (village != null && village.containsResident(villager.getUUID())) return village;
+
+        village = findVillageForResident(villager.getUUID());
+        if (village != null) tag.putString("vr_village_id", village.id());
+        return village;
+    }
+
+    public Village findVillageForResident(UUID residentId) {
+        if (residentId == null) return null;
+        for (Village village : villages.values()) {
+            if (village.containsResident(residentId)) return village;
+        }
+        return null;
+    }
+
     public Village registerVillager(ServerLevel level, Villager villager) {
         String dimension = level.dimension().location().toString();
         BlockPos pos = villager.blockPosition();
+        CompoundTag residentTag = villager.getPersistentData();
         List<BlockPos> villagePois = level.getPoiManager()
                 .getInRange(holder -> holder.is(PoiTypeTags.VILLAGE), pos, 96, PoiManager.Occupancy.ANY)
                 .map(PoiRecord::getPos)
                 .toList();
         BlockPos detectedCenter = villagePois.isEmpty() ? pos : averagePosition(villagePois);
 
-        Village closest = null;
+        Village closest = villageForVillager(villager);
         double bestDistance = 128.0D * 128.0D;
-        for (Village candidate : villages.values()) {
-            if (!candidate.dimension.equals(dimension)) continue;
-            double distance = candidate.center().distToCenterSqr(
-                    detectedCenter.getX() + 0.5D, detectedCenter.getY() + 0.5D, detectedCenter.getZ() + 0.5D);
-            if (distance < bestDistance) {
-                closest = candidate;
-                bestDistance = distance;
+        if (closest == null) {
+            for (Village candidate : villages.values()) {
+                if (!candidate.dimension.equals(dimension)) continue;
+                double distance = candidate.center().distToCenterSqr(
+                        detectedCenter.getX() + 0.5D, detectedCenter.getY() + 0.5D, detectedCenter.getZ() + 0.5D);
+                if (distance < bestDistance) {
+                    closest = candidate;
+                    bestDistance = distance;
+                }
             }
         }
 
+        // A lone wandering villager without village POIs must not create a fake village.
+        if (closest == null && villagePois.isEmpty()) return null;
         if (closest == null) {
             closest = new Village(UUID.randomUUID().toString(), dimension, detectedCenter);
             villages.put(closest.id, closest);
@@ -71,13 +100,10 @@ public final class VillageSavedData extends SavedData {
         closest.observe(villager.getUUID(), pos, level.getGameTime(),
                 villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()),
                 villagePois.isEmpty());
-        if (!villager.isBaby()) {
-            closest.assignMayor(villager.getUUID(), villager.getName().getString());
-        }
-        if (closest.isMayor(villager.getUUID())) {
-            villager.getPersistentData().putBoolean("vr_mayor", true);
-        }
-        closest.updateResidentAge(villager.getUUID(), villager.getPersistentData().getInt("vr_age_years"));
+        residentTag.putString("vr_village_id", closest.id());
+        if (!villager.isBaby()) closest.assignMayor(villager.getUUID(), villager.getName().getString());
+        if (closest.isMayor(villager.getUUID())) residentTag.putBoolean("vr_mayor", true);
+        closest.updateResidentAge(villager.getUUID(), residentTag.getInt("vr_age_years"));
         if (!villagePois.isEmpty()) closest.updateCenterFromPois(villagePois);
         setDirty();
         return closest;
@@ -97,7 +123,19 @@ public final class VillageSavedData extends SavedData {
     }
 
     public void unregisterVillager(ResourceKey<Level> dimension, BlockPos pos, UUID villagerId) {
-        Village village = findNearest(dimension, pos, 128);
+        unregisterVillager(dimension, pos, villagerId, "");
+    }
+
+    public void unregisterVillager(ResourceKey<Level> dimension, BlockPos pos, UUID villagerId, String villageId) {
+        String dimensionId = dimension.location().toString();
+        Village village = villageId == null || villageId.isBlank() ? null : getVillage(villageId);
+        if (village == null || !village.dimension().equals(dimensionId)
+                || !village.containsResident(villagerId)) {
+            village = findVillageForResident(villagerId);
+        }
+        if (village == null || !village.dimension().equals(dimensionId)) {
+            village = findNearest(dimension, pos, 128);
+        }
         if (village != null && village.removeResident(villagerId)) setDirty();
     }
 
@@ -359,6 +397,7 @@ public final class VillageSavedData extends SavedData {
         public String dimension() { return dimension; }
         public BlockPos center() { return BlockPos.containing(x, y, z); }
         public int population() { return residents.size(); }
+        public boolean containsResident(UUID residentId) { return residentId != null && residents.contains(residentId); }
         public boolean hasMayor() { return mayorId != null; }
         public boolean isMayor(UUID residentId) { return mayorId != null && mayorId.equals(residentId); }
         public String mayorName() { return mayorName == null || mayorName.isBlank() ? "Не выбран" : mayorName; }
