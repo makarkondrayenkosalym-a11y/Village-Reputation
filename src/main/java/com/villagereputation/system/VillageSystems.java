@@ -1421,28 +1421,55 @@ public final class VillageSystems {
     }
 
     private void applyTradePrices(ServerPlayer player, VillageSavedData.Village village, MerchantMenu menu) {
-        TradePriceSession current = adjustedTrades.get(player.getUUID());
-        if (current != null && current.menu == menu) return;
-        if (current != null) restoreTradePrices(player.getUUID(), current.menu);
-
-        int reputation = village.getReputation(player.getUUID());
-        List<OfferAdjustment> changes = new ArrayList<>();
-        for (MerchantOffer offer : menu.getOffers()) {
-            double multiplier = Math.max(0.10D, Math.min(3.0D,
-                    ReputationScale.priceMultiplier(reputation) + economyPriceAdjustment(village, offer.getResult())));
-            int baseCount = Math.max(1, offer.getBaseCostA().getCount());
-            int delta = (int) Math.round(baseCount * (multiplier - 1.0D));
-            delta = Math.max(1 - baseCount, Math.min(baseCount * 3, delta));
-            if (delta != 0) {
-                offer.addToSpecialPriceDiff(delta);
-                changes.add(new OfferAdjustment(offer, delta));
+        TradePriceSession session = adjustedTrades.get(player.getUUID());
+        if (session != null && session.menu == menu) {
+            // Villager restocks or offer synchronization can overwrite specialPriceDiff
+            // while the same trade window remains open. Reconcile it instead of returning.
+            if (reconcileTradePrices(village, player.getUUID(), menu, session)) {
+                player.sendMerchantOffers(menu.containerId, menu.getOffers(), menu.getTraderLevel(),
+                        menu.getTraderXp(), menu.showProgressBar(), menu.canRestock());
             }
+            return;
         }
-        if (!changes.isEmpty()) {
-            adjustedTrades.put(player.getUUID(), new TradePriceSession(menu, changes));
+
+        if (session != null) {
+            adjustedTrades.remove(player.getUUID());
+            restoreTradePrices(session);
+        }
+        TradePriceSession nextSession = new TradePriceSession(menu);
+        boolean changed = reconcileTradePrices(village, player.getUUID(), menu, nextSession);
+        adjustedTrades.put(player.getUUID(), nextSession);
+        if (changed) {
             player.sendMerchantOffers(menu.containerId, menu.getOffers(), menu.getTraderLevel(),
                     menu.getTraderXp(), menu.showProgressBar(), menu.canRestock());
         }
+    }
+
+    private boolean reconcileTradePrices(VillageSavedData.Village village, UUID playerId,
+                                         MerchantMenu menu, TradePriceSession session) {
+        int reputation = village.getReputation(playerId);
+        boolean changed = false;
+        for (MerchantOffer offer : menu.getOffers()) {
+            OfferAdjustment adjustment = session.find(offer);
+            if (adjustment == null) {
+                double multiplier = Math.max(0.10D, Math.min(3.0D,
+                        ReputationScale.priceMultiplier(reputation)
+                                + economyPriceAdjustment(village, offer.getResult())));
+                int baseCount = Math.max(1, offer.getBaseCostA().getCount());
+                int delta = (int) Math.round(baseCount * (multiplier - 1.0D));
+                delta = Math.max(1 - baseCount, Math.min(baseCount * 3, delta));
+                adjustment = new OfferAdjustment(offer, offer.getSpecialPriceDiff(), delta);
+                session.changes.add(adjustment);
+            }
+
+            int desired = adjustment.baseSpecialPriceDiff + adjustment.delta;
+            int current = offer.getSpecialPriceDiff();
+            if (current != desired) {
+                offer.addToSpecialPriceDiff(desired - current);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private double economyPriceAdjustment(VillageSavedData.Village village, ItemStack result) {
@@ -1481,7 +1508,10 @@ public final class VillageSystems {
 
     private void restoreTradePrices(TradePriceSession session) {
         for (OfferAdjustment change : session.changes) {
-            change.offer.addToSpecialPriceDiff(-change.delta);
+            int current = change.offer.getSpecialPriceDiff();
+            if (current != change.baseSpecialPriceDiff) {
+                change.offer.addToSpecialPriceDiff(change.baseSpecialPriceDiff - current);
+            }
         }
     }
 
@@ -2751,20 +2781,36 @@ public final class VillageSystems {
 
     private static final class TradePriceSession {
         private final MerchantMenu menu;
-        private final List<OfferAdjustment> changes;
+        private final List<OfferAdjustment> changes = new ArrayList<>();
 
-        private TradePriceSession(MerchantMenu menu, List<OfferAdjustment> changes) {
+        private TradePriceSession(MerchantMenu menu) {
             this.menu = menu;
-            this.changes = List.copyOf(changes);
+        }
+
+        private OfferAdjustment find(MerchantOffer offer) {
+            for (OfferAdjustment adjustment : changes) {
+                if (adjustment.offer == offer) return adjustment;
+            }
+            return null;
         }
     }
 
     private static final class OfferAdjustment {
         private final MerchantOffer offer;
+        private final int baseSpecialPriceDiff;
         private final int delta;
-        private OfferAdjustment(MerchantOffer offer, int delta) {
+        private OfferAdjustment(MerchantOffer offer, int baseSpecialPriceDiff, int delta) {
             this.offer = offer;
+            this.baseSpecialPriceDiff = baseSpecialPriceDiff;
             this.delta = delta;
+        }
+    }
+
+    private static final class BuildBurst {
+        private long startedAt;
+        private int blocksPlaced;
+        private BuildBurst(long startedAt) {
+            this.startedAt = startedAt;
         }
     }
 }
