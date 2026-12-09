@@ -80,7 +80,7 @@ MIT. См. [LICENSE](LICENSE).
 - Guard movement paths refresh at a controlled interval, and zombie response targets are limited to a 64-block chase radius to avoid long cross-chunk path requests.
 - Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
-- The Russian dialogue catalogue now contains **2,527 lines in total**: 2,171 reputation-tiered lines, 266 profession-specific lines and 90 background-conversation lines. There are **1,991 unique phrase strings**. Each reputation tier has 431–438 lines across 20 contexts; personal topics include how the resident feels, free time, family, music, village gossip and stories.
+- The Russian dialogue catalogue now contains **2,627 lines in total**: 2,271 reputation-tiered lines, 266 profession-specific lines and 90 background-conversation lines. There are **2,090 unique phrase strings**. Each reputation tier has 451–458 lines across 21 contexts; personal topics include how the resident feels, free time, family, music, village news, rumours and stories.
 - Multi-turn conversations keep the resident in place and facing the player. After each answer, the next choice menu appears after three seconds; the player then has 15 seconds to respond. Old chat buttons are invalidated, and the conversation closes safely on timeout, distance, death or logout.
 - Residents can exchange overheard background lines while the player passes, including occasional arguments. Pair and player cooldowns keep the chat from flooding.
 - Contextual reactions are triggered by actual gameplay events: placing blocks near residents, giving an accepted gift, completing a trade, stealing/damaging village property, hitting a villager, and killing a monster near residents. Each villager keeps a separate per-player cooldown for each context to prevent chat spam.
@@ -119,7 +119,7 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 
 - Обычный ПКМ по взрослому жителю начинает разговор вместо автоматического открытия окна торговли.
 - Житель останавливается и поворачивается к игроку на время разговора. После каждого ответа беседа продолжается: через 3 секунды появляется новое меню выбора, а на ответ даётся 15 секунд.
-- Темы разговора включают знакомство, самочувствие, новости, помощь, торговлю, свободное время, семью, музыку, слухи и истории; можно закончить беседу или нагрубить.
+- Темы разговора включают знакомство, самочувствие, новости деревни, отдельные слухи, помощь, торговлю, свободное время, семью, музыку и истории; можно закончить беседу или нагрубить.
 - Ответ зависит от репутации, профессии и личной памяти жителя. Например, при репутации около 30 вопрос о делах может вызвать холодный ответ; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
 - Просьбы о помощи теперь вызываются осознанным выбором игрока, а не случайным двойным нажатием.
 - Торговля сохранена как отдельный вариант разговора; Shift + ПКМ по жителю по-прежнему используется для заказов и взаимодействия с мэром.
