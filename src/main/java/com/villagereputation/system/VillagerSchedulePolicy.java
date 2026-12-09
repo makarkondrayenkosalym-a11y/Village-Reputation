@@ -25,7 +25,10 @@ public final class VillagerSchedulePolicy {
         if (time < 1000L || time >= 22000L) return new Schedule(Activity.SLEEP, "sleep");
         if (time < 2000L) return new Schedule(Activity.MORNING, hasFamily ? "family" : "prepare");
         if (time < 9000L || time >= 11000L && time < 12000L) {
-            return new Schedule(Activity.WORK, workTask(profession));
+            String task = workTask(profession);
+            return task.equals("wander")
+                    ? new Schedule(Activity.LEISURE, task)
+                    : new Schedule(Activity.WORK, task);
         }
         if (time < 11000L) return new Schedule(Activity.MEETING, "meet");
         if (time < 18000L) {
@@ -45,8 +48,9 @@ public final class VillagerSchedulePolicy {
     }
 
     private static String workTask(String profession) {
-        if (profession == null) return "work";
+        if (profession == null) return "wander";
         String id = profession.toLowerCase(java.util.Locale.ROOT);
+        if (id.endsWith(":none") || id.endsWith(":nitwit")) return "wander";
         if (id.contains("farmer")) return "farm";
         if (id.contains("fisherman")) return "fish";
         if (id.contains("librarian")) return "study";
