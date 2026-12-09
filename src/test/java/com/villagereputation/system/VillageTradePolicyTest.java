@@ -16,8 +16,13 @@ class VillageTradePolicyTest {
     void transferMovesStocksTowardBalanceWithoutReversingTheSameItem() {
         int first = VillageTradePolicy.transferAmount(20, 4, 8, 16, 4);
         assertEquals(4, first);
-        assertEquals(16, 8 + first);
-        assertEquals(0, VillageTradePolicy.transferAmount(16, 8, 8, 16, 4));
+        assertEquals(16, 20 - first);
+        assertEquals(8, 4 + first);
+        int second = VillageTradePolicy.transferAmount(16, 8, 8, 16, 4);
+        assertEquals(4, second);
+        assertEquals(12, 16 - second);
+        assertEquals(12, 8 + second);
+        assertEquals(0, VillageTradePolicy.transferAmount(12, 12, 8, 16, 4));
     }
 
     @Test
