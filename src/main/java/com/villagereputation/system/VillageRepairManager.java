@@ -76,8 +76,8 @@ public final class VillageRepairManager {
                 for (int z = -8; z <= 8; z++) {
                     BlockPos chestPos = repairPos.offset(x, y, z);
                     if (!level.hasChunkAt(chestPos)
-                            || data.findNearest(level.dimension(), chestPos, data.villageRadius()) != village
-                            || !(level.getBlockEntity(chestPos) instanceof Container container)
+                            || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
+                    if (data.findNearest(level.dimension(), chestPos, data.villageRadius()) != village
                             || !nearVillageAnchor(level, chestPos, 8)) continue;
                     for (int slot = 0; slot < container.getContainerSize(); slot++) {
                         ItemStack stack = container.getItem(slot);
