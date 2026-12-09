@@ -105,6 +105,15 @@ public final class VillageSavedData extends SavedData {
         if (village != null && village.updateResidentAge(villagerId, Math.max(0, age))) setDirty();
     }
 
+    /** Refreshes live identity data so workstation changes appear in the resident list. */
+    public void refreshResident(Village village, Villager villager) {
+        if (village != null && villager != null
+                && village.refreshResident(villager.getUUID(), villager.getName().getString(),
+                String.valueOf(villager.getVillagerData().getProfession()))) {
+            setDirty();
+        }
+    }
+
     public Village findNearest(ResourceKey<Level> dimension, BlockPos pos, int radius) {
         String dimensionId = dimension.location().toString();
         double radiusSquared = (double) radius * radius;
@@ -311,6 +320,17 @@ public final class VillageSavedData extends SavedData {
             residentNames.put(villagerId, name);
             residentProfessions.put(villagerId, profession);
             lastSeen = gameTime;
+        }
+
+        private boolean refreshResident(UUID villagerId, String name, String profession) {
+            if (!residents.contains(villagerId)) return false;
+            boolean changed = !Objects.equals(residentNames.get(villagerId), name)
+                    || !Objects.equals(residentProfessions.get(villagerId), profession);
+            if (changed) {
+                residentNames.put(villagerId, name);
+                residentProfessions.put(villagerId, profession);
+            }
+            return changed;
         }
 
         private void updateCenterFromPois(List<BlockPos> points) {
