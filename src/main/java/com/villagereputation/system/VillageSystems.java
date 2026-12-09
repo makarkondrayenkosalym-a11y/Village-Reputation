@@ -1221,6 +1221,27 @@ public final class VillageSystems {
                 level.dimension(), position, data.villageRadius());
         if (village == null) return;
 
+        if (village.getReputation(player.getUUID()) < 90
+                && position.distSqr(village.center()) <= 48L * 48L) {
+            long now = level.getGameTime();
+            BuildBurst burst = buildingBursts.computeIfAbsent(player.getUUID(),
+                    ignored -> new BuildBurst(now));
+            if (now - burst.startedAt > 600L) {
+                burst.startedAt = now;
+                burst.blocksPlaced = 0;
+            }
+            if (burst.blocksPlaced >= 8) {
+                event.setCanceled(true);
+                player.displayClientMessage(Component.literal(
+                        "§eЖители спрашивают, что ты строишь. Для свободной стройки нужна репутация 90+. "
+                                + "Мэр также может заказать тебе готовый дом за 10 изумрудов."), true);
+                notifyNearbyVillagers(level, village, player, position,
+                        "building", 18.0D, 3, 20L * 20L);
+                return;
+            }
+            burst.blocksPlaced++;
+        }
+
         notifyNearbyVillagers(level, village, player, position,
                 "building", 14.0D, 2, 20L * 45L);
     }
