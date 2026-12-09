@@ -105,6 +105,15 @@ public final class VillageSavedData extends SavedData {
         if (village != null && village.updateResidentAge(villagerId, Math.max(0, age))) setDirty();
     }
 
+    /** Refreshes live identity data so workstation changes appear in the resident list. */
+    public void refreshResident(Village village, Villager villager) {
+        if (village != null && villager != null
+                && village.refreshResident(villager.getUUID(), villager.getName().getString(),
+                String.valueOf(villager.getVillagerData().getProfession()))) {
+            setDirty();
+        }
+    }
+
     public Village findNearest(ResourceKey<Level> dimension, BlockPos pos, int radius) {
         String dimensionId = dimension.location().toString();
         double radiusSquared = (double) radius * radius;
@@ -313,6 +322,17 @@ public final class VillageSavedData extends SavedData {
             lastSeen = gameTime;
         }
 
+        private boolean refreshResident(UUID villagerId, String name, String profession) {
+            if (!residents.contains(villagerId)) return false;
+            boolean changed = !Objects.equals(residentNames.get(villagerId), name)
+                    || !Objects.equals(residentProfessions.get(villagerId), profession);
+            if (changed) {
+                residentNames.put(villagerId, name);
+                residentProfessions.put(villagerId, profession);
+            }
+            return changed;
+        }
+
         private void updateCenterFromPois(List<BlockPos> points) {
             if (points.isEmpty()) return;
             long totalX = 0;
@@ -394,15 +414,55 @@ public final class VillageSavedData extends SavedData {
             List<String> summaries = new ArrayList<>();
             for (UUID resident : residents) {
                 if (summaries.size() >= limit) break;
-                String name = residentNames.getOrDefault(resident, "Житель");
-                if (isMayor(resident)) name = "★ Мэр: " + name;
+                String fullName = residentNames.getOrDefault(resident, "Житель");
+                String shortName = shortResidentName(fullName);
+                if (isMayor(resident)) shortName = "★ " + shortName;
                 int age = Math.max(0, residentAges.getOrDefault(resident, 0));
                 String profession = professionLabel(residentProfessions.getOrDefault(resident, "minecraft:none"));
-                String stage = age < 6 ? "ребёнок" : age < 18 ? "молодой"
-                        : age < 65 ? "взрослый" : "пожилой";
-                summaries.add(name + " · " + profession + " · " + age + " " + ageWord(age));
+                summaries.add(resident + "|" + shortName + "|" + profession + "|" + age
+                        + "|" + fullName + "|" + residentLinks(resident));
             }
             return summaries;
+        }
+
+        private String residentLinks(UUID resident) {
+            List<String> links = new ArrayList<>();
+            for (Map.Entry<String, Integer> entry : relationships.entrySet()) {
+                String[] pair = entry.getKey().split("\\|", -1);
+                if (pair.length != 2 || entry.getValue() < 15) continue;
+                String otherId = pair[0].equals(resident.toString()) ? pair[1]
+                        : pair[1].equals(resident.toString()) ? pair[0] : null;
+                if (otherId == null) continue;
+                try {
+                    String otherName = residentNames.get(UUID.fromString(otherId));
+                    if (otherName != null) links.add(otherName + " (" + relationLabel(entry.getValue()) + ")");
+                } catch (IllegalArgumentException ignored) {}
+                if (links.size() >= 3) break;
+            }
+            for (FamilyLink link : familyLinks.values()) {
+                if (link.parent.equals(resident)) {
+                    String child = residentNames.get(link.child);
+                    if (child != null) links.add(child + " (ребёнок)");
+                } else if (link.child.equals(resident)) {
+                    String parent = residentNames.get(link.parent);
+                    if (parent != null) links.add(parent + " (родитель)");
+                }
+                if (links.size() >= 4) break;
+            }
+            return String.join(", ", links);
+        }
+
+        private String relationLabel(int value) {
+            if (value >= 75) return "близкие";
+            if (value >= 40) return "дружат";
+            return "знакомы";
+        }
+
+        private String shortResidentName(String name) {
+            if (name == null || name.isBlank()) return "Житель";
+            String[] parts = name.trim().split("\\s+");
+            if (parts.length < 2) return parts[0];
+            return parts[0] + " " + parts[1].substring(0, 1).toUpperCase(Locale.ROOT) + ".";
         }
 
         private String professionLabel(String professionId) {
