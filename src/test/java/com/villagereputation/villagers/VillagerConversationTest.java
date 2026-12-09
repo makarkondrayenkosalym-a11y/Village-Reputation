@@ -28,6 +28,11 @@ class VillagerConversationTest {
     }
 
     @Test
+    void conversationHasAReasonableMaximumDuration() {
+        assertEquals(1800L, VillagerConversation.maxConversationTicks());
+    }
+
+    @Test
     void conversationIncludesExplicitHelpAndTradeChoices() {
         assertEquals("Нужна ли помощь?", VillagerConversation.playerLine(3));
         assertEquals("Давай поторгуем.", VillagerConversation.playerLine(4));
