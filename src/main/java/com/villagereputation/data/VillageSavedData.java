@@ -272,6 +272,7 @@ public final class VillageSavedData extends SavedData {
         private long nextRareEventTick = -1L;
         private long nextExpansionTick = -1L;
         private final List<BlockPos> expandedBuildings = new ArrayList<>();
+        private final Set<String> expandedBuildingTemplates = new LinkedHashSet<>();
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -353,8 +354,12 @@ public final class VillageSavedData extends SavedData {
             }
             return false;
         }
-        public void recordExpandedBuilding(BlockPos pos) {
+        public boolean hasExpandedBuildingTemplate(String template) {
+            return template != null && expandedBuildingTemplates.contains(template);
+        }
+        public void recordExpandedBuilding(BlockPos pos, String template) {
             if (pos != null && !expandedBuildings.contains(pos)) expandedBuildings.add(pos.immutable());
+            if (template != null && !template.isBlank()) expandedBuildingTemplates.add(template);
         }
         public List<String> latestNews() { return List.copyOf(news); }
         public int relationshipCount() { return relationships.size(); }
@@ -480,6 +485,11 @@ public final class VillageSavedData extends SavedData {
                 expandedBuildingsTag.add(LongTag.valueOf(building.asLong()));
             }
             tag.put("expandedBuildings", expandedBuildingsTag);
+            ListTag expandedTemplatesTag = new ListTag();
+            for (String template : expandedBuildingTemplates) {
+                expandedTemplatesTag.add(StringTag.valueOf(template));
+            }
+            tag.put("expandedBuildingTemplates", expandedTemplatesTag);
 
             ListTag residentTag = new ListTag();
             for (UUID resident : residents) residentTag.add(StringTag.valueOf(resident.toString()));
@@ -599,6 +609,11 @@ public final class VillageSavedData extends SavedData {
             ListTag expandedBuildingsTag = tag.getList("expandedBuildings", Tag.TAG_LONG);
             for (int i = 0; i < expandedBuildingsTag.size(); i++) {
                 village.expandedBuildings.add(BlockPos.of(((LongTag) expandedBuildingsTag.get(i)).getAsLong()));
+            }
+            ListTag expandedTemplatesTag = tag.getList("expandedBuildingTemplates", Tag.TAG_STRING);
+            for (int i = 0; i < expandedTemplatesTag.size(); i++) {
+                String template = expandedTemplatesTag.getString(i);
+                if (!template.isBlank()) village.expandedBuildingTemplates.add(template);
             }
 
             ListTag residentTag = tag.getList("residents", Tag.TAG_STRING);
