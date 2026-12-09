@@ -113,7 +113,7 @@ public final class VillageRepairManager {
                 pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
     }
 
-    private static boolean isRestorable(Block block) {
+    public static boolean isRestorable(Block block) {
         return block.defaultBlockState().is(BlockTags.PLANKS) || block instanceof FenceBlock
                 || block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE
                 || block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER
