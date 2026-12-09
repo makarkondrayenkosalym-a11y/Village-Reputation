@@ -41,3 +41,15 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 
 - Expanded non-food profession output: masons produce stone bricks, fletchers arrows, blacksmiths iron ingots, leatherworkers leather, shepherds wool, and librarians/cartographers paper. Three paper plus one leather are processed into a book.
 - Food wellbeing now tracks edible production balance separately from stockpile consumption, so stored food buffers shortages without masking an ongoing production deficit.
+
+
+## Multi-turn conversations and dialogue expansion
+
+- Residents stop and face the player instead of walking away during a conversation. Their normal AI state is restored after the conversation ends.
+- Conversations continue after each answer. The next menu appears after a 3-second pause; the player has 15 seconds to choose, and the whole interaction is capped at 90 seconds.
+- Each menu has a fresh server-validated token, so old chat buttons cannot be reused to bypass the pause or repeat answers.
+- Added selectable topics for well-being, village gossip, hobbies/free time, family, music and personal stories, with reputation-specific answers. At village reputation 30, the personal "How are you?" response can still be cold or dismissive.
+- Added 120 profession-specific lines, expanding the 15 profession packs to 16–18 lines each, plus 32 resident personality details.
+- Added 90 overheard background dialogue lines: two villagers can chat or argue as the player walks by. Pair and listener cooldowns limit repetition.
+- The Russian resource now contains 2,527 lines across reputation, profession and background dialogue pools, with 1,991 unique strings.
+- Conversation locks are released on timeout, excessive distance, player death/logout, or stale entity reload; the resident's pre-conversation no-AI state is preserved.
