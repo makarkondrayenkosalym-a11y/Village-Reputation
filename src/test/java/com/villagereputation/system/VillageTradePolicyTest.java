@@ -1,0 +1,36 @@
+package com.villagereputation.system;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class VillageTradePolicyTest {
+    @Test
+    void transfersOnlySurplusAndPreservesSourceReserve() {
+        assertEquals(0, VillageTradePolicy.transferAmount(8, 0, 8, 16, 4));
+        assertEquals(1, VillageTradePolicy.transferAmount(9, 0, 8, 16, 4));
+        assertEquals(4, VillageTradePolicy.transferAmount(24, 0, 8, 16, 4));
+    }
+
+    @Test
+    void transferMovesStocksTowardBalanceWithoutReversingTheSameItem() {
+        int first = VillageTradePolicy.transferAmount(20, 4, 8, 16, 4);
+        assertEquals(4, first);
+        assertEquals(16, 8 + first);
+        assertEquals(0, VillageTradePolicy.transferAmount(16, 8, 8, 16, 4));
+    }
+
+    @Test
+    void respectsTargetDemandAndMaximumTransfer() {
+        assertEquals(2, VillageTradePolicy.transferAmount(40, 14, 8, 16, 4));
+        assertEquals(3, VillageTradePolicy.transferAmount(40, 0, 8, 16, 3));
+        assertEquals(0, VillageTradePolicy.transferAmount(40, 16, 8, 16, 4));
+    }
+
+    @Test
+    void invalidNegativeInputsCannotCreateTransfers() {
+        assertEquals(0, VillageTradePolicy.transferAmount(-5, 0, 0, 10, 4));
+        assertEquals(0, VillageTradePolicy.transferAmount(10, -5, 20, 10, 4));
+        assertEquals(0, VillageTradePolicy.transferAmount(10, 0, 0, 10, -1));
+    }
+}
