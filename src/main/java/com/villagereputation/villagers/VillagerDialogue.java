@@ -91,6 +91,16 @@ public final class VillagerDialogue {
         return "hero";
     }
 
+    /** Muted everyday speech; urgent reactions stay easy to notice. */
+    public static String colorForContext(String context) {
+        return switch (context) {
+            case "help" -> "§a";
+            case "building" -> "§e";
+            case "theft", "assault" -> "§c";
+            default -> "§7";
+        };
+    }
+
     public static String colorFor(int reputation) {
         return switch (tierFor(reputation)) {
             case "enemy" -> "§4";
