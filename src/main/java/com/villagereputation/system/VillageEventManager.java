@@ -370,7 +370,8 @@ public final class VillageEventManager {
     private static void gatherResidents(ServerLevel level, VillageSavedData.Village village) {
         BlockPos center = village.center();
         List<Villager> residents = level.getEntitiesOfClass(Villager.class,
-                new AABB(center).inflate(48.0D, 16.0D, 48.0D), v -> v.isAlive() && !v.isBaby());
+                new AABB(center).inflate(48.0D, 16.0D, 48.0D),
+                v -> v.isAlive() && !v.isBaby() && village.containsResident(v.getUUID()));
         java.util.Collections.shuffle(residents);
         int count = Math.min(residents.size(), 3 + level.random.nextInt(4));
         for (int i = 0; i < count; i++) {
