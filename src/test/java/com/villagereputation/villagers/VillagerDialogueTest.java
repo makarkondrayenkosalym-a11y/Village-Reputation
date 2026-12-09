@@ -13,8 +13,8 @@ class VillagerDialogueTest {
             assertTrue(VillagerDialogue.lineCountForReputation(reputation) >= 164,
                     "Unexpectedly short dialogue pack for reputation " + reputation);
         }
-        assertEquals(2171, VillagerDialogue.totalLineCount());
-        assertEquals(1635, VillagerDialogue.uniqueLineCount());
+        assertEquals(2527, VillagerDialogue.totalLineCount());
+        assertEquals(1991, VillagerDialogue.uniqueLineCount());
     }
 
     @Test
@@ -64,6 +64,7 @@ class VillagerDialogueTest {
         assertEquals("hostile", VillagerDialogue.tierFor(29));
         assertEquals("neutral", VillagerDialogue.tierFor(30));
         assertEquals("hostile", VillagerDialogue.tierForConversation(30, "how_are_you"));
+        assertEquals(20, VillagerDialogue.lineCountForConversationContext(30, "how_are_you"));
         assertEquals("neutral", VillagerDialogue.tierForConversation(36, "how_are_you"));
         assertEquals("neutral", VillagerDialogue.tierFor(70));
         assertEquals("friendly", VillagerDialogue.tierFor(71));
