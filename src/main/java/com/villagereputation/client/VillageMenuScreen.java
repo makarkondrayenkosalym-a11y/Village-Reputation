@@ -17,6 +17,7 @@ public final class VillageMenuScreen extends Screen {
     private static final int MUTED = 0xFF9BA7B3;
     private final int selectedTab;
     private final int villagePage;
+    private final int selectedResident;
 
     private static final String[] TAB_KEYS = {
             "village_reputation.tab.reputation",
@@ -27,17 +28,20 @@ public final class VillageMenuScreen extends Screen {
             "village_reputation.tab.villages"
     };
 
-    public VillageMenuScreen() { this(0, 0); }
+    public VillageMenuScreen() { this(0, 0, -1); }
 
-    public VillageMenuScreen(int selectedTab) { this(selectedTab, 0); }
+    public VillageMenuScreen(int selectedTab) { this(selectedTab, 0, -1); }
 
-    public VillageMenuScreen(int selectedTab, int villagePage) {
+    public VillageMenuScreen(int selectedTab, int villagePage) { this(selectedTab, villagePage, -1); }
+
+    public VillageMenuScreen(int selectedTab, int villagePage, int selectedResident) {
         super(Component.translatable("village_reputation.menu.title"));
         this.selectedTab = Math.max(0, Math.min(5, selectedTab));
         int pageSize = selectedTab == 1 ? 10 : 6;
         int entryCount = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
         int maxPage = Math.max(0, (entryCount - 1) / pageSize);
         this.villagePage = Math.max(0, Math.min(maxPage, villagePage));
+        this.selectedResident = selectedResident;
     }
 
     @Override
@@ -70,6 +74,12 @@ public final class VillageMenuScreen extends Screen {
         }
 
         if (selectedTab == 5) addVillageTravelButtons(left, top);
+        if (selectedTab == 1 && selectedResident < 0) addResidentButtons(left, top);
+        if (selectedTab == 1 && selectedResident >= 0) {
+            addRenderableWidget(stoneButton(Component.literal("‹ Назад к жителям"),
+                    button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(1, villagePage)),
+                    left + 22, top + 214, 132, 20, GOLD));
+        }
         if (selectedTab == 1 || selectedTab == 5) {
             int entries = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
             int pageSize = selectedTab == 1 ? 10 : 6;
@@ -307,7 +317,47 @@ public final class VillageMenuScreen extends Screen {
             graphics.drawString(font, (villagePage + 1) + "/" + ((residentEntryCount() + 9) / 10),
                     left + 350, top + 106, MUTED);
         }
-        drawResidentsGrid(graphics, left, top);
+        if (selectedResident >= 0) drawResidentProfile(graphics, left, top);
+        else drawResidentsGrid(graphics, left, top);
+    }
+
+    private void addResidentButtons(int left, int top) {
+        String summary = ClientVillageData.residentSummary;
+        if (summary == null || summary.isBlank()) return;
+        String[] residents = summary.split("\\n");
+        int start = villagePage * 10;
+        for (int i = start; i < Math.min(start + 10, residents.length); i++) {
+            int visible = i - start;
+            int column = visible % 2;
+            int row = visible / 2;
+            String[] fields = residents[i].split("\\|", -1);
+            if (fields.length < 6) continue;
+            final int selected = i;
+            String label = fields[1] + " — " + fields[2];
+            if (label.length() > 23) label = label.substring(0, 20) + "...";
+            addRenderableWidget(stoneButton(Component.literal(label),
+                    button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(1, villagePage, selected)),
+                    left + 22 + column * 148, top + 151 + row * 11, 140, 11, 0xFF71808D));
+        }
+    }
+
+    private void drawResidentProfile(GuiGraphics graphics, int left, int top) {
+        String summary = ClientVillageData.residentSummary;
+        if (summary == null || summary.isBlank()) return;
+        String[] residents = summary.split("\\n");
+        if (selectedResident >= residents.length) return;
+        String[] fields = residents[selectedResident].split("\\|", -1);
+        if (fields.length < 6) return;
+        drawCard(graphics, left + 22, top + 148, 370, 61);
+        graphics.drawString(font, fields[4], left + 32, top + 158, GOLD);
+        graphics.drawString(font, "Профессия: " + fields[2], left + 32, top + 173, TEXT);
+        int age;
+        try { age = Integer.parseInt(fields[3]); } catch (NumberFormatException ignored) { age = 0; }
+        graphics.drawString(font, "Возраст: " + (age > 0 ? age + " лет" : "неизвестен"),
+                left + 32, top + 187, TEXT);
+        String links = fields[5].isBlank() ? "Связи: пока не установлены" : "Связи: " + fields[5];
+        if (links.length() > 57) links = links.substring(0, 54) + "...";
+        graphics.drawString(font, links, left + 32, top + 201, MUTED);
     }
 
     private void drawResidentsGrid(GuiGraphics graphics, int left, int top) {
@@ -323,10 +373,7 @@ public final class VillageMenuScreen extends Screen {
             int visibleIndex = i - start;
             int column = visibleIndex % 2;
             int row = visibleIndex / 2;
-            String line = residents[i];
-            if (line.length() > 27) line = line.substring(0, 24) + "...";
-            graphics.drawString(font, line, left + 22 + column * 148,
-                    top + 153 + row * 11, 0xFFD6DCE2);
+            // Resident rows are rendered as clickable buttons in addResidentButtons().
         }
     }
 
