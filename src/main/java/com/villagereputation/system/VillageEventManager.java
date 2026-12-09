@@ -400,7 +400,7 @@ public final class VillageEventManager {
         if (requester != null) tag.putUUID("vr_event_pending_requester", requester);
         tag.putLong("vr_event_pending_until", player.serverLevel().getGameTime() + PROMPT_TICKS);
         player.sendSystemMessage(Component.literal("§6✦ Событие деревни"));
-        player.sendSystemMessage(Component.literal("§f" + message));
+        player.sendSystemMessage(Component.literal("§e§l❗ " + message));
         var yes = Component.literal("§a[Согласиться]").withStyle(s -> s.withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent accept " + id))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Принять просьбу"))));
