@@ -1249,7 +1249,7 @@ public final class VillageSystems {
         if (now < speaker.getPersistentData().getLong(cooldownKey)
                 || now < partner.getPersistentData().getLong(cooldownKey)) return false;
 
-        boolean arguing = relationship <= 18 || level.random.nextInt(8) == 0;
+        boolean arguing = RelationshipPolicy.shouldAvoid(relationship) || level.random.nextInt(8) == 0;
         String first = VillagerDialogue.pickBackground(level.random,
                 arguing ? "argument_start" : "chat_start");
         String second = VillagerDialogue.pickBackground(level.random,
