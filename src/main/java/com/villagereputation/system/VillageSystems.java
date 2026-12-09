@@ -1920,7 +1920,10 @@ public final class VillageSystems {
         if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) return;
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
-        if (player.tickCount % 10 == 0) updateExpulsionProgress(level, data, player);
+        if (player.tickCount % 10 == 0) {
+            updateExpulsionProgress(level, data, player);
+            updateFindTargetMarker(level, player);
+        }
         if (player.tickCount % 40 != 0) return;
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
         if (village != null && player.blockPosition().distSqr(village.center()) <= 48L * 48L) {
@@ -1941,12 +1944,20 @@ public final class VillageSystems {
         }
         processVillageOrder(level, data, village, player);
         String news = String.join("\n", village.latestNews().stream().limit(8).toList());
-        String residents = String.join("\n", village.residentSummaries(10));
+        String residents = String.join("\n", village.residentSummaries(30));
         String history = String.join("\n", village.reputationHistory(player.getUUID(), 6));
         String stocks = village.stockSummary();
         String orderSummary = "";
         CompoundTag orderTag = player.getPersistentData();
         if (village.id().equals(orderTag.getString("vr_order_village"))
+                && "find".equals(orderTag.getString("vr_order_type"))
+                && orderTag.hasUUID("vr_order_target")) {
+            orderSummary = "Задание: найти жителя"
+                    + "\nИмя: " + orderTag.getString("vr_order_target_name")
+                    + "\nПодойди к нему — над ним появится красная метка"
+                    + "\nНажми ПКМ по нужному жителю"
+                    + "\nНаграда: +" + Math.max(1, orderTag.getInt("vr_order_reward")) + " репутации";
+        } else if (village.id().equals(orderTag.getString("vr_order_village"))
                 && !orderTag.getString("vr_order_item").isEmpty()) {
             String orderItem = orderTag.getString("vr_order_item");
             int orderAmount = Math.max(1, orderTag.getInt("vr_order_amount"));
@@ -1962,13 +1973,40 @@ public final class VillageSystems {
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
         if (news.length() > 500) news = news.substring(0, 500);
-        if (residents.length() > 1800) residents = residents.substring(0, 1800);
+        if (residents.length() > 1950) residents = residents.substring(0, 1950);
         if (history.length() > 500) history = history.substring(0, 500);
+        int guardCount = level.getEntitiesOfClass(GuardEntity.class,
+                new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D),
+                guard -> guard.isAlive()
+                        && village.id().equals(guard.getPersistentData().getString("vr_village_id"))).size();
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
-                village.getReputation(player.getUUID()), village.population(), village.relationshipCount(),
-                village.familyLinkCount(), village.food(), village.wealth(), village.safety(), village.wellbeing(),
-                data.villageRadius(), news, residents, history, stocks, orderSummary, visitedVillages,
+                village.getReputation(player.getUUID()), village.population(), guardCount, village.mayorName(),
+                village.relationshipCount(), village.familyLinkCount(), village.food(), village.wealth(),
+                village.safety(), village.wellbeing(), data.villageRadius(), news, residents, history, stocks,
+                orderSummary, visitedVillages,
                 data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
+    }
+
+    private void updateFindTargetMarker(ServerLevel level, ServerPlayer player) {
+        CompoundTag tag = player.getPersistentData();
+        if (!"find".equals(tag.getString("vr_order_type"))
+                || !tag.hasUUID("vr_order_target")) return;
+
+        long day = level.getDayTime() / 24000L;
+        if (day > tag.getLong("vr_order_expire_day")) {
+            clearVillageOrder(tag);
+            player.displayClientMessage(Component.literal("§7Задание на поиск жителя просрочено."), true);
+            return;
+        }
+
+        Entity targetEntity = level.getEntity(tag.getUUID("vr_order_target"));
+        if (!(targetEntity instanceof Villager target) || !target.isAlive()) return;
+        if (player.distanceToSqr(target) > 24.0D * 24.0D
+                || !player.hasLineOfSight(target)) return;
+
+        level.sendParticles(player, FIND_TARGET_DUST, true,
+                target.getX(), target.getY() + target.getBbHeight() + 0.35D, target.getZ(),
+                5, 0.24D, 0.18D, 0.24D, 0.01D);
     }
 
     private void rememberVisitedVillage(ServerPlayer player, VillageSavedData.Village village) {
@@ -2366,6 +2404,29 @@ public final class VillageSystems {
 
         if (orderVillage.isEmpty() && day >= tag.getLong("vr_order_next_day")) {
             int reputation = village.getReputation(player.getUUID());
+            List<Villager> possibleTargets = level.getEntitiesOfClass(Villager.class,
+                    new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
+                    resident -> resident.isAlive() && !resident.isBaby());
+            if (!possibleTargets.isEmpty() && level.random.nextInt(5) == 0) {
+                Villager target = possibleTargets.get(level.random.nextInt(possibleTargets.size()));
+                VillagerIdentity.initialize(target);
+                int deadline = Math.max(2, VillageQuestDifficulty.deadlineDays(reputation));
+                int cooldown = VillageQuestDifficulty.cooldownDays(reputation);
+                tag.putString("vr_order_village", village.id());
+                tag.putString("vr_order_type", "find");
+                tag.putUUID("vr_order_target", target.getUUID());
+                tag.putString("vr_order_target_name", VillagerIdentity.name(target));
+                tag.putInt("vr_order_reward", 5);
+                tag.putLong("vr_order_expire_day", day + deadline);
+                tag.putLong("vr_order_next_day", day + cooldown);
+                tag.putInt("vr_order_tier", VillageQuestDifficulty.tierFor(reputation));
+                player.displayClientMessage(Component.literal("§e🔎 Задание деревни: найди жителя "
+                        + VillagerIdentity.name(target) + ". Подойди поближе — над ним появится красная метка, "
+                        + "затем нажми ПКМ по нему. Награда: +5 репутации. Срок: " + deadline + " игровых дн."), false);
+                data.addNews(village, "Жители попросили игрока найти " + VillagerIdentity.name(target));
+                return;
+            }
+
             String[] items = VillageQuestDifficulty.itemsFor(reputation);
             int[] amounts = VillageQuestDifficulty.amountsFor(reputation);
             int[] rewards = VillageQuestDifficulty.rewardsFor(reputation);
@@ -2374,6 +2435,7 @@ public final class VillageSystems {
             int cooldown = VillageQuestDifficulty.cooldownDays(reputation);
 
             tag.putString("vr_order_village", village.id());
+            tag.putString("vr_order_type", "items");
             tag.putString("vr_order_item", items[choice]);
             tag.putInt("vr_order_amount", amounts[choice]);
             tag.putInt("vr_order_reward", rewards[choice]);
@@ -2422,6 +2484,9 @@ public final class VillageSystems {
 
     private void clearVillageOrder(CompoundTag tag) {
         tag.remove("vr_order_village");
+        tag.remove("vr_order_type");
+        tag.remove("vr_order_target");
+        tag.remove("vr_order_target_name");
         tag.remove("vr_order_item");
         tag.remove("vr_order_amount");
         tag.remove("vr_order_reward");
