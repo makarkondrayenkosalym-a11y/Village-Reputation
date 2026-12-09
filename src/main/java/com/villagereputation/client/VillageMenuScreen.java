@@ -462,12 +462,12 @@ public final class VillageMenuScreen extends Screen {
         if (ClientVillageData.orderSummary == null || ClientVillageData.orderSummary.isBlank()) {
             graphics.drawString(font, "Сейчас активных заказов нет.", left + 22, top + 108, TEXT);
             graphics.drawString(font, "Новый заказ появится автоматически.", left + 22, top + 126, MUTED);
-            graphics.drawString(font, "Для разрешения мэра выполни задание деревни,", left + 22, top + 151, 0xFFD6DCE2);
-            graphics.drawString(font, "набери репутацию выше 60, затем Shift + ПКМ", left + 22, top + 166, 0xFFD6DCE2);
-            graphics.drawString(font, "по мэру с 10 изумрудами.", left + 22, top + 181, 0xFFD6DCE2);
         } else {
-            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 7, 12);
+            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 4, 12);
         }
+        graphics.drawString(font, "Разрешение мэра:", left + 22, top + 166, GOLD);
+        graphics.drawString(font, "1. Выполни задание деревни; 2. репутация >60.", left + 22, top + 181, TEXT);
+        graphics.drawString(font, "3. 10 изумрудов и Shift + ПКМ по мэру.", left + 22, top + 196, TEXT);
     }
 
     private void drawMetric(GuiGraphics graphics, int x, int y, String translationKey, int value, int color) {
