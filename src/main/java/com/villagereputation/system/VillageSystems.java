@@ -265,12 +265,15 @@ public final class VillageSystems {
         if (villager.isBaby()) return;
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
                 villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
-                other -> other != villager && other.isAlive() && !other.isBaby());
+                other -> other != villager && other.isAlive());
         if (neighbors.isEmpty()) return;
         neighbors.sort(Comparator.comparingDouble(villager::distanceToSqr));
 
         for (Villager other : neighbors) {
             int relation = village.getRelationship(villager.getUUID(), other.getUUID());
+            // Babies are not random social partners: only a parent or another
+            // strongly bonded resident should approach and check on them.
+            if (other.isBaby() && !RelationshipPolicy.shouldApproach(relation)) continue;
             double distance = villager.distanceToSqr(other);
             if (RelationshipPolicy.shouldAvoid(relation)) {
                 if (distance <= 36.0D && villager.getNavigation().isDone()) {
@@ -301,7 +304,17 @@ public final class VillageSystems {
                 if (distance > 4.0D && villager.getNavigation().isDone()) {
                     villager.getNavigation().moveTo(other, 0.72D);
                 }
-                if (level.random.nextInt(5) == 0) {
+                if (other.isBaby()) {
+                    String careKey = "vr_family_care_" + other.getUUID();
+                    long now = level.getGameTime();
+                    if (now >= villager.getPersistentData().getLong(careKey)) {
+                        villager.getPersistentData().putLong(careKey, now + 1200L);
+                        villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.28F, 1.08F);
+                        level.sendParticles(ParticleTypes.HEART,
+                                villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                                2, 0.25D, 0.3D, 0.25D, 0.01D);
+                    }
+                } else if (level.random.nextInt(5) == 0) {
                     level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                             villager.getX(), villager.getY() + 1.0D, villager.getZ(),
                             2, 0.2D, 0.25D, 0.2D, 0.01D);
