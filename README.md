@@ -80,9 +80,11 @@ MIT. См. [LICENSE](LICENSE).
 - Guard movement paths refresh at a controlled interval, and zombie response targets are limited to a 64-block chase radius to avoid long cross-chunk path requests.
 - Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
-- The Russian dialogue catalogue contains **1,571 dialogue entries across all five reputation tiers**, with **1,036 unique phrase strings** in the current resource. A player sees the set for their current reputation tier (311–318 entries), not all tiers at once. The catalogue has 14 contexts: greeting, ambient speech, building, gifts, trade, theft/property damage, assault, helping, self-defence, rain/iron armour, held-item comments, mourning, hero gifts and disrespect.
+- The Russian dialogue catalogue now contains **2,527 lines in total**: 2,171 reputation-tiered lines, 266 profession-specific lines and 90 background-conversation lines. There are **1,991 unique phrase strings**. Each reputation tier has 431–438 lines across 20 contexts; personal topics include how the resident feels, free time, family, music, village gossip and stories.
+- Multi-turn conversations keep the resident in place and facing the player. After each answer, the next choice menu appears after three seconds; the player then has 15 seconds to respond. Old chat buttons are invalidated, and the conversation closes safely on timeout, distance, death or logout.
+- Residents can exchange overheard background lines while the player passes, including occasional arguments. Pair and player cooldowns keep the chat from flooding.
 - Contextual reactions are triggered by actual gameplay events: placing blocks near residents, giving an accepted gift, completing a trade, stealing/damaging village property, hitting a villager, and killing a monster near residents. Each villager keeps a separate per-player cooldown for each context to prevent chat spam.
-- The dialogue resource is validated at load time, and JUnit tests verify the dialogue volume, all 14 contexts, profession lines and reputation boundaries.
+- The dialogue resource is validated at load time, and JUnit tests verify the expanded contexts, profession and background lines, conversation timing, and reputation boundaries.
 - The HUD and village menu use a darker stone-and-gold Minecraft-style frame, clearer reputation colours, and segmented progress bars.
 - Successful trades and gifts use villager particles, sounds, and clearer reputation feedback.
 
@@ -116,8 +118,9 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 ## Village Reputation 1.3 — player conversations
 
 - Обычный ПКМ по взрослому жителю начинает разговор вместо автоматического открытия окна торговли.
-- Житель приветствует игрока, после чего тот может выбрать реплику прямо в чате: познакомиться, спросить о делах, узнать новости, предложить помощь, начать торговлю, закончить разговор или нагрубить.
-- Ответ зависит от репутации, профессии и личной памяти жителя; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
+- Житель останавливается и поворачивается к игроку на время разговора. После каждого ответа беседа продолжается: через 3 секунды появляется новое меню выбора, а на ответ даётся 15 секунд.
+- Темы разговора включают знакомство, самочувствие, новости, помощь, торговлю, свободное время, семью, музыку, слухи и истории; можно закончить беседу или нагрубить.
+- Ответ зависит от репутации, профессии и личной памяти жителя. Например, при репутации около 30 вопрос о делах может вызвать холодный ответ; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
 - Просьбы о помощи теперь вызываются осознанным выбором игрока, а не случайным двойным нажатием.
 - Торговля сохранена как отдельный вариант разговора; Shift + ПКМ по жителю по-прежнему используется для заказов и взаимодействия с мэром.
 - Ответы проверяются сервером: житель должен быть жив, загружен, находиться рядом и принадлежать тому же поселению; устаревшие варианты диалога не выполняются.
