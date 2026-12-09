@@ -70,6 +70,8 @@ class VillageEconomyPolicyTest {
         assertEquals(536870912, VillageEconomyPolicy.dailyFoodRequired(Integer.MAX_VALUE));
         assertEquals(VillageEconomyPolicy.MAX_STOCK_PER_ITEM,
                 VillageEconomyPolicy.addToStock(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertEquals(VillageEconomyPolicy.MAX_STOCK_PER_ITEM,
+                VillageEconomyPolicy.addToStock(Integer.MAX_VALUE, -1));
         assertEquals(new VillageEconomyPolicy.FoodOutcome(-18, -3, -15),
                 VillageEconomyPolicy.dailyFoodOutcome(0, Integer.MAX_VALUE, 0));
     }
