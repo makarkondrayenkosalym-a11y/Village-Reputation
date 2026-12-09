@@ -146,23 +146,33 @@ public final class VillagerConversation {
         switch (choice) {
             case 0 -> {
                 VillagerPersonality.remember(villager, player.getUUID(), 2);
-                String phrase = VillagerDialogue.pick(level.random, reputation, "greeting");
+                int personalReputation = personalReputation(villager, player, reputation);
+                String phrase = VillagerDialogue.pick(level.random, personalReputation, "greeting");
                 String response = phrase == null ? "Рад знакомству." : phrase;
                 say(player, villager, "§a" + response + " Меня зовут " + VillagerIdentity.name(villager) + ".");
             }
             case 1 -> {
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
+                int personalReputation = personalReputation(villager, player, reputation);
                 String profession = BuiltInRegistries.VILLAGER_PROFESSION
                         .getKey(villager.getVillagerData().getProfession()).getPath();
-                String response = VillagerDialogue.pickProfession(level.random, profession);
-                if (response == null) response = VillagerDialogue.pick(level.random, reputation, "ambient");
+                String response = personalReputation < 20
+                        ? VillagerDialogue.pick(level.random, personalReputation, "ambient")
+                        : VillagerDialogue.pickProfession(level.random, profession);
+                if (response == null) response = VillagerDialogue.pick(level.random, personalReputation, "ambient");
+                if (VillagerPersonality.trust(villager, player.getUUID()) >= 72) {
+                    response = (response == null ? "Рад тебя видеть." : response) + " " + VillagerIdentity.personalDetail(villager);
+                }
                 say(player, villager, "§7" + (response == null ? "День как день. Работа не ждёт." : response));
             }
             case 2 -> {
+                int personalReputation = personalReputation(villager, player, reputation);
                 var news = village.latestNews();
-                String response = news.isEmpty()
-                        ? "Пока ничего необычного. Деревня живёт своим чередом."
-                        : "Слышал последние новости? " + news.get(0) + ".";
+                String response = personalReputation < 20
+                        ? "Я пока не уверен, что могу доверить тебе наши новости."
+                        : news.isEmpty()
+                            ? "Пока ничего необычного. Деревня живёт своим чередом."
+                            : "Слышал последние новости? " + news.get(0) + ".";
                 say(player, villager, "§e" + response);
             }
             case 3 -> {
@@ -181,12 +191,18 @@ public final class VillagerConversation {
             case 6 -> {
                 VillagerPersonality.remember(villager, player.getUUID(), -8);
                 villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.82F);
-                String response = VillagerDialogue.pick(level.random, reputation, "disrespect");
+                String response = VillagerDialogue.pick(level.random,
+                        personalReputation(villager, player, reputation), "disrespect");
                 say(player, villager, "§c" + (response == null ? "Не смей так со мной разговаривать." : response));
             }
             default -> { return 0; }
         }
         return 1;
+    }
+
+    private static int personalReputation(Villager villager, ServerPlayer player, int villageReputation) {
+        int trust = VillagerPersonality.trust(villager, player.getUUID());
+        return Math.max(0, Math.min(100, (villageReputation * 3 + trust) / 4));
     }
 
     public static String playerLine(int choice) {
