@@ -45,7 +45,6 @@ public final class VillagerConversation {
 
     private static final long CHOICE_DELAY_TICKS = 60L;
     private static final long REPLY_WINDOW_TICKS = 20L * 15L;
-    private static final long MAX_CONVERSATION_TICKS = 20L * 90L;
 
     private static final String[] OPTIONS = {
             "Привет! Как тебя зовут?",
