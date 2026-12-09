@@ -9,7 +9,9 @@ import java.util.UUID;
 
 public final class VillagerLifecycle {
     public static final int ELDER_AGE = 65;
-    private static final long TICKS_PER_YEAR = 24000L;
+    // One in-game year spans twenty Minecraft days, so ordinary residents do not
+    // age from adulthood to death during a single short play session.
+    public static final long TICKS_PER_YEAR = 24000L * 20L;
 
     public static void initialize(Villager villager, long gameTime) {
         CompoundTag tag = villager.getPersistentData();
@@ -37,13 +39,17 @@ public final class VillagerLifecycle {
         CompoundTag tag = villager.getPersistentData();
         long lastTick = tag.getLong("vr_age_last_tick");
         long elapsed = Math.max(0L, level.getGameTime() - lastTick);
-        long yearsElapsed = elapsed / TICKS_PER_YEAR;
+        long yearsElapsed = yearsElapsed(elapsed);
         if (yearsElapsed > 0) {
             int age = Math.min(150, tag.getInt("vr_age_years") + (int) Math.min(150L, yearsElapsed));
             tag.putInt("vr_age_years", age);
             tag.putLong("vr_age_last_tick", lastTick + yearsElapsed * TICKS_PER_YEAR);
         }
         return tag.getInt("vr_age_years");
+    }
+
+    public static int yearsElapsed(long elapsedTicks) {
+        return (int) Math.min(150L, Math.max(0L, elapsedTicks) / TICKS_PER_YEAR);
     }
 
     public static int lifeExpectancy(Villager villager) {
