@@ -83,6 +83,7 @@ import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.TradeWithVillagerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -140,6 +141,20 @@ public final class VillageSystems {
     }
 
     @SubscribeEvent
+    public void onPlayerTickConversation(TickEvent.PlayerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player) {
+            VillagerConversation.tick(player);
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            VillagerConversation.close(player, null);
+        }
+    }
+
+    @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (event.getEntity() instanceof GuardEntity) return;
@@ -162,6 +177,7 @@ public final class VillageSystems {
             VillagerPersonality.initialize(villager);
             VillagerIdentity.initialize(villager);
             VillagerLifecycle.initialize(villager, level.getGameTime());
+            VillagerConversation.onVillagerJoin(villager, level);
         }
     }
 
@@ -459,6 +475,13 @@ public final class VillageSystems {
             }
         }
         if (village == null) return;
+        if (VillagerConversation.isLocked(villager)) {
+            ServerPlayer conversationPlayer = VillagerConversation.talkingPlayer(villager);
+            if (conversationPlayer != null) {
+                VillagerConversation.hold(villager, conversationPlayer);
+                return;
+            }
+        }
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
@@ -1181,6 +1204,8 @@ public final class VillageSystems {
             phrase += " " + VillagerIdentity.personalDetail(villager);
         }
 
+        if (maybeBackgroundConversation(level, villager, player, now)) return;
+
         villagerTag.putLong(villagerCooldownKey, now + VillagerIdentity.ambientCooldownTicks(villager));
         // Keep the crowd readable, but let a lively village speak more often.
         playerTag.putLong("vr_ambient_chat_next_tick", now + 20L * 8L);
@@ -1190,6 +1215,80 @@ public final class VillageSystems {
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.16F,
                 0.96F + level.random.nextFloat() * 0.10F);
+    }
+
+
+    /**
+     * Occasionally let two nearby residents exchange a short line while the
+     * player passes. Pair and listener cooldowns prevent a noisy chat log.
+     */
+    private boolean maybeBackgroundConversation(ServerLevel level, Villager speaker,
+                                                 ServerPlayer listener, long now) {
+        if (level.random.nextDouble() > 0.16D
+                || now < listener.getPersistentData().getLong("vr_background_chat_next_tick")) return false;
+
+        List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
+                speaker.getBoundingBox().inflate(5.5D, 2.5D, 5.5D),
+                other -> other != speaker && other.isAlive() && !other.isBaby()
+                        && !VillagerConversation.isLocked(other)
+                        && other.distanceToSqr(speaker) <= 30.25D);
+        if (neighbors.isEmpty()) return false;
+        neighbors.sort(Comparator.comparingDouble(speaker::distanceToSqr));
+
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.villageForVillager(speaker);
+        if (village == null) return false;
+
+        Villager partner = null;
+        int relationship = 50;
+        for (Villager candidate : neighbors) {
+            VillageSavedData.Village otherVillage = data.villageForVillager(candidate);
+            if (otherVillage == null || !village.id().equals(otherVillage.id())) continue;
+            partner = candidate;
+            relationship = village.getRelationship(speaker.getUUID(), candidate.getUUID());
+            break;
+        }
+        if (partner == null) return false;
+
+        String firstId = speaker.getUUID().toString();
+        String secondId = partner.getUUID().toString();
+        String pairId = firstId.compareTo(secondId) < 0
+                ? firstId + "_" + secondId : secondId + "_" + firstId;
+        String cooldownKey = "vr_background_pair_" + pairId;
+        if (now < speaker.getPersistentData().getLong(cooldownKey)
+                || now < partner.getPersistentData().getLong(cooldownKey)) return false;
+
+        boolean arguing = relationship <= 18 || level.random.nextInt(8) == 0;
+        String first = VillagerDialogue.pickBackground(level.random,
+                arguing ? "argument_start" : "chat_start");
+        String second = VillagerDialogue.pickBackground(level.random,
+                arguing ? "argument_reply" : "chat_reply");
+        if (first == null || second == null) return false;
+
+        boolean delivered = false;
+        for (ServerPlayer viewer : level.players()) {
+            if (!viewer.isAlive() || viewer.isSpectator()
+                    || (viewer.distanceToSqr(speaker) > 144.0D
+                    && viewer.distanceToSqr(partner) > 144.0D)
+                    || (!viewer.hasLineOfSight(speaker) && !viewer.hasLineOfSight(partner))
+                    || now < viewer.getPersistentData().getLong("vr_background_chat_next_tick")) continue;
+
+            viewer.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(speaker)
+                    + ": " + first));
+            viewer.sendSystemMessage(Component.literal((arguing ? "§c" : "§7")
+                    + VillagerIdentity.name(partner) + ": " + second));
+            viewer.getPersistentData().putLong("vr_background_chat_next_tick", now + 20L * 18L);
+            delivered = true;
+        }
+        if (!delivered) return false;
+
+        speaker.getPersistentData().putLong(cooldownKey, now + 20L * 55L);
+        partner.getPersistentData().putLong(cooldownKey, now + 20L * 55L);
+        speaker.playSound(arguing ? SoundEvents.VILLAGER_NO : SoundEvents.VILLAGER_AMBIENT,
+                0.20F, arguing ? 0.82F : 1.04F);
+        partner.playSound(arguing ? SoundEvents.VILLAGER_NO : SoundEvents.VILLAGER_AMBIENT,
+                0.18F, arguing ? 0.88F : 0.96F);
+        return true;
     }
 
     private static String professionDialogueKey(VillagerProfession profession) {
