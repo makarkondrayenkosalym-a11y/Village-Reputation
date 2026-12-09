@@ -229,6 +229,16 @@ public final class VillagerDialogue {
         };
     }
 
+    public static String colorForConversation(int reputation, String context) {
+        return switch (tierForConversation(reputation, context)) {
+            case "enemy" -> "§4";
+            case "hostile" -> "§c";
+            case "friendly" -> "§a";
+            case "hero" -> "§6";
+            default -> "§f";
+        };
+    }
+
     public static String colorFor(int reputation) {
         return switch (tierFor(reputation)) {
             case "enemy" -> "§4";
