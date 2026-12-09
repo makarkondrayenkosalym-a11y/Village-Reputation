@@ -860,7 +860,7 @@ public final class VillageSystems {
                 : personalReputation >= 30 ? 0.50D
                 : personalReputation >= 10 ? 0.22D : 0.05D;
         String professionPhrase = VillagerDialogue.pickProfession(
-                level.random, villager.getVillagerData().getProfession());
+                level.random, professionDialogueKey(villager.getVillagerData().getProfession()));
         String phrase = professionPhrase != null && level.random.nextDouble() < professionSpeechChance
                 ? professionPhrase
                 : VillagerDialogue.pick(level.random, personalReputation, "ambient");
@@ -878,6 +878,24 @@ public final class VillageSystems {
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.16F,
                 0.96F + level.random.nextFloat() * 0.10F);
+    }
+
+    private static String professionDialogueKey(VillagerProfession profession) {
+        if (profession == VillagerProfession.FARMER) return "farmer";
+        if (profession == VillagerProfession.FISHERMAN) return "fisherman";
+        if (profession == VillagerProfession.SHEPHERD) return "shepherd";
+        if (profession == VillagerProfession.FLETCHER) return "fletcher";
+        if (profession == VillagerProfession.ARMORER) return "armorer";
+        if (profession == VillagerProfession.WEAPONSMITH) return "weaponsmith";
+        if (profession == VillagerProfession.TOOLSMITH) return "toolsmith";
+        if (profession == VillagerProfession.BUTCHER) return "butcher";
+        if (profession == VillagerProfession.LEATHERWORKER) return "leatherworker";
+        if (profession == VillagerProfession.MASON) return "mason";
+        if (profession == VillagerProfession.LIBRARIAN) return "librarian";
+        if (profession == VillagerProfession.CARTOGRAPHER) return "cartographer";
+        if (profession == VillagerProfession.CLERIC) return "cleric";
+        if (profession == VillagerProfession.NITWIT) return "nitwit";
+        return "unemployed";
     }
 
     private boolean isPlayerLookingAtVillager(ServerPlayer player, Villager villager, double distanceSquared) {
