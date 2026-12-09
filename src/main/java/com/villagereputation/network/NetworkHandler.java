@@ -10,7 +10,7 @@ import net.minecraftforge.network.PacketDistributor;
 import java.util.Optional;
 
 public final class NetworkHandler {
-    private static final String PROTOCOL = "2";
+    private static final String PROTOCOL = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(VillageReputation.MOD_ID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
