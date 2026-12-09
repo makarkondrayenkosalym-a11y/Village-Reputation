@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VillagerConversationTest {
     @Test
@@ -11,7 +12,7 @@ class VillagerConversationTest {
         assertEquals(7, VillagerConversation.optionCount());
         for (int choice = 0; choice < VillagerConversation.optionCount(); choice++) {
             String line = VillagerConversation.playerLine(choice);
-            assertEquals(false, line == null || line.isBlank(), "Missing player reply " + choice);
+            assertTrue(line != null && !line.isBlank(), "Missing player reply " + choice);
         }
     }
 
