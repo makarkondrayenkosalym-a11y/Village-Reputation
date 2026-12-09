@@ -127,6 +127,14 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Публичные ярмарки, пиры, свадьбы и сезонные праздники теперь запускаются по времени поселения, даже если игрок находится далеко. Обрабатываются только загруженные центры деревень.
 
 
+## Daily routines (1.6 foundation)
+
+- Residents receive a deterministic daily routine state based on Minecraft world time, age group, profession and sociability.
+- Adult routine phases cover morning preparation, profession-specific work periods, village meeting time, leisure, returning home and sleep; children have play and sleep periods.
+- The schedule is an overlay: vanilla villager Brain behaviour still controls actual job-site work, bed use, panic and navigation. This avoids replacing core Minecraft AI and preserves compatibility with existing worlds.
+- The mod's extra family interactions are limited to meeting/leisure and evening home periods; general socializing is limited to meeting/leisure hours.
+- Routine state is stored in each villager's persistent entity data, so it requires no new mandatory SavedData fields and old worlds migrate automatically.
+
 ## Living village simulation (1.5)
 
 - Daily food production uses the saved profession roster: farmers produce bread and wheat, high-diligence farms add vegetables, fishermen add fish, and butchers add meat. Production is capped by settlement population and each stock item is capped.
