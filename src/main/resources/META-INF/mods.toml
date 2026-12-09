@@ -4,10 +4,10 @@ license="MIT"
 
 [[mods]]
 modId="village_reputation"
-version="0.25"
+version="1.0"
 displayName="Village Reputation"
 authors="Village Reputation Team"
-description='''A living village expansion with reputation, gifts, guards, economy, events and restoration.'''
+description='''A living village expansion with resident profiles, named quests, reputation, guards, economy and social life.'''
 
 [[dependencies.village_reputation]]
 modId="forge"
