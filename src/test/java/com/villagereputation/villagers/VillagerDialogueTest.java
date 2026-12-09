@@ -1,8 +1,10 @@
 package com.villagereputation.villagers;
 
 import org.junit.jupiter.api.Test;
+import net.minecraft.world.entity.npc.VillagerProfession;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VillagerDialogueTest {
     @Test
@@ -25,6 +27,34 @@ class VillagerDialogueTest {
                 assertEquals(expected, VillagerDialogue.lineCountForContext(reputation, context),
                         "Missing dialogue lines for " + reputation + "/" + context);
             }
+        }
+    }
+
+    @Test
+    void everyProfessionHasItsOwnConversationLines() {
+        VillagerProfession[] professions = {
+                VillagerProfession.FARMER,
+                VillagerProfession.FISHERMAN,
+                VillagerProfession.SHEPHERD,
+                VillagerProfession.FLETCHER,
+                VillagerProfession.ARMORER,
+                VillagerProfession.WEAPONSMITH,
+                VillagerProfession.TOOLSMITH,
+                VillagerProfession.BUTCHER,
+                VillagerProfession.LEATHERWORKER,
+                VillagerProfession.MASON,
+                VillagerProfession.LIBRARIAN,
+                VillagerProfession.CARTOGRAPHER,
+                VillagerProfession.CLERIC,
+                VillagerProfession.NONE,
+                VillagerProfession.NITWIT
+        };
+
+        for (VillagerProfession profession : professions) {
+            int lines = VillagerDialogue.professionLineCount(profession);
+            int minimum = profession == VillagerProfession.NONE
+                    || profession == VillagerProfession.NITWIT ? 8 : 10;
+            assertTrue(lines >= minimum, "Missing profession dialogue for " + profession);
         }
     }
 
