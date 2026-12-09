@@ -3145,7 +3145,8 @@ public final class VillageSystems {
     private void gatherResidents(ServerLevel level, VillageSavedData.Village village) {
         List<Villager> residents = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
-                resident -> resident.isAlive() && !resident.isBaby());
+                resident -> resident.isAlive() && !resident.isBaby()
+                        && village.containsResident(resident.getUUID()));
         if (residents.size() < 3) return;
         Collections.shuffle(residents, new Random(level.getGameTime() ^ village.id().hashCode()));
         int groupSize = Math.min(residents.size(), 3 + level.random.nextInt(Math.min(3, residents.size() - 2)));
@@ -3165,7 +3166,8 @@ public final class VillageSystems {
     private void gatherChildren(ServerLevel level, VillageSavedData.Village village) {
         List<Villager> children = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
-                child -> child.isAlive() && child.isBaby());
+                child -> child.isAlive() && child.isBaby()
+                        && village.containsResident(child.getUUID()));
         if (children.isEmpty()) return;
         Collections.shuffle(children, new Random(level.getGameTime() ^ village.id().hashCode() ^ 0x51A7L));
         int playmates = Math.min(2, children.size());
@@ -3274,7 +3276,8 @@ public final class VillageSystems {
                     message = "В деревне хороший урожай";
                     AABB farmArea = new AABB(village.center()).inflate(96.0D, 24.0D, 96.0D);
                     List<Villager> farmers = level.getEntitiesOfClass(Villager.class, farmArea,
-                            resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER);
+                            resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER
+                                    && village.containsResident(resident.getUUID()));
                     int averageDiligence = farmers.isEmpty() ? 50
                             : (int) farmers.stream().mapToInt(VillagerPersonality::diligence).average().orElse(50);
                     int harvest = 5 + averageDiligence / 20;
