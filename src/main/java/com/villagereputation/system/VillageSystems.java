@@ -1533,7 +1533,7 @@ public final class VillageSystems {
             data.addNews(village, "Игрок замечен за действием: " + reason);
         }
 
-        if (data.restorationEnabled() && isRestorable(state.getBlock()) && !isMatureCrop(state)) {
+        if (data.restorationEnabled() && VillageRepairManager.isRestorable(state.getBlock()) && !isMatureCrop(state)) {
             village.queueRepair(pos, BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
         }
     }
