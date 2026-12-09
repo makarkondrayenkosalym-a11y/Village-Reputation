@@ -45,8 +45,8 @@ public final class VillageMenuScreen extends Screen {
 
         for (int i = 0; i < TAB_KEYS.length; i++) {
             final int tab = i;
-            Component label = Component.literal(selectedTab == i ? "◆ " : "")
-                    .append(Component.translatable(TAB_KEYS[i]));
+            // The selected tab is highlighted by its gold accent; keep the label itself clean.
+            Component label = Component.translatable(TAB_KEYS[i]);
             addRenderableWidget(stoneButton(label,
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)),
                     left + 8 + i * 68, top + 31, 66, 20,
@@ -166,7 +166,15 @@ public final class VillageMenuScreen extends Screen {
                 graphics.fill(x + 4, y + 1, x + w - 4, y + 2,
                         mixColor(0xFF596572, accent, hoverAmount));
             }
-            renderString(graphics, Minecraft.getInstance().font, text);
+            // Fit every label inside its button so text and glyphs never spill over the edges.
+            net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+            float textWidth = Math.max(1.0F, font.width(getMessage()));
+            float textScale = Math.min(1.0F, (w - 12.0F) / textWidth);
+            graphics.pose().pushPose();
+            graphics.pose().translate(x + w / 2.0F, y + (h - font.lineHeight) / 2.0F, 0.0F);
+            graphics.pose().scale(textScale, 1.0F, 1.0F);
+            graphics.drawCenteredString(font, getMessage(), 0, 0, text);
+            graphics.pose().popPose();
         }
 
         private static int mixColor(int from, int to, float amount) {
