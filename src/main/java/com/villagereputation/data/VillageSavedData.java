@@ -418,6 +418,26 @@ public final class VillageSavedData extends SavedData {
             return List.copyOf(parents);
         }
 
+        public List<UUID> childrenOf(UUID parentId) {
+            if (parentId == null) return List.of();
+            List<UUID> children = new ArrayList<>();
+            for (FamilyLink link : familyLinks.values()) {
+                if (parentId.equals(link.parent)) children.add(link.child);
+            }
+            return List.copyOf(children);
+        }
+
+        public boolean areFamilyMembers(UUID firstId, UUID secondId) {
+            if (firstId == null || secondId == null || firstId.equals(secondId)) return false;
+            List<UUID> firstParents = parentsOf(firstId);
+            List<UUID> secondParents = parentsOf(secondId);
+            if (firstParents.contains(secondId) || secondParents.contains(firstId)) return true;
+            for (UUID parent : firstParents) {
+                if (secondParents.contains(parent)) return true;
+            }
+            return false;
+        }
+
         /** Returns true when the resident is recorded as either a parent or a child. */
         public boolean hasFamily(UUID residentId) {
             if (residentId == null) return false;
