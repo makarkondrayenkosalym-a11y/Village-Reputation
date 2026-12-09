@@ -45,6 +45,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -407,9 +408,14 @@ public final class VillageSystems {
         LivingEntity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel level) || entity.tickCount % 10 != 0) return;
         if (!(entity instanceof Zombie) && !(entity instanceof net.minecraft.world.entity.animal.IronGolem)
-                && !(entity instanceof GuardEntity) && !(entity instanceof Villager)) return;
+                && !(entity instanceof GuardEntity) && !(entity instanceof Villager)
+                && !(entity instanceof WanderingTrader)) return;
 
         VillageSavedData data = VillageSavedData.get(level);
+        if (entity instanceof WanderingTrader trader) {
+            VillageTradeManager.tickCaravan(level, trader);
+            return;
+        }
         if (entity instanceof Zombie zombie) {
             alertVillageOfZombie(level, data, zombie);
             return;
@@ -2065,8 +2071,13 @@ public final class VillageSystems {
     public void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
 
-        VillageSavedData data = VillageSavedData.get(level);
         Entity victim = event.getEntity();
+        if (victim instanceof WanderingTrader trader
+                && trader.getPersistentData().getBoolean("vr_regional_caravan")) {
+            VillageTradeManager.returnCargoOnDeath(level, trader);
+            return;
+        }
+        VillageSavedData data = VillageSavedData.get(level);
         boolean guardKilled = victim instanceof GuardEntity;
         boolean villagerKilled = victim instanceof Villager && !guardKilled;
         if (villagerKilled) {
