@@ -242,6 +242,8 @@ public final class VillageExpansionManager {
                 .map(key -> key.location().getPath()).orElse("plains");
         if (biome.contains("desert")) return "desert";
         if (biome.contains("savanna")) return "savanna";
+        // Snowy taiga villages use the taiga building palette in vanilla.
+        if (biome.contains("snowy_taiga")) return "taiga";
         if (biome.contains("snow") || biome.contains("frozen")) return "snowy";
         if (biome.contains("taiga")) return "taiga";
         return "plains";
