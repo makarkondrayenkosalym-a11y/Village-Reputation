@@ -38,3 +38,6 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Added sibling-aware family recognition through shared parents. Strong family ties encourage evening reunions, but a serious negative relationship still takes precedence.
 - Moved repair queue processing and material sourcing into VillageRepairManager, reducing responsibilities in VillageSystems.
 - Completed caravan traders are discarded after delivery so persistent route NPCs do not accumulate in villages.
+
+- Expanded non-food profession output: masons produce stone bricks, fletchers arrows, blacksmiths iron ingots, leatherworkers leather, shepherds wool, and librarians/cartographers paper. Three paper plus one leather are processed into a book.
+- Food wellbeing now tracks edible production balance separately from stockpile consumption, so stored food buffers shortages without masking an ongoing production deficit.
