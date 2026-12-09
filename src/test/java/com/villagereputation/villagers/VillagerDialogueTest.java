@@ -13,8 +13,8 @@ class VillagerDialogueTest {
             assertTrue(VillagerDialogue.lineCountForReputation(reputation) >= 164,
                     "Unexpectedly short dialogue pack for reputation " + reputation);
         }
-        assertEquals(2527, VillagerDialogue.totalLineCount());
-        assertEquals(1991, VillagerDialogue.uniqueLineCount());
+        assertEquals(2627, VillagerDialogue.totalLineCount());
+        assertEquals(2090, VillagerDialogue.uniqueLineCount());
     }
 
     @Test
@@ -22,11 +22,11 @@ class VillagerDialogueTest {
         int[] representatives = {0, 10, 30, 71, 91};
         String[] contexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault",
                 "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect",
-                "how_are_you", "free_time", "family", "music", "village_gossip", "story"};
+                "how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor"};
         for (int reputation : representatives) {
             for (String context : contexts) {
                 int minimum = "ambient".equals(context) ? 10
-                        : java.util.Set.of("how_are_you", "free_time", "family", "music", "village_gossip", "story").contains(context) ? 20 : 22;
+                        : java.util.Set.of("how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor").contains(context) ? 20 : 22;
                 assertTrue(VillagerDialogue.lineCountForContext(reputation, context) >= minimum,
                         "Missing dialogue lines for " + reputation + "/" + context);
             }
