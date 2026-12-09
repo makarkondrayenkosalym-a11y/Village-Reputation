@@ -326,6 +326,7 @@ public final class VillageSavedData extends SavedData {
         private int safety = 75;
         private int wellbeing = 55;
         private long lastEventDay = -1;
+        private long lastTradeDay = -1L;
         private long nextCommunityEventTick = -1L;
         private long nextRareEventTick = -1L;
         private long nextExpansionTick = -1L;
@@ -472,6 +473,8 @@ public final class VillageSavedData extends SavedData {
         public int wellbeing() { return wellbeing; }
         public long lastEventDay() { return lastEventDay; }
         public void setLastEventDay(long day) { lastEventDay = day; }
+        public long lastTradeDay() { return lastTradeDay; }
+        public void setLastTradeDay(long day) { lastTradeDay = day; }
         public long nextCommunityEventTick() { return nextCommunityEventTick; }
         public void setNextCommunityEventTick(long tick) { nextCommunityEventTick = tick; }
         public long nextRareEventTick() { return nextRareEventTick; }
@@ -695,6 +698,7 @@ public final class VillageSavedData extends SavedData {
             tag.putInt("safety", safety);
             tag.putInt("wellbeing", wellbeing);
             tag.putLong("lastEventDay", lastEventDay);
+            tag.putLong("lastTradeDay", lastTradeDay);
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
             tag.putLong("nextExpansionTick", nextExpansionTick);
@@ -825,6 +829,7 @@ public final class VillageSavedData extends SavedData {
             village.safety = clamp(tag.getInt("safety"), 0, 100);
             village.wellbeing = clamp(tag.getInt("wellbeing"), 0, 100);
             village.lastEventDay = tag.getLong("lastEventDay");
+            village.lastTradeDay = tag.contains("lastTradeDay") ? tag.getLong("lastTradeDay") : -1L;
             village.nextCommunityEventTick = tag.contains("nextCommunityEventTick")
                     ? tag.getLong("nextCommunityEventTick") : -1L;
             village.nextRareEventTick = tag.contains("nextRareEventTick")
