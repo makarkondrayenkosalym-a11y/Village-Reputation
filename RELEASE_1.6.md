@@ -21,3 +21,13 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 
 - Added unit tests for schedule boundaries, day wrapping, profession task mapping, child routines and social/family time windows.
 - GitHub Actions clean build is the authoritative compile/test check. In-world Minecraft testing must still be performed separately.
+
+## Additional simulation and safety fixes
+
+- Evening family interactions can reunite close relatives over a wider radius while keeping ordinary social interactions local.
+- Daily economy processing and public events now happen during meeting hours; informal gatherings happen during leisure time rather than the work shift.
+- Raw wheat is converted to bread in groups of three before consumption; wheat is no longer treated as ready-to-eat food.
+- Guard patrol destinations are checked for loaded chunks and safe surface positions.
+- Repair cleanup marks invalid queue entries as saved, skips unloaded chunks during material searches, and does not take supplies from another settlement's residents.
+- Villager-related trade, assault, birth and protection events resolve against the registered settlement where possible; resident-to-village resolution also checks the current dimension.
+- Extracted routine state handling into VillagerScheduleManager as the first step in separating responsibilities from VillageSystems.
