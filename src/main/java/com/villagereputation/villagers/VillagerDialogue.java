@@ -60,7 +60,7 @@ public final class VillagerDialogue {
             }
 
             String[] requiredTiers = {"enemy", "hostile", "neutral", "friendly", "hero"};
-            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help"};
+            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help", "self_defense"};
             for (String tier : requiredTiers) {
                 Map<String, List<String>> contexts = result.get(tier);
                 if (contexts == null) throw new IllegalStateException("Missing dialogue tier: " + tier);
@@ -157,7 +157,7 @@ public final class VillagerDialogue {
     /** Muted everyday speech; urgent reactions stay easy to notice. */
     public static String colorForContext(String context) {
         return switch (context) {
-            case "help" -> "§a";
+            case "help", "self_defense" -> "§a";
             case "building" -> "§e";
             case "theft", "assault" -> "§c";
             default -> "§7";
