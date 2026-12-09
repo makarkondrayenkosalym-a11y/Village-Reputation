@@ -139,6 +139,7 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Wheat is treated as a raw ingredient: complete groups of three are processed into bread before daily food consumption, rather than counting raw wheat as ready-to-eat food.
 - Guard patrol destinations are selected on loaded, dry surface blocks; repair material searches skip unloaded chunks and only use inventories belonging to the same settlement.
 - Villager trade, assault, birth and nearby-monster protection checks now prefer the resident's registered settlement and avoid cross-dimension or cross-village attribution.
+- Once per Minecraft day, nearby loaded settlements can redistribute up to two surplus goods along a short regional route. Transfers preserve source reserves, respect destination demand and move existing stock only; the caravan is currently simulated in settlement data/news rather than spawned as a separate entity.
 
 ## Living village simulation (1.5)
 
