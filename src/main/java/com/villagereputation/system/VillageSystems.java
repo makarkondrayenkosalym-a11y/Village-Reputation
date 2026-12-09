@@ -3394,13 +3394,23 @@ public final class VillageSystems {
             village.addStock("minecraft:carrot", 1);
         }
 
+        // Wheat is a raw ingredient, not a ready-to-eat ration. Convert only complete
+        // groups of three and respect the shared bread stock cap before consuming wheat.
+        int breadCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:bread");
+        int processedLoaves = Math.min(breadCapacity,
+                VillageEconomyPolicy.breadFromWheat(village.stock("minecraft:wheat")));
+        if (processedLoaves > 0) {
+            village.consumeStock("minecraft:wheat", processedLoaves * 3);
+            village.addStock("minecraft:bread", processedLoaves);
+        }
+
         int required = VillageEconomyPolicy.dailyFoodRequired(population);
         int consumed = 0;
         String[] foodItems = {
                 "minecraft:bread", "minecraft:carrot", "minecraft:potato",
-                "minecraft:beetroot", "minecraft:wheat", "minecraft:apple",
-                "minecraft:cod", "minecraft:salmon", "minecraft:beef",
-                "minecraft:porkchop", "minecraft:mutton", "minecraft:rabbit"
+                "minecraft:beetroot", "minecraft:apple", "minecraft:cod",
+                "minecraft:salmon", "minecraft:beef", "minecraft:porkchop",
+                "minecraft:mutton", "minecraft:rabbit"
         };
         for (String itemId : foodItems) {
             while (consumed < required && village.consumeStock(itemId, 1)) consumed++;
