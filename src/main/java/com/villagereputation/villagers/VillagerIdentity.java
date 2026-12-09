@@ -124,6 +124,34 @@ public final class VillagerIdentity {
         return villager.getPersistentData().getString("vr_identity_quirk");
     }
 
+    public static double ambientSpeechChance(Villager villager) {
+        return switch (trait(villager)) {
+            case "общительный" -> 0.24D;
+            case "любознательный" -> 0.16D;
+            case "добродушный" -> 0.14D;
+            case "спокойный" -> 0.05D;
+            case "деловой" -> 0.035D;
+            case "серьёзный" -> 0.02D;
+            case "ворчливый" -> 0.015D;
+            case "осторожный" -> 0.008D;
+            default -> 0.04D;
+        };
+    }
+
+    public static long ambientCooldownTicks(Villager villager) {
+        return switch (trait(villager)) {
+            case "общительный" -> 20L * 50L;
+            case "любознательный" -> 20L * 80L;
+            case "добродушный" -> 20L * 90L;
+            case "спокойный" -> 20L * 150L;
+            case "деловой" -> 20L * 180L;
+            case "ворчливый" -> 20L * 210L;
+            case "серьёзный" -> 20L * 240L;
+            case "осторожный" -> 20L * 300L;
+            default -> 20L * 120L;
+        };
+    }
+
     public static int socialBonus(Villager villager) {
         return switch (trait(villager)) {
             case "общительный" -> 12;

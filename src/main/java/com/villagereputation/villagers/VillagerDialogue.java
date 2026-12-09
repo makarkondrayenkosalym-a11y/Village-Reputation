@@ -47,10 +47,11 @@ public final class VillagerDialogue {
                         String phrase = element.getAsString().trim();
                         if (!phrase.isEmpty()) phrases.add(phrase);
                     }
-                    if (phrases.size() < MINIMUM_LINES_PER_CONTEXT) {
+                    int minimum = "ambient".equals(contextEntry.getKey()) ? 10 : MINIMUM_LINES_PER_CONTEXT;
+                    if (phrases.size() < minimum) {
                         throw new IllegalStateException("Dialogue pack " + tierEntry.getKey() + "."
                                 + contextEntry.getKey() + " has " + phrases.size()
-                                + " lines; expected at least " + MINIMUM_LINES_PER_CONTEXT);
+                                + " lines; expected at least " + minimum);
                     }
                     contextLines.put(contextEntry.getKey(), Collections.unmodifiableList(phrases));
                 }
@@ -58,7 +59,7 @@ public final class VillagerDialogue {
             }
 
             String[] requiredTiers = {"enemy", "hostile", "neutral", "friendly", "hero"};
-            String[] requiredContexts = {"greeting", "building", "gift", "trade", "theft", "assault", "help"};
+            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help"};
             for (String tier : requiredTiers) {
                 Map<String, List<String>> contexts = result.get(tier);
                 if (contexts == null) throw new IllegalStateException("Missing dialogue tier: " + tier);

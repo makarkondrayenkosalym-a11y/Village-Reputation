@@ -9,19 +9,20 @@ class VillagerDialogueTest {
     void everyReputationBandHasMoreThanOneHundredAndFiftyLines() {
         int[] representatives = {0, 10, 30, 71, 91};
         for (int reputation : representatives) {
-            assertEquals(154, VillagerDialogue.lineCountForReputation(reputation),
+            assertEquals(164, VillagerDialogue.lineCountForReputation(reputation),
                     "Unexpected dialogue count for reputation " + reputation);
         }
-        assertEquals(770, VillagerDialogue.totalLineCount());
+        assertEquals(820, VillagerDialogue.totalLineCount());
     }
 
     @Test
     void everyBandHasTwentyTwoLinesForEachGameplayContext() {
         int[] representatives = {0, 10, 30, 71, 91};
-        String[] contexts = {"greeting", "building", "gift", "trade", "theft", "assault", "help"};
+        String[] contexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help"};
         for (int reputation : representatives) {
             for (String context : contexts) {
-                assertEquals(22, VillagerDialogue.lineCountForContext(reputation, context),
+                int expected = "ambient".equals(context) ? 10 : 22;
+                assertEquals(expected, VillagerDialogue.lineCountForContext(reputation, context),
                         "Missing dialogue lines for " + reputation + "/" + context);
             }
         }
