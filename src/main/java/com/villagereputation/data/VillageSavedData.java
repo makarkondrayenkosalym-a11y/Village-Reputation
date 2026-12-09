@@ -51,11 +51,14 @@ public final class VillageSavedData extends SavedData {
     public Village villageForVillager(Villager villager) {
         if (villager == null) return null;
         CompoundTag tag = villager.getPersistentData();
+        String dimension = villager.level().dimension().location().toString();
         String savedId = tag.getString("vr_village_id");
         Village village = savedId.isBlank() ? null : villages.get(savedId);
-        if (village != null && village.containsResident(villager.getUUID())) return village;
+        if (village != null && village.dimension().equals(dimension)
+                && village.containsResident(villager.getUUID())) return village;
 
         village = findVillageForResident(villager.getUUID());
+        if (village != null && !village.dimension().equals(dimension)) return null;
         if (village != null) tag.putString("vr_village_id", village.id());
         return village;
     }
