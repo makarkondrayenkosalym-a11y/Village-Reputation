@@ -257,7 +257,7 @@ public final class VillagerConversation {
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
             }
             case 10 -> {
-                String response = VillagerDialogue.pickConversation(level.random, personalReputation, "village_gossip");
+                String response = VillagerDialogue.pickConversation(level.random, personalReputation, "rumor");
                 if (response == null) response = "Слышал кое-что, но пока не уверен.";
                 say(player, villager, "§e" + response);
             }
