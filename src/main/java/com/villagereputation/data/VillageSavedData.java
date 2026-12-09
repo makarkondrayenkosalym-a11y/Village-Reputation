@@ -264,6 +264,7 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
         private final Map<UUID, TradeUsage> tradeUsage = new HashMap<>();
+        private final Set<UUID> buildingPermits = new LinkedHashSet<>();
         private final Map<String, Integer> stock = new LinkedHashMap<>();
         private final Map<String, Integer> relationships = new LinkedHashMap<>();
         private final Map<String, FamilyLink> familyLinks = new LinkedHashMap<>();
@@ -462,6 +463,14 @@ public final class VillageSavedData extends SavedData {
             return entry == null ? 50 : entry.score;
         }
 
+        public boolean hasBuildingPermit(UUID playerId) {
+            return playerId != null && buildingPermits.contains(playerId);
+        }
+
+        public boolean grantBuildingPermit(UUID playerId) {
+            return playerId != null && buildingPermits.add(playerId);
+        }
+
         public void addStock(String itemId, int amount) {
             if (amount > 0) stock.merge(itemId, amount, Integer::sum);
         }
@@ -537,6 +546,11 @@ public final class VillageSavedData extends SavedData {
             tag.putLong("nextExpansionTick", nextExpansionTick);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
+            ListTag buildingPermitsTag = new ListTag();
+            for (UUID playerId : buildingPermits) {
+                buildingPermitsTag.add(StringTag.valueOf(playerId.toString()));
+            }
+            tag.put("buildingPermits", buildingPermitsTag);
             ListTag expandedBuildingsTag = new ListTag();
             for (BlockPos building : expandedBuildings) {
                 expandedBuildingsTag.add(LongTag.valueOf(building.asLong()));
@@ -665,6 +679,11 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextExpansionTick") : -1L;
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
+            ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);
+            for (int i = 0; i < buildingPermitsTag.size(); i++) {
+                try { village.buildingPermits.add(UUID.fromString(buildingPermitsTag.getString(i))); }
+                catch (IllegalArgumentException ignored) {}
+            }
             ListTag expandedBuildingsTag = tag.getList("expandedBuildings", Tag.TAG_LONG);
             for (int i = 0; i < expandedBuildingsTag.size(); i++) {
                 village.expandedBuildings.add(BlockPos.of(((LongTag) expandedBuildingsTag.get(i)).getAsLong()));
