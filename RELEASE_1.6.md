@@ -31,3 +31,6 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Repair cleanup marks invalid queue entries as saved, skips unloaded chunks during material searches, and does not take supplies from another settlement's residents.
 - Villager-related trade, assault, birth and protection events resolve against the registered settlement where possible; resident-to-village resolution also checks the current dimension.
 - Extracted routine state handling into VillagerScheduleManager as the first step in separating responsibilities from VillageSystems.
+
+- Added daily regional stock transfers between nearby loaded settlements. Transfers preserve a source reserve, respect destination demand, move at most two goods per settlement per day and never create items. This is currently an abstract logistics simulation reported in village news, not a physical caravan entity.
+- Added pure transfer-policy tests for reserves, demand caps, balancing and invalid inputs.
