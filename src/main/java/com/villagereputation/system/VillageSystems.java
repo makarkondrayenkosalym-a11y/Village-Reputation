@@ -15,6 +15,7 @@ import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
+import com.villagereputation.villagers.VillagerConversation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -2728,29 +2729,6 @@ public final class VillageSystems {
             }
         }
 
-        // A quick second conversation click opens a little more resident interaction.
-        // Shift-click remains reserved for the existing delivery/order interactions.
-        if (!player.isCrouching()) {
-            String secondTalkKey = "vr_second_talk_" + player.getUUID();
-            long previousTalk = villagerTag.getLong(secondTalkKey);
-            long now = level.getGameTime();
-            if (previousTalk > 0L && now - previousTalk <= 20L * 30L) {
-                villagerTag.remove(secondTalkKey);
-                if (level.random.nextInt(3) == 0
-                        && VillageEventManager.offerConversationQuest(player, villager, village)) {
-                    return;
-                }
-                if (level.random.nextInt(5) == 0
-                        && offerSmallResidentGift(level, villager, player)) {
-                    return;
-                }
-                sendVillagerDialogue(level, villager, player,
-                        village.getReputation(player.getUUID()), "ambient", 20L * 8L);
-                return;
-            }
-            villagerTag.putLong(secondTalkKey, now);
-        }
-
         // A person-search assignment is completed by right-clicking the exact resident.
         if ("find".equals(tag.getString("vr_order_type"))
                 && village.id().equals(tag.getString("vr_order_village"))
@@ -2762,7 +2740,14 @@ public final class VillageSystems {
             return;
         }
 
-        if (!player.isCrouching()) return;
+        if (!player.isCrouching()) {
+            // Ordinary right-click starts a real conversation instead of silently
+            // opening the vanilla trade screen. Trading remains available as a dialogue choice.
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            VillagerConversation.open(player, villager, village);
+            return;
+        }
 
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
