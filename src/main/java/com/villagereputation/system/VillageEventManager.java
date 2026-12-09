@@ -75,6 +75,35 @@ public final class VillageEventManager {
     }
 
     @SubscribeEvent
+    public void onRightClickQuestTarget(PlayerInteractEvent.EntityInteract event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || player.level().isClientSide
+                || event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
+
+        var tag = player.getPersistentData();
+        String type = tag.getString("vr_event_type");
+        if (!List.of("cat", "lost_villager").contains(type)
+                || !tag.hasUUID("vr_event_target")
+                || !tag.getUUID("vr_event_target").equals(event.getTarget().getUUID())) return;
+
+        ServerLevel level = player.serverLevel();
+        if (!event.getTarget().isAlive()) return;
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
+        if (village == null || !village.dimension().equals(level.dimension().location().toString())) return;
+
+        if ("cat".equals(type) && event.getTarget() instanceof Cat) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            finish(player, level, data, 3, "Ты нашёл пропавшую кошку и вернул её хозяину");
+        } else if ("lost_villager".equals(type) && event.getTarget() instanceof Villager) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            finish(player, level, data, 3, "Ты нашёл пропавшего жителя");
+        }
+    }
+
+    @SubscribeEvent
     public void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || !(event.getLevel() instanceof ServerLevel level)
@@ -464,9 +493,11 @@ public final class VillageEventManager {
             player.sendSystemMessage(Component.literal("§e[Сдать предметы]").withStyle(s -> s.withUnderlined(true)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent deliver"))));
         } else if ("cat".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Кошка будет идти за тобой. Вернись с ней к жителю."));
-        } else if ("lost_villager".equals(type) || "missing_trader".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Найди его и проводи обратно в деревню."));
+            player.sendSystemMessage(Component.literal("§7Найди пропавшую кошку и нажми ПКМ по ней — задание выполнится."));
+        } else if ("lost_villager".equals(type)) {
+            player.sendSystemMessage(Component.literal("§7Найди пропавшего жителя и нажми ПКМ по нему — он будет найден."));
+        } else if ("missing_trader".equals(type)) {
+            player.sendSystemMessage(Component.literal("§7Найди торговца и проводи его обратно в деревню."));
         } else if ("fire".equals(type)) {
             player.sendSystemMessage(Component.literal("§7Используй ведро воды на отмеченном костре."));
         } else if ("raid".equals(type)) {
@@ -507,12 +538,9 @@ public final class VillageEventManager {
                     3, 0.16D, 0.08D, 0.16D, 0.0D);
         }
 
-        if ("cat".equals(type) && target instanceof Cat cat && requester != null && cat.distanceToSqr(requester) <= 25.0D) {
-            cat.setOwnerUUID(null); cat.setTame(false); cat.setOrderedToSit(true);
-            finish(player, level, data, 5, "Ты вернул кошку её хозяину");
-            return;
-        }
-        if (List.of("lost_villager", "missing_trader", "traveler").contains(type) && target instanceof Mob mob) {
+        // Cat and missing-resident requests are completed by right-clicking the exact target.
+        if ("cat".equals(type) || "lost_villager".equals(type)) return;
+        if (List.of("missing_trader", "traveler").contains(type) && target instanceof Mob mob) {
             if (tag.getInt("vr_event_stage") == 0 && mob.distanceToSqr(player) <= 100.0D) {
                 tag.putInt("vr_event_stage", 1);
                 player.sendSystemMessage(Component.literal("§aТы нашёл его! Теперь проводи обратно к деревне."));
