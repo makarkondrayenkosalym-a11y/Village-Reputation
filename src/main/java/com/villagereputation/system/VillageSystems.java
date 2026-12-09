@@ -1341,6 +1341,9 @@ public final class VillageSystems {
         if (village == null) village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
         if (village == null) return;
         VillageSavedData.Village secondParentVillage = data.villageForVillager(parentB);
+        if (secondParentVillage == null) {
+            secondParentVillage = data.findNearest(level.dimension(), parentB.blockPosition(), data.villageRadius());
+        }
         if (secondParentVillage != null && !village.id().equals(secondParentVillage.id())) return;
         VillagerLifecycle.initializeNewborn(child, level.getGameTime());
         data.updateResidentAge(village, child.getUUID(), 0);
