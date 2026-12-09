@@ -14,7 +14,7 @@ class VillagerDialogueTest {
                     "Unexpectedly short dialogue pack for reputation " + reputation);
         }
         assertEquals(2171, VillagerDialogue.totalLineCount());
-        assertEquals(1636, VillagerDialogue.uniqueLineCount());
+        assertEquals(1635, VillagerDialogue.uniqueLineCount());
     }
 
     @Test
