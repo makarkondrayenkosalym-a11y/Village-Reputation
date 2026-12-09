@@ -64,7 +64,7 @@ public final class VillagerDialogue {
             }
 
             String[] requiredTiers = {"enemy", "hostile", "neutral", "friendly", "hero"};
-            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect", "how_are_you", "free_time", "family", "music", "village_gossip", "story"};
+            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect", "how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor"};
             for (String tier : requiredTiers) {
                 Map<String, List<String>> contexts = result.get(tier);
                 if (contexts == null) throw new IllegalStateException("Missing dialogue tier: " + tier);
@@ -155,7 +155,7 @@ public final class VillagerDialogue {
 
     private static boolean isConversationContext(String context) {
         return switch (context) {
-            case "how_are_you", "free_time", "family", "music", "village_gossip", "story" -> true;
+            case "how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor" -> true;
             default -> false;
         };
     }
