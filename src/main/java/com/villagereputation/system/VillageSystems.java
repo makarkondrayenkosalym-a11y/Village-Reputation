@@ -291,8 +291,12 @@ public final class VillageSystems {
         if (villager.isBaby()) return;
         if (!VillagerSchedulePolicy.allowsFamilyInteraction(level.getDayTime())) return;
         processPartnerBehavior(level, data, village, villager);
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        // During the evening home period, close family members can find each other
+        // from farther away; ordinary acquaintances still use the short social radius.
+        double interactionRadius = timeOfDay >= 18000L && timeOfDay < 22000L ? 12.0D : 6.0D;
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
-                villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
+                villager.getBoundingBox().inflate(interactionRadius, 3.0D, interactionRadius),
                 other -> other != villager && other.isAlive()
                         && village.containsResident(other.getUUID()));
         if (neighbors.isEmpty()) return;
@@ -304,6 +308,7 @@ public final class VillageSystems {
             // strongly bonded resident should approach and check on them.
             if (other.isBaby() && !RelationshipPolicy.shouldApproach(relation)) continue;
             double distance = villager.distanceToSqr(other);
+            if (distance > 36.0D && relation < 75) continue;
             if (RelationshipPolicy.shouldAvoid(relation)) {
                 if (distance <= 36.0D && villager.getNavigation().isDone()) {
                     double dx = villager.getX() - other.getX();
