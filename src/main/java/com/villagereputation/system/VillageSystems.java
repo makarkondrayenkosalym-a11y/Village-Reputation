@@ -3401,6 +3401,7 @@ public final class VillageSystems {
                                      VillageSavedData data) {
         int population = village.population();
         if (population <= 0) return;
+
         int farmers = village.professionCount("minecraft:farmer");
         int fishermen = village.professionCount("minecraft:fisherman");
         int butchers = village.professionCount("minecraft:butcher");
@@ -3414,13 +3415,40 @@ public final class VillageSystems {
                 population, farmers, fishermen + butchers, diligence);
 
         int remaining = production;
-        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:bread", 1);
-        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:wheat", 1);
-        for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) village.addStock("minecraft:cod", 1);
-        for (int i = 0; i < butchers && remaining > 0; i++, remaining--) village.addStock("minecraft:beef", 1);
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:bread", 1);
+        }
+        int wheatBeforeProduction = village.stock("minecraft:wheat");
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:wheat", 1);
+        }
+        int wheatAdded = Math.max(0, village.stock("minecraft:wheat") - wheatBeforeProduction);
+        for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:cod", 1);
+        }
+        for (int i = 0; i < butchers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:beef", 1);
+        }
         for (int i = 0; i < farmers && remaining > 0 && diligence >= 75; i++, remaining--) {
             village.addStock("minecraft:carrot", 1);
         }
+
+        // Other professions produce trade goods as well as food specialists producing rations.
+        int masons = village.professionCount("minecraft:mason");
+        int fletchers = village.professionCount("minecraft:fletcher");
+        int blacksmiths = village.professionCount("minecraft:armorer")
+                + village.professionCount("minecraft:toolsmith")
+                + village.professionCount("minecraft:weaponsmith");
+        int leatherworkers = village.professionCount("minecraft:leatherworker");
+        int shepherds = village.professionCount("minecraft:shepherd");
+        int paperWorkers = village.professionCount("minecraft:librarian")
+                + village.professionCount("minecraft:cartographer");
+        village.addStock("minecraft:stone_bricks", masons);
+        village.addStock("minecraft:arrow", fletchers * 2);
+        village.addStock("minecraft:iron_ingot", blacksmiths);
+        village.addStock("minecraft:leather", leatherworkers);
+        village.addStock("minecraft:white_wool", shepherds);
+        village.addStock("minecraft:paper", paperWorkers);
 
         // Wheat is a raw ingredient, not a ready-to-eat ration. Convert only complete
         // groups of three and respect the shared bread stock cap before consuming wheat.
@@ -3432,6 +3460,24 @@ public final class VillageSystems {
             village.addStock("minecraft:bread", processedLoaves);
         }
 
+        // Books are crafted from three paper and one leather; unused materials remain in stock.
+        int bookCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:book");
+        int processedBooks = Math.min(bookCapacity,
+                VillageEconomyPolicy.booksFromMaterials(
+                        village.stock("minecraft:paper"), village.stock("minecraft:leather")));
+        if (processedBooks > 0) {
+            boolean paperRemoved = village.consumeStock("minecraft:paper", processedBooks * 3);
+            boolean leatherRemoved = paperRemoved
+                    && village.consumeStock("minecraft:leather", processedBooks);
+            if (paperRemoved && leatherRemoved) {
+                village.addStock("minecraft:book", processedBooks);
+            } else if (paperRemoved) {
+                village.addStock("minecraft:paper", processedBooks * 3);
+            }
+        }
+
+        // Only processed wheat counts as ready food in the daily production balance.
+        int edibleProduction = Math.max(0, production - wheatAdded + processedLoaves);
         int required = VillageEconomyPolicy.dailyFoodRequired(population);
         int consumed = 0;
         String[] foodItems = {
@@ -3446,16 +3492,11 @@ public final class VillageSystems {
         }
 
         int previousFood = village.food();
-        if (consumed >= required) {
-            int surplus = production - required;
-            village.adjustEconomy(surplus >= 2 ? 4 : 2, 0, 0, surplus >= 2 ? 2 : 1);
-        } else {
-            int shortage = required - consumed;
-            village.adjustEconomy(-Math.min(18, shortage * 6), -Math.min(3, shortage),
-                    0, -Math.min(15, shortage * 5));
-            if (previousFood >= 25 && village.food() < 25) {
-                data.addNews(village, "В деревне заканчиваются запасы еды");
-            }
+        VillageEconomyPolicy.FoodOutcome outcome =
+                VillageEconomyPolicy.dailyFoodOutcome(edibleProduction, required, consumed);
+        village.adjustEconomy(outcome.foodDelta(), outcome.wealthDelta(), 0, outcome.wellbeingDelta());
+        if (consumed < required && previousFood >= 25 && village.food() < 25) {
+            data.addNews(village, "В деревне заканчиваются запасы еды");
         }
         data.markChanged();
     }
