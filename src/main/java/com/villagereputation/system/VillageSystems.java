@@ -821,7 +821,7 @@ public final class VillageSystems {
         if (phrase == null) return false;
         tag.putLong(key, now + Math.max(20L, cooldownTicks));
         player.sendSystemMessage(Component.literal(
-                VillagerDialogue.colorFor(reputation) + villager.getName().getString() + ": " + phrase));
+                VillagerDialogue.colorForContext(context) + villager.getName().getString() + ": " + phrase));
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
         if (reputation < 30) {
