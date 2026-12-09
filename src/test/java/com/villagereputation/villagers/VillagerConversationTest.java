@@ -1,0 +1,29 @@
+package com.villagereputation.villagers;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+class VillagerConversationTest {
+    @Test
+    void everyPlayerReplyHasAReadableLine() {
+        assertEquals(7, VillagerConversation.optionCount());
+        for (int choice = 0; choice < VillagerConversation.optionCount(); choice++) {
+            String line = VillagerConversation.playerLine(choice);
+            assertEquals(false, line == null || line.isBlank(), "Missing player reply " + choice);
+        }
+    }
+
+    @Test
+    void invalidReplyIndexesAreRejected() {
+        assertNull(VillagerConversation.playerLine(-1));
+        assertNull(VillagerConversation.playerLine(7));
+    }
+
+    @Test
+    void conversationIncludesExplicitHelpAndTradeChoices() {
+        assertEquals("Нужна ли помощь?", VillagerConversation.playerLine(3));
+        assertEquals("Давай поторгуем.", VillagerConversation.playerLine(4));
+    }
+}
