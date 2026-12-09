@@ -1030,8 +1030,10 @@ public final class VillageSystems {
             phrase += " " + VillagerIdentity.personalDetail(villager);
         }
         tag.putLong(key, now + Math.max(20L, cooldownTicks));
+        String speaker = villager.getPersistentData().getBoolean("vr_mayor")
+                ? "★ Мэр " + VillagerIdentity.name(villager) : VillagerIdentity.name(villager);
         player.sendSystemMessage(Component.literal(
-                VillagerDialogue.colorForContext(context) + VillagerIdentity.name(villager) + ": " + phrase));
+                VillagerDialogue.colorForContext(context) + speaker + ": " + phrase));
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
         if (reputation < 30) {
@@ -1855,6 +1857,9 @@ public final class VillageSystems {
                             partner.playSound(SoundEvents.VILLAGER_NO, 0.8F, 0.75F);
                         }
                         data.addNews(village, "Супруг или супруга жителя погиб(ла); семья скорбит");
+                    }
+                    if (village.clearMayor(deceased.getUUID())) {
+                        data.addNews(village, "В деревне временно нет мэра; жители выберут нового");
                     }
                     data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID());
                     village.adjustEconomy(0, -1, -4, -3);
@@ -3132,6 +3137,19 @@ public final class VillageSystems {
         private int blocksPlaced;
         private BuildBurst(long startedAt) {
             this.startedAt = startedAt;
+        }
+    }
+
+    private static final class VillagerExchange {
+        private final Item requested;
+        private final int requestedAmount;
+        private final Item reward;
+        private final int rewardAmount;
+        private VillagerExchange(Item requested, int requestedAmount, Item reward, int rewardAmount) {
+            this.requested = requested;
+            this.requestedAmount = requestedAmount;
+            this.reward = reward;
+            this.rewardAmount = rewardAmount;
         }
     }
 }
