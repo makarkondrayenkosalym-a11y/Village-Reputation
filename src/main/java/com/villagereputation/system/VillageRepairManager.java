@@ -53,7 +53,7 @@ public final class VillageRepairManager {
             }
 
             if (!village.consumeStock(entry.blockId, 1)
-                    && !withdrawFromNearbyContainer(level, village, entry.pos, entry.blockId)) continue;
+                    && !withdrawFromNearbyContainer(level, data, village, entry.pos, entry.blockId)) continue;
             level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
             village.removeRepair(entry);
             data.markChanged();
@@ -63,7 +63,7 @@ public final class VillageRepairManager {
         }
     }
 
-    private static boolean withdrawFromNearbyContainer(ServerLevel level,
+    private static boolean withdrawFromNearbyContainer(ServerLevel level, VillageSavedData data,
                                                         VillageSavedData.Village village,
                                                         BlockPos repairPos, String itemId) {
         ResourceLocation resource = ResourceLocation.tryParse(itemId);
@@ -76,6 +76,7 @@ public final class VillageRepairManager {
                 for (int z = -8; z <= 8; z++) {
                     BlockPos chestPos = repairPos.offset(x, y, z);
                     if (!level.hasChunkAt(chestPos)
+                            || data.findNearest(level.dimension(), chestPos, data.villageRadius()) != village
                             || !(level.getBlockEntity(chestPos) instanceof Container container)
                             || !nearVillageAnchor(level, chestPos, 8)) continue;
                     for (int slot = 0; slot < container.getContainerSize(); slot++) {
