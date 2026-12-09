@@ -3325,6 +3325,7 @@ public final class VillageSystems {
             village.setLastEventDay(day);
             data.markChanged();
             advanceDailyEconomy(level, village, data);
+            VillageTradeManager.processDailyTrade(level, data, village);
             if (!data.eventsEnabled() || level.random.nextFloat() > 0.34F) continue;
 
             String message;
