@@ -27,9 +27,9 @@ import java.util.Optional;
  * Only loaded, flat, natural terrain is considered; the manager never force-loads chunks.
  */
 public final class VillageExpansionManager {
-    private static final int MAX_ADDITIONAL_BUILDINGS = 8;
-    private static final long EXPANSION_INTERVAL = 24_000L;
-    private static final int PLACEMENT_ATTEMPTS = 24;
+    private static final int MAX_ADDITIONAL_BUILDINGS = 14;
+    private static final long EXPANSION_INTERVAL = 6_000L;
+    private static final int PLACEMENT_ATTEMPTS = 40;
 
     private static final List<String> PLAINS = List.of(
             "plains_small_house_1", "plains_small_house_2", "plains_small_house_3",
@@ -96,9 +96,16 @@ public final class VillageExpansionManager {
             data.markChanged();
             return false;
         }
+        // Migrate old worlds whose saved timer still points to the former
+        // 24,000-tick schedule before applying the ordinary wait check.
+        if (next - now > EXPANSION_INTERVAL) {
+            village.setNextExpansionTick(now + 100L);
+            data.markChanged();
+            return false;
+        }
         if (now < next) return false;
 
-        // A failed attempt is retried the next Minecraft day, not every villager tick.
+        // Failed placement is retried after five in-game minutes, not every tick.
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
         data.markChanged();
 
@@ -116,8 +123,16 @@ public final class VillageExpansionManager {
         List<String> choices = templatesFor(biome);
         if (choices.isEmpty()) return false;
 
-        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
-            String name = choices.get(level.random.nextInt(choices.size()));
+        // Prefer a template that this village has not used before. This makes
+        // expansion visually varied instead of repeating the same small house.
+        List<String> availableChoices = new java.util.ArrayList<>();
+        for (String choice : choices) {
+            if (!village.hasExpandedBuildingTemplate(choice)) availableChoices.add(choice);
+        }
+        if (availableChoices.isEmpty()) availableChoices.addAll(choices);
+
+        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS && !availableChoices.isEmpty(); attempt++) {
+            String name = availableChoices.remove(level.random.nextInt(availableChoices.size()));
             ResourceLocation id = new ResourceLocation("minecraft",
                     "village/" + biome + "/houses/" + name);
             Optional<StructureTemplate> optional = level.getStructureManager().get(id);
@@ -167,7 +182,7 @@ public final class VillageExpansionManager {
                 continue;
             }
 
-            village.recordExpandedBuilding(buildingCenter);
+            village.recordExpandedBuilding(buildingCenter, name);
             extendPath(level, village.center(), buildingCenter);
             return true;
         }

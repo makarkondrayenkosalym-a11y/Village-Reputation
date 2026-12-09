@@ -164,14 +164,13 @@ public final class VillageSystems {
         guardCheckTicks.put(checkKey, now);
 
         int population = village.population();
-        int desired = population < 2 ? 1
-                : population <= 6 ? 2
-                : population <= 12 ? 3
-                : population <= 20 ? 4 : ModConfig.GUARD_LIMIT.get();
-        desired = Math.min(desired, ModConfig.GUARD_LIMIT.get());
+        int desired = Math.min(VillageGrowthPolicy.desiredGuards(population),
+                ModConfig.GUARD_LIMIT.get());
 
         AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
-        int existing = level.getEntitiesOfClass(GuardEntity.class, villageArea, GuardEntity::isAlive).size();
+        int existing = level.getEntitiesOfClass(GuardEntity.class, villageArea,
+                guard -> guard.isAlive()
+                        && village.id().equals(guard.getPersistentData().getString("vr_village_id"))).size();
         for (int index = existing; index < desired; index++) {
             boolean archer = Math.floorMod(village.id().hashCode() + index, 3) == 0;
             BlockPos spawnPos = findGuardSpawnPosition(level, village.center());
@@ -2039,9 +2038,11 @@ public final class VillageSystems {
                                          VillageSavedData.Village village) {
         String key = level.dimension().location() + ":" + village.id();
         long now = level.getGameTime();
-        // Recheck once per Minecraft day. A small batch makes growth visible without
-        // flooding the village or creating a large burst of entities in one tick.
-        if (now - residentCheckTicks.getOrDefault(key, now - 24000L) < 24000L) return;
+        // Recheck every five in-game minutes. Growth is still batched to avoid
+        // creating a large burst of villagers in one tick.
+        if (now - residentCheckTicks.getOrDefault(key,
+                now - VillageGrowthPolicy.RESIDENT_CHECK_INTERVAL_TICKS)
+                < VillageGrowthPolicy.RESIDENT_CHECK_INTERVAL_TICKS) return;
         residentCheckTicks.put(key, now);
 
         // Add one authentic vanilla building at a time; progress is saved per village.
@@ -2055,12 +2056,13 @@ public final class VillageSystems {
                 village.center(), 96, PoiManager.Occupancy.ANY).count();
         boolean largeVillage = beds >= 18 || villagePoints >= 24
                 || village.expandedBuildingCount() >= 4;
-        // About 2.3x the previous population, with a higher ceiling for expanded towns.
-        int targetPopulation = largeVillage ? 72 : 52;
+        // A village should become a believable settlement, not an endless crowd.
+        int targetPopulation = VillageGrowthPolicy.targetPopulation(largeVillage);
         if (village.population() >= targetPopulation) return;
 
         int created = 0;
-        while (created < 3 && village.population() < targetPopulation) {
+        while (created < VillageGrowthPolicy.MAX_RESIDENTS_PER_CHECK
+                && village.population() < targetPopulation) {
             BlockPos spawnPos = findResidentSpawnPosition(level, village.center());
             if (spawnPos == null) break;
 
