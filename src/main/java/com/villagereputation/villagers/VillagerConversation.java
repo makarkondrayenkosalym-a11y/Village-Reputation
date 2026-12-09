@@ -198,7 +198,7 @@ public final class VillagerConversation {
                         && personalReputation >= 36) {
                     response += " " + VillagerIdentity.personalDetail(villager);
                 }
-                say(player, villager, VillagerDialogue.colorFor(personalReputation) + response);
+                say(player, villager, VillagerDialogue.colorForConversation(personalReputation, "how_are_you") + response);
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
             }
             case 2 -> {
