@@ -1979,18 +1979,23 @@ public final class VillageSystems {
         if (now - residentCheckTicks.getOrDefault(key, now - 24000L) < 24000L) return;
         residentCheckTicks.put(key, now);
 
+        // Add one authentic vanilla building at a time; progress is saved per village.
+        VillageExpansionManager.tryExpand(level, data, village);
+
         long beds = level.getPoiManager().getInRange(holder -> holder.is(PoiTypes.HOME),
-                village.center(), 64, PoiManager.Occupancy.ANY).count();
+                village.center(), 96, PoiManager.Occupancy.ANY).count();
         if (beds <= 0) return;
 
         long villagePoints = level.getPoiManager().getInRange(holder -> holder.is(PoiTypeTags.VILLAGE),
                 village.center(), 96, PoiManager.Occupancy.ANY).count();
-        boolean largeVillage = beds >= 14 || villagePoints >= 18;
-        int targetPopulation = largeVillage ? 30 : 23;
+        boolean largeVillage = beds >= 18 || villagePoints >= 24
+                || village.expandedBuildingCount() >= 4;
+        // About 2.3x the previous population, with a higher ceiling for expanded towns.
+        int targetPopulation = largeVillage ? 72 : 52;
         if (village.population() >= targetPopulation) return;
 
         int created = 0;
-        while (created < 2 && village.population() < targetPopulation) {
+        while (created < 3 && village.population() < targetPopulation) {
             BlockPos spawnPos = findResidentSpawnPosition(level, village.center());
             if (spawnPos == null) break;
 
@@ -2045,8 +2050,8 @@ public final class VillageSystems {
 
     private BlockPos findResidentSpawnPosition(ServerLevel level, BlockPos center) {
         for (int attempt = 0; attempt < 36; attempt++) {
-            int x = center.getX() + level.random.nextInt(49) - 24;
-            int z = center.getZ() + level.random.nextInt(49) - 24;
+            int x = center.getX() + level.random.nextInt(113) - 56;
+            int z = center.getZ() + level.random.nextInt(113) - 56;
             BlockPos column = new BlockPos(x, center.getY(), z);
             // Do not force-load terrain just to populate a village.
             if (!level.hasChunkAt(column)) continue;
