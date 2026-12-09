@@ -59,6 +59,23 @@ public final class VillageEventManager {
     };
 
     @SubscribeEvent
+    public void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)
+                || level.getGameTime() % 200L != 0L) return;
+
+        VillageSavedData data = VillageSavedData.get(level);
+        if (!data.eventsEnabled()) return;
+        String dimension = level.dimension().location().toString();
+        // Public life belongs to the settlement, not to the player's proximity.
+        // Only loaded village centers are processed, keeping this cheap and chunk-safe.
+        for (VillageSavedData.Village village : data.villages()) {
+            if (!dimension.equals(village.dimension()) || village.population() < 2
+                    || !level.hasChunkAt(village.center())) continue;
+            communitySchedule(level, data, village);
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)
                 || player.tickCount % 20 != 0) return;
@@ -74,7 +91,6 @@ public final class VillageEventManager {
                 || player.blockPosition().distSqr(village.center()) > 72L * 72L
                 || !level.hasChunkAt(village.center())) return;
 
-        communitySchedule(player, level, data, village);
         if (!player.getPersistentData().getString(ACTIVE).isEmpty()
                 || !player.getPersistentData().getString(PENDING).isEmpty()) return;
         rareSchedule(player, level, data, village);
@@ -243,7 +259,7 @@ public final class VillageEventManager {
         prompt(player, type, village.id(), requester.getUUID(), personalText(type, requester));
     }
 
-    private static void communitySchedule(ServerPlayer player, ServerLevel level,
+    private static void communitySchedule(ServerLevel level,
                                           VillageSavedData data, VillageSavedData.Village village) {
         long now = level.getGameTime();
         long next = village.nextCommunityEventTick();
