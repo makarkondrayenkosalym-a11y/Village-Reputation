@@ -140,7 +140,7 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Guard patrol destinations are selected on loaded, dry surface blocks; repair material searches skip unloaded chunks and only use inventories belonging to the same settlement.
 - Villager trade, assault, birth and nearby-monster protection checks now prefer the resident's registered settlement and avoid cross-dimension or cross-village attribution.
 - Building restoration is handled by a dedicated VillageRepairManager rather than the main event coordinator.
-- Once per Minecraft day, nearby loaded settlements can redistribute up to two surplus goods along a short regional route. Transfers preserve source reserves, respect destination demand and move existing stock only; the caravan is currently simulated in settlement data/news rather than spawned as a separate entity.
+- Once per Minecraft day, nearby loaded settlements can send a visible named wandering-trader caravan carrying up to two surplus goods. Stock is removed at departure and credited on arrival; source reserves and destination demand are respected. If the route expires or the trader is killed, cargo is returned to the source settlement.
 
 ## Living village simulation (1.5)
 
