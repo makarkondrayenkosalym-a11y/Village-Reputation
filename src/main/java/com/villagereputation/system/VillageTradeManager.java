@@ -173,6 +173,7 @@ public final class VillageTradeManager {
         if (trader.distanceToSqr(destinationPos.getX() + 0.5D, destinationPos.getY(),
                 destinationPos.getZ() + 0.5D) <= 64.0D) {
             deliverCargo(level, data, trader, destination);
+            trader.discard();
             return;
         }
 
