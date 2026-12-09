@@ -66,6 +66,15 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void largeInputsCannotOverflowStockOrFoodCalculations() {
+        assertEquals(536870912, VillageEconomyPolicy.dailyFoodRequired(Integer.MAX_VALUE));
+        assertEquals(VillageEconomyPolicy.MAX_STOCK_PER_ITEM,
+                VillageEconomyPolicy.addToStock(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertEquals(new VillageEconomyPolicy.FoodOutcome(-18, -3, -15),
+                VillageEconomyPolicy.dailyFoodOutcome(0, Integer.MAX_VALUE, 0));
+    }
+
+    @Test
     void stockIsCappedAndNeverReducedByNegativeAdds() {
         assertEquals(100, VillageEconomyPolicy.addToStock(90, 10));
         assertEquals(4096, VillageEconomyPolicy.addToStock(4090, 20));
