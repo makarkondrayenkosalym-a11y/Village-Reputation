@@ -53,6 +53,7 @@ public final class VillageTradeManager {
                                           VillageSavedData.Village source) {
         if (level == null || data == null || source == null || source.population() <= 0
                 || !source.dimension().equals(level.dimension().location().toString())
+                || source.lastTradeDay() >= Math.floorDiv(level.getDayTime(), 24000L)
                 || !level.hasChunkAt(source.center())
                 || hasActiveCaravan(level, source.id(), source.center())) return;
 
@@ -98,13 +99,11 @@ public final class VillageTradeManager {
         tag.putString("vr_trade_destination_village", destination.id());
         tag.putLong("vr_trade_destination_pos", destinationPos.asLong());
         tag.putLong("vr_trade_expires", level.getGameTime() + CARAVAN_TTL);
-        tag.put(CARGO_KEY, cargo);
+        CompoundTag reservedCargo = new CompoundTag();
+        tag.put(CARGO_KEY, reservedCargo);
 
-        // Reserve cargo only after the entity is accepted by the world.
-        if (!level.addFreshEntity(trader)) {
-            trader.discard();
-            return;
-        }
+        // Reserve each item only after confirming the source still owns it.
+        // If a later reservation fails, only already-removed items are returned.
         for (String itemId : cargo.getAllKeys()) {
             int amount = cargo.getInt(itemId);
             if (!source.consumeStock(itemId, amount)) {
@@ -112,8 +111,15 @@ public final class VillageTradeManager {
                 trader.discard();
                 return;
             }
+            reservedCargo.putInt(itemId, amount);
+        }
+        if (!level.addFreshEntity(trader)) {
+            returnCargoToSource(level, data, trader, "Караван не смог отправиться: груз вернули на склад");
+            trader.discard();
+            return;
         }
 
+        source.setLastTradeDay(Math.floorDiv(level.getDayTime(), 24000L));
         data.addNews(source, "Караванщик отправился в соседнее поселение с грузом: "
                 + String.join(", ", moved));
         data.markChanged();
