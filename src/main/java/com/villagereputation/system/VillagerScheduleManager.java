@@ -20,7 +20,7 @@ public final class VillagerScheduleManager {
 
         CompoundTag tag = villager.getPersistentData();
         String profession = String.valueOf(villager.getVillagerData().getProfession());
-        boolean hasFamily = tag.hasUUID("vr_partner") || !village.parentsOf(villager.getUUID()).isEmpty();
+        boolean hasFamily = tag.hasUUID("vr_partner") || village.hasFamily(villager.getUUID());
         VillagerSchedulePolicy.Schedule schedule = VillagerSchedulePolicy.at(
                 level.getDayTime(), villager.isBaby(), profession,
                 VillagerPersonality.sociability(villager), hasFamily);
