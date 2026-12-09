@@ -34,12 +34,12 @@ public final class VillageTradeManager {
 
     public static void processDailyTrade(ServerLevel level, VillageSavedData data,
                                           VillageSavedData.Village source) {
-        if (level == null || data == null || source == null
+        if (level == null || data == null || source == null || source.population() <= 0
                 || !source.dimension().equals(level.dimension().location().toString())
                 || !level.hasChunkAt(source.center())) return;
 
         VillageSavedData.Village destination = data.villages().stream()
-                .filter(candidate -> candidate != source
+                .filter(candidate -> candidate != source && candidate.population() > 0
                         && candidate.dimension().equals(source.dimension())
                         && level.hasChunkAt(candidate.center()))
                 .filter(candidate -> {
