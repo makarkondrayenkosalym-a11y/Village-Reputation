@@ -174,7 +174,8 @@ public final class VillagerConversation {
             case 4 -> {
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
                 say(player, villager, "§6Конечно. Посмотрим, что у меня есть.");
-                player.openTradingScreen(villager, villager.getDisplayName(), villager.getVillagerData().getLevel());
+                villager.setTradingPlayer(player);
+                villager.openTradingScreen(player, villager.getDisplayName(), villager.getVillagerData().getLevel());
             }
             case 5 -> say(player, villager, "§7До встречи. Береги себя.");
             case 6 -> {
