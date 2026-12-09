@@ -27,6 +27,11 @@ public final class VillageEconomyPolicy {
         return Math.min(population * 2, produced);
     }
 
+    /** Converts complete groups of three wheat into one loaf. */
+    public static int breadFromWheat(int wheat) {
+        return Math.max(0, wheat) / 3;
+    }
+
     public static int addToStock(int current, int amount) {
         if (amount <= 0) return Math.max(0, current);
         return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current) + amount);
