@@ -594,7 +594,7 @@ public final class VillageSavedData extends SavedData {
         public void addStock(String itemId, int amount) {
             if (itemId == null || itemId.isBlank() || amount <= 0) return;
             int current = stock.getOrDefault(itemId, 0);
-            stock.put(itemId, Math.min(VillageEconomyPolicy.MAX_STOCK_PER_ITEM, current + amount));
+            stock.put(itemId, VillageEconomyPolicy.addToStock(current, amount));
         }
 
         public boolean consumeStock(String itemId, int amount) {
