@@ -66,6 +66,8 @@ class VillagerDialogueTest {
         assertEquals("hostile", VillagerDialogue.tierForConversation(30, "how_are_you"));
         assertEquals(20, VillagerDialogue.lineCountForConversationContext(30, "how_are_you"));
         assertEquals("neutral", VillagerDialogue.tierForConversation(36, "how_are_you"));
+        assertEquals("§c", VillagerDialogue.colorForConversation(30, "how_are_you"));
+        assertEquals("§f", VillagerDialogue.colorForConversation(36, "how_are_you"));
         assertEquals("neutral", VillagerDialogue.tierFor(70));
         assertEquals("friendly", VillagerDialogue.tierFor(71));
         assertEquals("friendly", VillagerDialogue.tierFor(90));
