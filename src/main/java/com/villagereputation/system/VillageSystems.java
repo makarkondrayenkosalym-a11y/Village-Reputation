@@ -960,7 +960,7 @@ public final class VillageSystems {
                 "§6" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
     }
 
-    private Item heroResidentGift(Villager villager, Random random) {
+    private Item heroResidentGift(Villager villager, net.minecraft.util.RandomSource random) {
         if (random.nextInt(4) == 0) {
             return switch (random.nextInt(4)) {
                 case 0 -> Items.POPPY;
