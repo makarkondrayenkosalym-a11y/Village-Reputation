@@ -1,6 +1,7 @@
 package com.villagereputation.data;
 
 import com.villagereputation.config.ModConfig;
+import com.villagereputation.system.VillageEconomyPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -397,6 +398,22 @@ public final class VillageSavedData extends SavedData {
         public String dimension() { return dimension; }
         public BlockPos center() { return BlockPos.containing(x, y, z); }
         public int population() { return residents.size(); }
+        public int professionCount(String professionId) {
+            if (professionId == null || professionId.isBlank()) return 0;
+            int count = 0;
+            for (String profession : residentProfessions.values()) {
+                if (professionId.equals(profession)) count++;
+            }
+            return count;
+        }
+        public List<UUID> parentsOf(UUID childId) {
+            if (childId == null) return List.of();
+            List<UUID> parents = new ArrayList<>();
+            for (FamilyLink link : familyLinks.values()) {
+                if (childId.equals(link.child)) parents.add(link.parent);
+            }
+            return List.copyOf(parents);
+        }
         public boolean containsResident(UUID residentId) { return residentId != null && residents.contains(residentId); }
         public boolean hasMayor() { return mayorId != null; }
         public boolean isMayor(UUID residentId) { return mayorId != null && mayorId.equals(residentId); }
@@ -542,10 +559,14 @@ public final class VillageSavedData extends SavedData {
         }
 
         public String stockSummary() {
-            return "Пшеница: " + stock("minecraft:wheat")
-                    + ", хлеб: " + stock("minecraft:bread")
+            return "Хлеб: " + stock("minecraft:bread")
+                    + ", пшеница: " + stock("minecraft:wheat")
+                    + ", овощи: " + (stock("minecraft:carrot") + stock("minecraft:potato")
+                    + stock("minecraft:beetroot"))
+                    + ", рыба: " + stock("minecraft:cod")
+                    + ", мясо: " + stock("minecraft:beef")
                     + ", доски: " + stock("minecraft:oak_planks")
-                    + ", булыжник: " + stock("minecraft:cobblestone")
+                    + ", камень: " + stock("minecraft:cobblestone")
                     + ", стрелы: " + stock("minecraft:arrow");
         }
 
@@ -571,7 +592,9 @@ public final class VillageSavedData extends SavedData {
         }
 
         public void addStock(String itemId, int amount) {
-            if (amount > 0) stock.merge(itemId, amount, Integer::sum);
+            if (itemId == null || itemId.isBlank() || amount <= 0) return;
+            int current = stock.getOrDefault(itemId, 0);
+            stock.put(itemId, VillageEconomyPolicy.addToStock(current, amount));
         }
 
         public boolean consumeStock(String itemId, int amount) {

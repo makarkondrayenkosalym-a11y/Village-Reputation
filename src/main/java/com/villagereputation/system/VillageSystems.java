@@ -246,7 +246,8 @@ public final class VillageSystems {
 
         List<Villager> candidates = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(72.0D, 20.0D, 72.0D),
-                resident -> resident.isAlive() && !resident.isBaby());
+                resident -> resident.isAlive() && !resident.isBaby()
+                        && village.containsResident(resident.getUUID()));
         Villager chosen = candidates.stream()
                 .min(Comparator.comparingDouble(resident -> resident.distanceToSqr(
                         village.center().getX() + 0.5D, village.center().getY() + 0.5D,
@@ -259,13 +260,15 @@ public final class VillageSystems {
         }
     }
 
-    private void processResidentRelationshipBehavior(ServerLevel level,
+    private void processResidentRelationshipBehavior(ServerLevel level, VillageSavedData data,
                                                        VillageSavedData.Village village,
                                                        Villager villager) {
         if (villager.isBaby()) return;
+        processPartnerBehavior(level, data, village, villager);
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
                 villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
-                other -> other != villager && other.isAlive());
+                other -> other != villager && other.isAlive()
+                        && village.containsResident(other.getUUID()));
         if (neighbors.isEmpty()) return;
         neighbors.sort(Comparator.comparingDouble(villager::distanceToSqr));
 
@@ -324,6 +327,46 @@ public final class VillageSystems {
         }
     }
 
+    private void processPartnerBehavior(ServerLevel level, VillageSavedData data,
+                                         VillageSavedData.Village village, Villager villager) {
+        CompoundTag tag = villager.getPersistentData();
+        if (!tag.hasUUID("vr_partner")) return;
+        UUID partnerId = tag.getUUID("vr_partner");
+        // Resident records survive chunk unloads. Only a missing resident record,
+        // not an unloaded entity, is evidence that the partner has left or died.
+        if (!village.containsResident(partnerId)) {
+            tag.remove("vr_partner");
+            tag.putBoolean("vr_widowed", true);
+            tag.putLong("vr_widowed_since", level.getGameTime());
+            data.addNews(village, VillagerIdentity.name(villager) + " остался(ась) вдовцом/вдовой");
+            data.markChanged();
+            return;
+        }
+        Entity entity = level.getEntity(partnerId);
+        if (!(entity instanceof Villager partner) || !partner.isAlive() || partner.isBaby()) return;
+        double distance = villager.distanceToSqr(partner);
+        if (distance > 144.0D) return;
+        villager.getLookControl().setLookAt(partner, 8.0F, 20.0F);
+        partner.getLookControl().setLookAt(villager, 8.0F, 20.0F);
+        if (distance > 4.0D && villager.getNavigation().isDone()) {
+            villager.getNavigation().moveTo(partner, 0.68D);
+        }
+        long now = level.getGameTime();
+        long nextSocial = Math.max(tag.getLong("vr_partner_social_next"),
+                partner.getPersistentData().getLong("vr_partner_social_next"));
+        if (now < nextSocial) return;
+        tag.putLong("vr_partner_social_next", now + 2400L);
+        partner.getPersistentData().putLong("vr_partner_social_next", now + 2400L);
+        data.recordRelationship(village, villager.getUUID(), partner.getUUID(), 1);
+        if (distance <= 25.0D) {
+            double x = (villager.getX() + partner.getX()) * 0.5D;
+            double y = Math.max(villager.getY(), partner.getY()) + 1.0D;
+            double z = (villager.getZ() + partner.getZ()) * 0.5D;
+            level.sendParticles(ParticleTypes.HEART, x, y, z, 2, 0.25D, 0.25D, 0.25D, 0.01D);
+            villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.22F, 1.12F);
+        }
+    }
+
     @SubscribeEvent
     public void onLivingTick(LivingEvent.LivingTickEvent event) {
         LivingEntity entity = event.getEntity();
@@ -379,7 +422,7 @@ public final class VillageSystems {
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
             ensureVillageMayor(level, data, village);
-            processResidentRelationshipBehavior(level, village, villager);
+            processResidentRelationshipBehavior(level, data, village, villager);
         }
         if (guideVillagerToShelter(level, villager)) return;
 
@@ -1283,8 +1326,11 @@ public final class VillageSystems {
             villager.getPersistentData().remove("vr_rumor_player");
             return;
         }
+        VillageSavedData.Village village = VillageSavedData.get(level).villageForVillager(villager);
+        if (village == null) return;
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(6.0D),
-                other -> other != villager && !other.getPersistentData().hasUUID("vr_rumor_player"));
+                other -> other != villager && village.containsResident(other.getUUID())
+                        && !other.getPersistentData().hasUUID("vr_rumor_player"));
         if (!neighbors.isEmpty() && level.random.nextInt(4) == 0) {
             Villager recipient = neighbors.get(level.random.nextInt(neighbors.size()));
             UUID subject = villager.getPersistentData().getUUID("vr_rumor_player");
@@ -1298,7 +1344,8 @@ public final class VillageSystems {
 
     private void socialize(ServerLevel level, VillageSavedData.Village village, Villager villager) {
         List<Villager> friends = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(4.0D),
-                other -> other != villager);
+                other -> other != villager && other.isAlive()
+                        && village.containsResident(other.getUUID()));
         int sociability = VillagerPersonality.sociability(villager);
         int friendliness = VillagerPersonality.friendliness(villager);
         int socialChance = Math.max(5, Math.min(88,
@@ -1603,7 +1650,13 @@ public final class VillageSystems {
     private double economyPriceAdjustment(VillageSavedData.Village village, ItemStack result) {
         Item item = result.getItem();
         double adjustment = (50.0D - village.wealth()) / 500.0D;
-        if (isFoodItem(item)) adjustment += (50.0D - village.food()) / 180.0D;
+        if (isFoodItem(item)) {
+            adjustment += (50.0D - village.food()) / 180.0D;
+            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
+            if (itemId != null) {
+                adjustment += VillageEconomyPolicy.stockPriceAdjustment(village.stock(itemId.toString()));
+            }
+        }
         if (isGearItem(item)) adjustment += (50.0D - village.safety()) / 180.0D;
         return adjustment;
     }
@@ -1612,7 +1665,9 @@ public final class VillageSystems {
         return item == Items.BREAD || item == Items.COOKED_BEEF || item == Items.COOKED_PORKCHOP
                 || item == Items.COOKED_CHICKEN || item == Items.COOKED_MUTTON || item == Items.COOKED_COD
                 || item == Items.COOKED_SALMON || item == Items.BAKED_POTATO || item == Items.CARROT
-                || item == Items.POTATO || item == Items.APPLE;
+                || item == Items.POTATO || item == Items.APPLE || item == Items.COD
+                || item == Items.SALMON || item == Items.BEEF || item == Items.PORKCHOP
+                || item == Items.CHICKEN || item == Items.MUTTON || item == Items.RABBIT;
     }
 
     private boolean isGearItem(Item item) {
@@ -1987,7 +2042,9 @@ public final class VillageSystems {
                         List<Villager> bereaved = level.getEntitiesOfClass(Villager.class,
                                 deceased.getBoundingBox().inflate(24.0D), resident -> resident.getUUID().equals(partnerId));
                         for (Villager partner : bereaved) {
+                            partner.getPersistentData().remove("vr_partner");
                             partner.getPersistentData().putBoolean("vr_widowed", true);
+                            partner.getPersistentData().putLong("vr_widowed_since", level.getGameTime());
                             partner.playSound(SoundEvents.VILLAGER_NO, 0.8F, 0.75F);
                         }
                         data.addNews(village, "Супруг или супруга жителя погиб(ла); семья скорбит");
@@ -3096,7 +3153,8 @@ public final class VillageSystems {
     private void gatherResidents(ServerLevel level, VillageSavedData.Village village) {
         List<Villager> residents = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
-                resident -> resident.isAlive() && !resident.isBaby());
+                resident -> resident.isAlive() && !resident.isBaby()
+                        && village.containsResident(resident.getUUID()));
         if (residents.size() < 3) return;
         Collections.shuffle(residents, new Random(level.getGameTime() ^ village.id().hashCode()));
         int groupSize = Math.min(residents.size(), 3 + level.random.nextInt(Math.min(3, residents.size() - 2)));
@@ -3116,7 +3174,8 @@ public final class VillageSystems {
     private void gatherChildren(ServerLevel level, VillageSavedData.Village village) {
         List<Villager> children = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
-                child -> child.isAlive() && child.isBaby());
+                child -> child.isAlive() && child.isBaby()
+                        && village.containsResident(child.getUUID()));
         if (children.isEmpty()) return;
         Collections.shuffle(children, new Random(level.getGameTime() ^ village.id().hashCode() ^ 0x51A7L));
         int playmates = Math.min(2, children.size());
@@ -3130,6 +3189,17 @@ public final class VillageSystems {
             child.playSound(SoundEvents.VILLAGER_AMBIENT, 0.25F, 1.15F);
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, child.getX(), child.getY() + 0.8D,
                     child.getZ(), 2, 0.25D, 0.25D, 0.25D, 0.01D);
+            // A child gathering is also a family moment: invite one recorded parent
+            // when that parent is loaded nearby.
+            for (UUID parentId : village.parentsOf(child.getUUID())) {
+                Entity parentEntity = level.getEntity(parentId);
+                if (!(parentEntity instanceof Villager parent) || !parent.isAlive() || parent.isBaby()) continue;
+                parent.getLookControl().setLookAt(child, 10.0F, 20.0F);
+                if (parent.getNavigation().isDone()) parent.getNavigation().moveTo(child, 0.78D);
+                level.sendParticles(ParticleTypes.HEART, parent.getX(), parent.getY() + 1.0D,
+                        parent.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
+                break;
+            }
         }
     }
 
@@ -3159,17 +3229,32 @@ public final class VillageSystems {
 
     private boolean arrangeVillageWedding(ServerLevel level, VillageSavedData data,
                                           VillageSavedData.Village village) {
-        List<Villager> available = level.getEntitiesOfClass(Villager.class,
+        List<Villager> adults = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
                 resident -> resident.isAlive() && !resident.isBaby()
-                        && resident.getPersistentData().getInt("vr_age_years") >= 18
-                        && !resident.getPersistentData().hasUUID("vr_partner"));
+                        && village.containsResident(resident.getUUID())
+                        && resident.getPersistentData().getInt("vr_age_years") >= 18);
+        for (Villager resident : adults) {
+            CompoundTag tag = resident.getPersistentData();
+            if (tag.hasUUID("vr_partner") && !village.containsResident(tag.getUUID("vr_partner"))) {
+                tag.remove("vr_partner");
+                tag.putBoolean("vr_widowed", true);
+                tag.putLong("vr_widowed_since", level.getGameTime());
+            }
+        }
+        List<Villager> available = new ArrayList<>(adults.stream()
+                .filter(resident -> !resident.getPersistentData().hasUUID("vr_partner"))
+                .toList());
         if (available.size() < 2) return false;
         Collections.shuffle(available, new Random(level.random.nextLong()));
         Villager first = available.get(0);
         Villager second = available.get(1);
         first.getPersistentData().putUUID("vr_partner", second.getUUID());
         second.getPersistentData().putUUID("vr_partner", first.getUUID());
+        first.getPersistentData().putBoolean("vr_widowed", false);
+        second.getPersistentData().putBoolean("vr_widowed", false);
+        first.getPersistentData().remove("vr_widowed_since");
+        second.getPersistentData().remove("vr_widowed_since");
         data.recordRelationship(village, first.getUUID(), second.getUUID(), 30);
         first.getLookControl().setLookAt(second, 10.0F, 20.0F);
         second.getLookControl().setLookAt(first, 10.0F, 20.0F);
@@ -3190,7 +3275,7 @@ public final class VillageSystems {
             if (!village.dimension().equals(level.dimension().location().toString()) || village.lastEventDay() >= day) continue;
             village.setLastEventDay(day);
             data.markChanged();
-            advanceDailyEconomy(village, data);
+            advanceDailyEconomy(level, village, data);
             if (!data.eventsEnabled() || level.random.nextFloat() > 0.34F) continue;
 
             String message;
@@ -3199,7 +3284,8 @@ public final class VillageSystems {
                     message = "В деревне хороший урожай";
                     AABB farmArea = new AABB(village.center()).inflate(96.0D, 24.0D, 96.0D);
                     List<Villager> farmers = level.getEntitiesOfClass(Villager.class, farmArea,
-                            resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER);
+                            resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER
+                                    && village.containsResident(resident.getUUID()));
                     int averageDiligence = farmers.isEmpty() ? 50
                             : (int) farmers.stream().mapToInt(VillagerPersonality::diligence).average().orElse(50);
                     int harvest = 5 + averageDiligence / 20;
@@ -3248,36 +3334,53 @@ public final class VillageSystems {
         }
     }
 
-    private void advanceDailyEconomy(VillageSavedData.Village village, VillageSavedData data) {
+    private void advanceDailyEconomy(ServerLevel level, VillageSavedData.Village village,
+                                     VillageSavedData data) {
         int population = village.population();
         if (population <= 0) return;
+        int farmers = village.professionCount("minecraft:farmer");
+        int fishermen = village.professionCount("minecraft:fisherman");
+        int butchers = village.professionCount("minecraft:butcher");
+        AABB workArea = new AABB(village.center()).inflate(96.0D, 24.0D, 96.0D);
+        List<Villager> loadedFarmers = level.getEntitiesOfClass(Villager.class, workArea,
+                resident -> resident.getVillagerData().getProfession() == VillagerProfession.FARMER
+                        && village.containsResident(resident.getUUID()));
+        int diligence = loadedFarmers.isEmpty() ? 50
+                : (int) loadedFarmers.stream().mapToInt(VillagerPersonality::diligence).average().orElse(50);
+        int production = VillageEconomyPolicy.dailyFoodProduction(
+                population, farmers, fishermen + butchers, diligence);
 
-        // One stored food unit represents a small shared ration for roughly four residents.
-        int required = Math.max(1, (population + 3) / 4);
+        int remaining = production;
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:bread", 1);
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:wheat", 1);
+        for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) village.addStock("minecraft:cod", 1);
+        for (int i = 0; i < butchers && remaining > 0; i++, remaining--) village.addStock("minecraft:beef", 1);
+        for (int i = 0; i < farmers && remaining > 0 && diligence >= 75; i++, remaining--) {
+            village.addStock("minecraft:carrot", 1);
+        }
+
+        int required = VillageEconomyPolicy.dailyFoodRequired(population);
         int consumed = 0;
         String[] foodItems = {
-                "minecraft:bread",
-                "minecraft:carrot",
-                "minecraft:potato",
-                "minecraft:beetroot",
-                "minecraft:wheat",
-                "minecraft:apple"
+                "minecraft:bread", "minecraft:carrot", "minecraft:potato",
+                "minecraft:beetroot", "minecraft:wheat", "minecraft:apple",
+                "minecraft:cod", "minecraft:salmon", "minecraft:beef",
+                "minecraft:porkchop", "minecraft:mutton", "minecraft:rabbit"
         };
-
         for (String itemId : foodItems) {
-            while (consumed < required && village.consumeStock(itemId, 1)) {
-                consumed++;
-            }
+            while (consumed < required && village.consumeStock(itemId, 1)) consumed++;
             if (consumed >= required) break;
         }
 
+        int previousFood = village.food();
         if (consumed >= required) {
-            village.adjustEconomy(3, 0, 0, 1);
+            int surplus = production - required;
+            village.adjustEconomy(surplus >= 2 ? 4 : 2, 0, 0, surplus >= 2 ? 2 : 1);
         } else {
             int shortage = required - consumed;
-            village.adjustEconomy(-Math.min(15, shortage * 5), -Math.min(2, shortage),
-                    0, -Math.min(12, shortage * 4));
-            if (village.food() < 25) {
+            village.adjustEconomy(-Math.min(18, shortage * 6), -Math.min(3, shortage),
+                    0, -Math.min(15, shortage * 5));
+            if (previousFood >= 25 && village.food() < 25) {
                 data.addNews(village, "В деревне заканчиваются запасы еды");
             }
         }

@@ -125,3 +125,13 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Семейные связи теперь учитываются в поведении взрослых жителей: родители могут подходить к своим детям и периодически проявлять заботу, а не игнорировать малышей.
 
 - Публичные ярмарки, пиры, свадьбы и сезонные праздники теперь запускаются по времени поселения, даже если игрок находится далеко. Обрабатываются только загруженные центры деревень.
+
+
+## Living village simulation (1.5)
+
+- Daily food production uses the saved profession roster: farmers produce bread and wheat, high-diligence farms add vegetables, fishermen add fish, and butchers add meat. Production is capped by settlement population and each stock item is capped.
+- Daily consumption scales with population; shortages lower food, wealth and wellbeing, while stable surplus improves food security.
+- Food trade prices respond to actual stored supply: scarce goods cost more and abundant goods become cheaper, alongside reputation and village condition.
+- Family gatherings invite a recorded parent to accompany a child when that parent is loaded nearby. Married residents seek each other out, share occasional affectionate moments and gradually strengthen their bond.
+- When a spouse dies or is no longer registered in the settlement, the surviving partner's stale marriage link is cleared. A later wedding can form a new partnership. Unloaded chunks alone do not trigger widowhood.
+- Social interactions and rumor propagation are restricted to residents of the same settlement, preventing accidental cross-village relationships.
