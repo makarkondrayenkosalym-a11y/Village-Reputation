@@ -91,7 +91,6 @@ public final class VillageSystems {
     private static final long GUARD_PATH_REFRESH_TICKS = 20L;
     private static final long ZOMBIE_ALARM_COOLDOWN_TICKS = 20L * 60L * 5L;
     private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
-    private static final long VILLAGER_PHRASE_COOLDOWN_TICKS = 20L * 30L;
     private static final long VILLAGER_ASSAULT_WINDOW_TICKS = 20L * 15L;
     private static final int VILLAGER_ASSAULTS_TO_CALL_GUARD = 2;
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
@@ -781,7 +780,7 @@ public final class VillageSystems {
             }
         }
 
-        speakAboutReputation(level, villager, player, reputation, now);
+        maybeSpeakAmbient(level, villager, player, reputation, now);
 
         String effectKey = village.id() + ":" + villager.getUUID() + ":" + player.getUUID();
         if (now < dispositionCooldowns.getOrDefault(effectKey, 0L)) return;
@@ -804,10 +803,59 @@ public final class VillageSystems {
         }
     }
 
-    private void speakAboutReputation(ServerLevel level, Villager villager,
-                                      ServerPlayer player, int reputation, long now) {
-        sendVillagerDialogue(level, villager, player, reputation,
-                "greeting", VILLAGER_PHRASE_COOLDOWN_TICKS);
+    private void maybeSpeakAmbient(ServerLevel level, Villager villager,
+                                   ServerPlayer player, int reputation, long now) {
+        if (villager.isBaby()) return;
+
+        double distance = villager.distanceToSqr(player);
+        boolean looking = isPlayerLookingAtVillager(player, villager, distance);
+        boolean closePass = distance <= 6.25D && !player.isSprinting();
+        if (!looking && !closePass) return;
+
+        VillagerIdentity.initialize(villager);
+        String villagerCooldownKey = "vr_ambient_next_" + player.getUUID();
+        CompoundTag villagerTag = villager.getPersistentData();
+        if (now < villagerTag.getLong(villagerCooldownKey)) return;
+
+        CompoundTag playerTag = player.getPersistentData();
+        if (now < playerTag.getLong("vr_ambient_chat_next_tick")) return;
+
+        double chance = VillagerIdentity.ambientSpeechChance(villager);
+        if (!looking) chance *= 0.18D;
+        if (level.random.nextDouble() >= chance) return;
+
+        String metKey = "vr_met_player_" + player.getUUID();
+        if (!villagerTag.getBoolean(metKey)) {
+            villagerTag.putBoolean(metKey, true);
+            VillagerPersonality.remember(villager, player.getUUID(), 3);
+        }
+
+        int personalTrust = VillagerPersonality.trust(villager, player.getUUID());
+        int personalReputation = Math.max(0, Math.min(100, (reputation * 3 + personalTrust) / 4));
+        String phrase = VillagerDialogue.pick(level.random, personalReputation, "ambient");
+        if (phrase == null) return;
+        if (personalTrust >= 62 && level.random.nextInt(10) == 0) {
+            phrase += " " + VillagerIdentity.personalDetail(villager);
+        }
+
+        villagerTag.putLong(villagerCooldownKey, now + VillagerIdentity.ambientCooldownTicks(villager));
+        // One ambient line per player every 14 seconds at most, even around a crowd.
+        playerTag.putLong("vr_ambient_chat_next_tick", now + 20L * 14L);
+
+        player.sendSystemMessage(Component.literal(
+                VillagerDialogue.colorForContext("ambient") + VillagerIdentity.name(villager) + ": " + phrase));
+        villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+        villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.16F,
+                0.96F + level.random.nextFloat() * 0.10F);
+    }
+
+    private boolean isPlayerLookingAtVillager(ServerPlayer player, Villager villager, double distanceSquared) {
+        if (distanceSquared > 12.0D * 12.0D || !player.hasLineOfSight(villager)) return false;
+        Vec3 toVillager = villager.position()
+                .add(0.0D, villager.getBbHeight() * 0.55D, 0.0D)
+                .subtract(player.getEyePosition());
+        if (toVillager.lengthSqr() < 0.001D) return true;
+        return player.getLookAngle().dot(toVillager.normalize()) >= 0.965D;
     }
 
     private boolean sendVillagerDialogue(ServerLevel level, Villager villager,
