@@ -542,7 +542,6 @@ public final class VillageEventManager {
             int planted = 0;
             for (int x = -10; x <= 10 && planted < 5; x++) {
                 for (int z = -10; z <= 10 && planted < 5; z++) {
-                    BlockPos farmland = center.offset(x, 0, z);
                     for (int y = -3; y <= 3 && planted < 5; y++) {
                         BlockPos farmland = center.offset(x, y, z);
                         if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
