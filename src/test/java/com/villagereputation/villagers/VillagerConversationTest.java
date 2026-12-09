@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VillagerConversationTest {
     @Test
     void everyPlayerReplyHasAReadableLine() {
-        assertEquals(7, VillagerConversation.optionCount());
+        assertEquals(12, VillagerConversation.optionCount());
         for (int choice = 0; choice < VillagerConversation.optionCount(); choice++) {
             String line = VillagerConversation.playerLine(choice);
             assertTrue(line != null && !line.isBlank(), "Missing player reply " + choice);
@@ -19,7 +19,12 @@ class VillagerConversationTest {
     @Test
     void invalidReplyIndexesAreRejected() {
         assertNull(VillagerConversation.playerLine(-1));
-        assertNull(VillagerConversation.playerLine(7));
+        assertNull(VillagerConversation.playerLine(12));
+    }
+
+    @Test
+    void everyFollowUpChoiceWaitsThreeSeconds() {
+        assertEquals(60L, VillagerConversation.promptDelayTicks());
     }
 
     @Test
