@@ -1260,13 +1260,15 @@ public final class VillageSystems {
 
         BlockState state = event.getState();
         boolean witnessed = hasWitness(level, player, pos);
+        boolean residentialDamage = isHouseBlock(level.getBlockState(pos)) && nearBed(level, pos, 9);
         int valuablesInContainer = 0;
         if (level.getBlockEntity(pos) instanceof Container container) {
             valuablesInContainer = countValuableItems(container);
         }
 
-        // Breaking a village chest/barrel with valuables is theft even without witnesses.
-        if (!witnessed && valuablesInContainer <= 0) return;
+        // Breaking house walls close to an occupied home is a violation even when
+        // no resident happened to see the player do it.
+        if (!witnessed && valuablesInContainer <= 0 && !residentialDamage) return;
 
         int penalty = 0;
         String reason = "";
