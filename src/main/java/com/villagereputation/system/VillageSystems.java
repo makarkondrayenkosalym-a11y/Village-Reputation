@@ -95,7 +95,9 @@ public final class VillageSystems {
     private static final int VILLAGER_ASSAULTS_TO_CALL_GUARD = 2;
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
-    private final Map<UUID, List<OfferAdjustment>> adjustedTrades = new HashMap<>();
+    // A trade adjustment belongs to one exact menu instance. An old close event
+    // must never roll back prices already applied to a newly opened merchant menu.
+    private final Map<UUID, TradePriceSession> adjustedTrades = new HashMap<>();
     private final Map<String, Long> guardCheckTicks = new HashMap<>();
     private final Map<String, Long> dispositionCooldowns = new HashMap<>();
     private final Map<String, Long> alarmCooldowns = new HashMap<>();
@@ -107,6 +109,24 @@ public final class VillageSystems {
         if (event.phase == TickEvent.Phase.END) {
             TravelPacket.tickPending(event.getServer());
         }
+    }
+
+    /**
+     * Safety net for menu-open event ordering: if a merchant menu is active but
+     * did not receive its price adjustment during the open callback, apply it
+     * on the next player tick. The exact-menu guard makes this idempotent.
+     */
+    @SubscribeEvent
+    public void onPlayerTickTradePrices(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)
+                || player.tickCount % 10 != 0
+                || !(player.containerMenu instanceof MerchantMenu menu)) return;
+
+        ServerLevel level = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), player.blockPosition(), data.villageRadius());
+        if (village != null) applyTradePrices(player, village, menu);
     }
 
     @SubscribeEvent
@@ -1241,15 +1261,17 @@ public final class VillageSystems {
         if (event.getContainer() instanceof ChestMenu chestMenu) {
             handleChestClose(player, chestMenu);
         }
-        if (event.getContainer() instanceof MerchantMenu) {
-            restoreTradePrices(player.getUUID());
+        if (event.getContainer() instanceof MerchantMenu merchantMenu) {
+            restoreTradePrices(player.getUUID(), merchantMenu);
         }
     }
 
     private void applyTradePrices(ServerPlayer player, VillageSavedData.Village village, MerchantMenu menu) {
-        restoreTradePrices(player.getUUID());
-        int reputation = village.getReputation(player.getUUID());
+        TradePriceSession current = adjustedTrades.get(player.getUUID());
+        if (current != null && current.menu == menu) return;
+        if (current != null) restoreTradePrices(player.getUUID(), current.menu);
 
+        int reputation = village.getReputation(player.getUUID());
         List<OfferAdjustment> changes = new ArrayList<>();
         for (MerchantOffer offer : menu.getOffers()) {
             double multiplier = Math.max(0.10D, Math.min(3.0D,
@@ -1263,7 +1285,7 @@ public final class VillageSystems {
             }
         }
         if (!changes.isEmpty()) {
-            adjustedTrades.put(player.getUUID(), changes);
+            adjustedTrades.put(player.getUUID(), new TradePriceSession(menu, changes));
             player.sendMerchantOffers(menu.containerId, menu.getOffers(), menu.getTraderLevel(),
                     menu.getTraderXp(), menu.showProgressBar(), menu.canRestock());
         }
@@ -1290,9 +1312,23 @@ public final class VillageSystems {
     }
 
     private void restoreTradePrices(UUID playerId) {
-        List<OfferAdjustment> changes = adjustedTrades.remove(playerId);
-        if (changes == null) return;
-        for (OfferAdjustment change : changes) change.offer.addToSpecialPriceDiff(-change.delta);
+        TradePriceSession session = adjustedTrades.remove(playerId);
+        if (session != null) restoreTradePrices(session);
+    }
+
+    private void restoreTradePrices(UUID playerId, MerchantMenu closingMenu) {
+        TradePriceSession session = adjustedTrades.get(playerId);
+        // Container close events can arrive after a new window has already opened.
+        // Only undo the prices belonging to the exact menu that is being closed.
+        if (session == null || session.menu != closingMenu) return;
+        adjustedTrades.remove(playerId);
+        restoreTradePrices(session);
+    }
+
+    private void restoreTradePrices(TradePriceSession session) {
+        for (OfferAdjustment change : session.changes) {
+            change.offer.addToSpecialPriceDiff(-change.delta);
+        }
     }
 
     private void handleChestClose(ServerPlayer player, ChestMenu menu) {
@@ -2553,6 +2589,16 @@ public final class VillageSystems {
         private ChestSnapshot(String villageId, Map<String, Integer> items) {
             this.villageId = villageId;
             this.items = items;
+        }
+    }
+
+    private static final class TradePriceSession {
+        private final MerchantMenu menu;
+        private final List<OfferAdjustment> changes;
+
+        private TradePriceSession(MerchantMenu menu, List<OfferAdjustment> changes) {
+            this.menu = menu;
+            this.changes = List.copyOf(changes);
         }
     }
 
