@@ -38,6 +38,14 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void wheatMustBeProcessedInGroupsOfThreeBeforeBecomingBread() {
+        assertEquals(0, VillageEconomyPolicy.breadFromWheat(-1));
+        assertEquals(0, VillageEconomyPolicy.breadFromWheat(2));
+        assertEquals(1, VillageEconomyPolicy.breadFromWheat(3));
+        assertEquals(2, VillageEconomyPolicy.breadFromWheat(8));
+    }
+
+    @Test
     void stockIsCappedAndNeverReducedByNegativeAdds() {
         assertEquals(100, VillageEconomyPolicy.addToStock(90, 10));
         assertEquals(4096, VillageEconomyPolicy.addToStock(4090, 20));
