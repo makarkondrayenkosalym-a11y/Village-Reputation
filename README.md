@@ -137,6 +137,7 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 - Evening family time uses a larger search radius only for strong family bonds, helping spouses, parents and children find one another without pulling ordinary acquaintances across the village. Siblings are recognized through shared parents, while serious hostility still overrides the family approach behaviour.
 - Public village events and the daily economy run during meeting hours; informal resident gatherings run during leisure time instead of interrupting the work period.
 - Wheat is treated as a raw ingredient: complete groups of three are processed into bread before daily food consumption, rather than counting raw wheat as ready-to-eat food.
+- Masons, fletchers, blacksmiths, leatherworkers, shepherds, librarians and cartographers also produce trade materials; paper and leather are processed into books. Stored food can buffer a shortage, but it no longer hides a long-term production deficit in the village's wellbeing score.
 - Guard patrol destinations are selected on loaded, dry surface blocks; repair material searches skip unloaded chunks and only use inventories belonging to the same settlement.
 - Villager trade, assault, birth and nearby-monster protection checks now prefer the resident's registered settlement and avoid cross-dimension or cross-village attribution.
 - Building restoration is handled by a dedicated VillageRepairManager rather than the main event coordinator.
