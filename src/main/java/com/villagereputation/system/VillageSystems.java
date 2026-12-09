@@ -3231,9 +3231,9 @@ public final class VillageSystems {
                 tag.putLong("vr_widowed_since", level.getGameTime());
             }
         }
-        List<Villager> available = adults.stream()
+        List<Villager> available = new ArrayList<>(adults.stream()
                 .filter(resident -> !resident.getPersistentData().hasUUID("vr_partner"))
-                .toList();
+                .toList());
         if (available.size() < 2) return false;
         Collections.shuffle(available, new Random(level.random.nextLong()));
         Villager first = available.get(0);
