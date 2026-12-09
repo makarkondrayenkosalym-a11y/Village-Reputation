@@ -852,7 +852,18 @@ public final class VillageSystems {
 
         int personalTrust = VillagerPersonality.trust(villager, player.getUUID());
         int personalReputation = Math.max(0, Math.min(100, (reputation * 3 + personalTrust) / 4));
-        String phrase = VillagerDialogue.pick(level.random, personalReputation, "ambient");
+
+        // Familiar, trusted residents are more likely to talk about their actual work.
+        // Hostile residents keep their reputation-based warnings instead.
+        double professionSpeechChance = personalReputation >= 91 ? 0.62D
+                : personalReputation >= 71 ? 0.58D
+                : personalReputation >= 30 ? 0.50D
+                : personalReputation >= 10 ? 0.22D : 0.05D;
+        String professionPhrase = VillagerDialogue.pickProfession(
+                level.random, villager.getVillagerData().getProfession());
+        String phrase = professionPhrase != null && level.random.nextDouble() < professionSpeechChance
+                ? professionPhrase
+                : VillagerDialogue.pick(level.random, personalReputation, "ambient");
         if (phrase == null) return;
         if (personalTrust >= 62 && level.random.nextInt(10) == 0) {
             phrase += " " + VillagerIdentity.personalDetail(villager);
