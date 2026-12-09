@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.npc.VillagerProfession;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -120,33 +119,23 @@ public final class VillagerDialogue {
         }
     }
 
-    public static String pickProfession(RandomSource random, VillagerProfession profession) {
-        String key = professionKey(profession);
-        List<String> phrases = PROFESSION_DIALOGUES.getOrDefault(key, List.of());
+    public static String pickProfession(RandomSource random, String professionKey) {
+        List<String> phrases = PROFESSION_DIALOGUES.getOrDefault(normalizeProfessionKey(professionKey), List.of());
         if (phrases.isEmpty()) return null;
         return phrases.get(random.nextInt(phrases.size()));
     }
 
-    public static int professionLineCount(VillagerProfession profession) {
-        return PROFESSION_DIALOGUES.getOrDefault(professionKey(profession), List.of()).size();
+    public static int professionLineCount(String professionKey) {
+        return PROFESSION_DIALOGUES.getOrDefault(normalizeProfessionKey(professionKey), List.of()).size();
     }
 
-    private static String professionKey(VillagerProfession profession) {
-        if (profession == VillagerProfession.FARMER) return "farmer";
-        if (profession == VillagerProfession.FISHERMAN) return "fisherman";
-        if (profession == VillagerProfession.SHEPHERD) return "shepherd";
-        if (profession == VillagerProfession.FLETCHER) return "fletcher";
-        if (profession == VillagerProfession.ARMORER) return "armorer";
-        if (profession == VillagerProfession.WEAPONSMITH) return "weaponsmith";
-        if (profession == VillagerProfession.TOOLSMITH) return "toolsmith";
-        if (profession == VillagerProfession.BUTCHER) return "butcher";
-        if (profession == VillagerProfession.LEATHERWORKER) return "leatherworker";
-        if (profession == VillagerProfession.MASON) return "mason";
-        if (profession == VillagerProfession.LIBRARIAN) return "librarian";
-        if (profession == VillagerProfession.CARTOGRAPHER) return "cartographer";
-        if (profession == VillagerProfession.CLERIC) return "cleric";
-        if (profession == VillagerProfession.NITWIT) return "nitwit";
-        return "unemployed";
+    private static String normalizeProfessionKey(String professionKey) {
+        if (professionKey == null || professionKey.isBlank()) return "unemployed";
+        String key = professionKey.toLowerCase(java.util.Locale.ROOT);
+        int namespaceSeparator = key.lastIndexOf(':');
+        if (namespaceSeparator >= 0) key = key.substring(namespaceSeparator + 1);
+        if ("none".equals(key) || "unemployed".equals(key)) return "unemployed";
+        return PROFESSION_DIALOGUES.containsKey(key) ? key : "unemployed";
     }
 
     public static String pick(RandomSource random, int reputation, String context) {
