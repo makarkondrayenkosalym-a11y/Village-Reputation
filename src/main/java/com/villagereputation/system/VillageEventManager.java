@@ -546,7 +546,7 @@ public final class VillageEventManager {
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent deliver"))));
         } else if ("cat".equals(type)) {
             player.sendSystemMessage(Component.literal("§7Найди кошку " + player.getPersistentData().getString("vr_event_target_name")
-                    + " и нажми ПКМ по ней. Прислушивайся: Муся будет мяукать неподалёку."));
+                    + " и нажми ПКМ по ней. Прислушивайся: она будет мяукать неподалёку."));
         } else if ("lost_villager".equals(type)) {
             player.sendSystemMessage(Component.literal("§7Найди жителя " + player.getPersistentData().getString("vr_event_target_name")
                     + " и нажми ПКМ по нему."));
