@@ -1334,8 +1334,11 @@ public final class VillageSystems {
                 || !(event.getChild() instanceof Villager child)
                 || !(parentA.level() instanceof ServerLevel level)) return;
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
+        VillageSavedData.Village village = data.villageForVillager(parentA);
+        if (village == null) village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
         if (village == null) return;
+        VillageSavedData.Village secondParentVillage = data.villageForVillager(parentB);
+        if (secondParentVillage != null && !village.id().equals(secondParentVillage.id())) return;
         VillagerLifecycle.initializeNewborn(child, level.getGameTime());
         data.updateResidentAge(village, child.getUUID(), 0);
         village.addFamilyLink(parentA.getUUID(), child.getUUID());
@@ -1933,7 +1936,8 @@ public final class VillageSystems {
 
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -1995,7 +1999,8 @@ public final class VillageSystems {
     private void registerPlayerAssaultOnVillager(ServerLevel level, Villager villager,
                                                   ServerPlayer player) {
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -2140,7 +2145,7 @@ public final class VillageSystems {
             if (nearbyVillage == null) return;
             boolean protectedVillagerNearby = !level.getEntitiesOfClass(Villager.class,
                     new AABB(victim.blockPosition()).inflate(10.0D),
-                    resident -> true).isEmpty();
+                    resident -> resident.isAlive() && nearbyVillage.containsResident(resident.getUUID())).isEmpty();
             if (protectedVillagerNearby) {
                 ReputationFeedback.change(level, data, nearbyVillage, player.getUUID(), player, 3,
                         level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
@@ -2813,7 +2818,8 @@ public final class VillageSystems {
 
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
