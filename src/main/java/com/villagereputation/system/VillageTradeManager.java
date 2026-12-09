@@ -54,8 +54,13 @@ public final class VillageTradeManager {
         if (level == null || data == null || source == null || source.population() <= 0
                 || !source.dimension().equals(level.dimension().location().toString())
                 || source.lastTradeDay() >= Math.floorDiv(level.getDayTime(), 24000L)
-                || !level.hasChunkAt(source.center())
-                || hasActiveCaravan(level, source.id(), source.center())) return;
+                || !level.hasChunkAt(source.center())) return;
+        if (!source.activeCaravanId().isBlank()) {
+            if (level.getGameTime() < source.activeCaravanExpires()) return;
+            source.setActiveCaravan("", -1L);
+            data.markChanged();
+        }
+        if (hasActiveCaravan(level, source.id(), source.center())) return;
 
         VillageSavedData.Village destination = data.villages().stream()
                 .filter(candidate -> candidate != source && candidate.population() > 0
@@ -120,6 +125,7 @@ public final class VillageTradeManager {
         }
 
         source.setLastTradeDay(Math.floorDiv(level.getDayTime(), 24000L));
+        source.setActiveCaravan(trader.getUUID().toString(), tag.getLong("vr_trade_expires"));
         data.addNews(source, "Караванщик отправился в соседнее поселение с грузом: "
                 + String.join(", ", moved));
         data.markChanged();
@@ -198,7 +204,10 @@ public final class VillageTradeManager {
         VillageSavedData.Village source = data.getVillage(sourceId);
         String cargoText = String.join(", ", delivered);
         data.addNews(destination, "Караван прибыл и доставил товары: " + cargoText);
-        if (source != null) data.addNews(source, "Караван успешно доставил груз в соседнее поселение");
+        if (source != null) {
+            data.addNews(source, "Караван успешно доставил груз в соседнее поселение");
+            clearActiveRoute(source, trader);
+        }
         data.markChanged();
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, destination.center().getX() + 0.5D,
                 destination.center().getY() + 1.0D, destination.center().getZ() + 0.5D,
@@ -219,6 +228,7 @@ public final class VillageTradeManager {
                 if (amount > 0) source.addStock(itemId, amount);
             }
             data.addNews(source, message);
+            clearActiveRoute(source, trader);
             data.markChanged();
         } else {
             // If the source record is missing, preserve the cargo as dropped items.
@@ -235,6 +245,12 @@ public final class VillageTradeManager {
         clearCargo(tag);
     }
 
+    private static void clearActiveRoute(VillageSavedData.Village source, WanderingTrader trader) {
+        if (source != null && trader.getUUID().toString().equals(source.activeCaravanId())) {
+            source.setActiveCaravan("", -1L);
+        }
+    }
+
     private static void clearCargo(CompoundTag tag) {
         tag.putBoolean(CARAVAN_KEY, false);
         tag.remove(CARGO_KEY);
@@ -245,7 +261,7 @@ public final class VillageTradeManager {
     }
 
     private static boolean hasActiveCaravan(ServerLevel level, String sourceId, BlockPos center) {
-        AABB area = new AABB(center).inflate(192.0D, 48.0D, 192.0D);
+        AABB area = new AABB(center).inflate(256.0D, 64.0D, 256.0D);
         return !level.getEntitiesOfClass(WanderingTrader.class, area,
                 trader -> trader.getPersistentData().getBoolean(CARAVAN_KEY)
                         && sourceId.equals(trader.getPersistentData().getString("vr_trade_source_village")))
