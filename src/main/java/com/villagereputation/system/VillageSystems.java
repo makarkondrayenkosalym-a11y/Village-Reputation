@@ -237,6 +237,30 @@ public final class VillageSystems {
         return null;
     }
 
+    /**
+     * Picks a patrol destination on a loaded, dry surface. Village centers are
+     * averages of POIs and are not guaranteed to be walkable ground positions.
+     */
+    private BlockPos findGuardPatrolPosition(ServerLevel level, BlockPos center, int range) {
+        for (int attempt = 0; attempt < 12; attempt++) {
+            int x = center.getX() + level.random.nextInt(range * 2 + 1) - range;
+            int z = center.getZ() + level.random.nextInt(range * 2 + 1) - range;
+            int y = Math.max(level.getMinBuildHeight(),
+                    Math.min(level.getMaxBuildHeight() - 1, center.getY()));
+            BlockPos column = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            if (level.hasChunkAt(surface) && surface.getY() > level.getMinBuildHeight()
+                    && surface.getY() < level.getMaxBuildHeight() - 1
+                    && level.getBlockState(surface).isAir()
+                    && level.getFluidState(surface).isEmpty()
+                    && level.getBlockState(surface.below()).isSolid()) {
+                return surface;
+            }
+        }
+        return null;
+    }
+
     private void ensureVillageMayor(ServerLevel level, VillageSavedData data,
                                      VillageSavedData.Village village) {
         if (village.hasMayor()) return;
@@ -733,14 +757,16 @@ public final class VillageSystems {
                         && Math.abs(guard.getY() - target.getY()) <= 5.0D
                         && guard.hasLineOfSight(target));
         if (targets.isEmpty()) {
-            boolean night = level.getDayTime() % 24000L >= 13000L
-                    && level.getDayTime() % 24000L < 23000L;
+            long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+            boolean night = timeOfDay >= 13000L && timeOfDay < 23000L;
             if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone()
                     && level.random.nextInt(night ? 2 : 4) == 0) {
                 int patrolRange = night ? 20 : 12;
-                double x = village.center().getX() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
-                double z = village.center().getZ() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
-                guard.getNavigation().moveTo(x, village.center().getY(), z, night ? 0.95D : 0.8D);
+                BlockPos patrol = findGuardPatrolPosition(level, village.center(), patrolRange);
+                if (patrol != null) {
+                    guard.getNavigation().moveTo(patrol.getX() + 0.5D, patrol.getY(),
+                            patrol.getZ() + 0.5D, night ? 0.95D : 0.8D);
+                }
             }
             return;
         }
