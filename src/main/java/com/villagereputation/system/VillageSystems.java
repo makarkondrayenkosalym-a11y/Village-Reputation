@@ -2008,7 +2008,15 @@ public final class VillageSystems {
                     + "\nСрок: " + daysLeft + " игровых дн."
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
-        if (news.length() > 500) news = news.substring(0, 500);
+        if (!village.hasBuildingPermit(player.getUUID())) {
+            boolean taskDone = orderTag.getBoolean("vr_village_task_completed_" + village.id());
+            orderSummary += (orderSummary.isBlank() ? "" : "\\n\\n")
+                    + "Разрешение мэра на строительство"
+                    + "\\n" + (taskDone ? "✓ Задание деревни выполнено" : "1. Выполни хотя бы одно задание деревни")
+                    + "\\n2. Набери больше 60 репутации"
+                    + "\\n3. Подойди к мэру и нажми Shift + ПКМ с 10 изумрудами";
+        }
+                if (news.length() > 500) news = news.substring(0, 500);
         if (residents.length() > 7900) residents = residents.substring(0, 7900);
         if (history.length() > 500) history = history.substring(0, 500);
         int guardCount = level.getEntitiesOfClass(GuardEntity.class,
@@ -2636,6 +2644,8 @@ public final class VillageSystems {
         data.addNews(village, "Игрок нашёл жителя " + VillagerIdentity.name(target));
         player.displayClientMessage(Component.literal("§a✓ Ты нашёл " + VillagerIdentity.name(target)
                 + "! +" + reward + " репутации."), false);
+        tag.putBoolean("vr_village_task_completed_" + village.id(), true);
+        player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
         clearVillageOrder(tag);
         data.markChanged();
     }
@@ -2677,6 +2687,8 @@ public final class VillageSystems {
         data.addNews(village, "Игрок доставил припасы для деревни");
         player.displayClientMessage(Component.literal("§a✓ Заказ сдан жителю! +" + reward
                 + " репутации. Запасы деревни пополнены."), false);
+        tag.putBoolean("vr_village_task_completed_" + village.id(), true);
+        player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
         clearVillageOrder(tag);
         data.markChanged();
     }
@@ -2689,6 +2701,12 @@ public final class VillageSystems {
             player.displayClientMessage(Component.literal("§aУ тебя уже есть постоянное разрешение на строительство в этой деревне."), true);
             return;
         }
+        if (!player.getPersistentData().getBoolean("vr_village_task_completed_" + village.id())) {
+            player.displayClientMessage(Component.literal("§eСначала выполни хотя бы одно задание деревни. "
+                    + "Затем вернись к мэру с 10 изумрудами и нажми Shift + ПКМ."), true);
+            sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
+            return;
+        }
         if (reputation <= 60) {
             player.displayClientMessage(Component.literal("§eМэр пока не одобряет строительство. "
                     + "Нужно больше 60 репутации и 10 изумрудов."), true);
@@ -2696,7 +2714,7 @@ public final class VillageSystems {
             return;
         }
         if (countInventoryItem(player, Items.EMERALD) < 10) {
-            player.displayClientMessage(Component.literal("§eДля постоянного разрешения нужно отдать мэру 10 изумрудов."), true);
+            player.displayClientMessage(Component.literal("§eНужно 10 изумрудов. Возьми их в руку или инвентарь и нажми Shift + ПКМ по мэру."), true);
             return;
         }
 
