@@ -206,7 +206,9 @@ public final class VillageEventManager {
             village.adjustEconomy(2, 8, 1, 4);
         } else if ("wedding".equals(type)) {
             List<Villager> adults = level.getEntitiesOfClass(Villager.class, new AABB(center).inflate(48.0D, 16.0D, 48.0D),
-                    v -> v.isAlive() && !v.isBaby() && !v.getPersistentData().hasUUID("vr_partner"));
+                    v -> v.isAlive() && !v.isBaby()
+                            && v.getPersistentData().getInt("vr_age_years") >= 18
+                            && !v.getPersistentData().hasUUID("vr_partner"));
             if (adults.size() >= 2) {
                 java.util.Collections.shuffle(adults);
                 Villager a = adults.get(0);
@@ -510,8 +512,10 @@ public final class VillageEventManager {
             return 0;
         }
         ServerLevel level = player.serverLevel();
-        Entity recipient = tag.hasUUID("vr_event_target") ? level.getEntity(tag.getUUID("vr_event_target")) : null;
-        if (recipient == null && tag.hasUUID("vr_event_requester")) recipient = level.getEntity(tag.getUUID("vr_event_requester"));
+        Entity recipient = tag.hasUUID("vr_event_requester")
+                ? level.getEntity(tag.getUUID("vr_event_requester")) : null;
+        if (recipient == null && tag.hasUUID("vr_event_target"))
+            recipient = level.getEntity(tag.getUUID("vr_event_target"));
         if (recipient == null || recipient.distanceToSqr(player) > 64.0D) {
             player.sendSystemMessage(Component.literal("§cПодойди ближе к тому, кому нужно передать предметы."));
             return 0;
@@ -539,10 +543,13 @@ public final class VillageEventManager {
             for (int x = -10; x <= 10 && planted < 5; x++) {
                 for (int z = -10; z <= 10 && planted < 5; z++) {
                     BlockPos farmland = center.offset(x, 0, z);
-                    if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
-                            && level.getBlockState(farmland.above()).isAir()) {
-                        level.setBlock(farmland.above(), Blocks.WHEAT.defaultBlockState(), Block.UPDATE_ALL);
-                        planted++;
+                    for (int y = -3; y <= 3 && planted < 5; y++) {
+                        BlockPos farmland = center.offset(x, y, z);
+                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
+                                && level.getBlockState(farmland.above()).isAir()) {
+                            level.setBlock(farmland.above(), Blocks.WHEAT.defaultBlockState(), Block.UPDATE_ALL);
+                            planted++;
+                        }
                     }
                 }
             }
@@ -551,10 +558,13 @@ public final class VillageEventManager {
         } else if ("food".equals(type)) {
             village.adjustEconomy(5, 0, 0, 3);
             village.addStock("minecraft:bread", amount);
-        } else if ("golem".equals(type) && recipient instanceof IronGolem golem) {
-            golem.heal(20.0F);
-            level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
-                    golem.getX(), golem.getY() + 1.0D, golem.getZ(), 12, 0.5D, 0.7D, 0.5D, 0.03D);
+        } else if ("golem".equals(type) && tag.hasUUID("vr_event_target")) {
+            Entity golemEntity = level.getEntity(tag.getUUID("vr_event_target"));
+            if (golemEntity instanceof IronGolem golem) {
+                golem.heal(20.0F);
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                        golem.getX(), golem.getY() + 1.0D, golem.getZ(), 12, 0.5D, 0.7D, 0.5D, 0.03D);
+            }
         }
         finish(player, level, data, "farm".equals(type) ? 4 : 3, "Ты выполнил просьбу жителя");
         return 1;
