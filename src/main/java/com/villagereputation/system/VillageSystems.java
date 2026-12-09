@@ -449,10 +449,10 @@ public final class VillageSystems {
             }
         }
         if (village == null) return;
-        if (villager.tickCount % 20 == 0) VillagerScheduleManager.update(level, village, villager);
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
+            VillagerScheduleManager.update(level, village, villager);
             ensureVillageMayor(level, data, village);
             processResidentRelationshipBehavior(level, data, village, villager);
         }
