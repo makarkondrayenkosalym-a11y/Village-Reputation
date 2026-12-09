@@ -36,4 +36,19 @@ class VillageEconomyPolicyTest {
     void negativeInputsCannotCreateNegativeProduction() {
         assertEquals(0, VillageEconomyPolicy.dailyFoodProduction(10, -4, -2, -20));
     }
+
+    @Test
+    void stockIsCappedAndNeverReducedByNegativeAdds() {
+        assertEquals(100, VillageEconomyPolicy.addToStock(90, 10));
+        assertEquals(4096, VillageEconomyPolicy.addToStock(4090, 20));
+        assertEquals(12, VillageEconomyPolicy.addToStock(12, -5));
+    }
+
+    @Test
+    void scarceAndAbundantFoodStocksInfluenceTradePrices() {
+        assertEquals(0.12D, VillageEconomyPolicy.stockPriceAdjustment(0), 0.0001D);
+        assertEquals(0.0D, VillageEconomyPolicy.stockPriceAdjustment(12), 0.0001D);
+        assertEquals(-0.04D, VillageEconomyPolicy.stockPriceAdjustment(24), 0.0001D);
+        assertEquals(-0.20D, VillageEconomyPolicy.stockPriceAdjustment(100), 0.0001D);
+    }
 }
