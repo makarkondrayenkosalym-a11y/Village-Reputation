@@ -2,17 +2,34 @@ package com.villagereputation.system;
 
 import com.villagereputation.data.VillageSavedData;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.WanderingTrader;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * Moves existing settlement stock along short, loaded regional trade routes.
- * This is a persistent stock simulation, not a spawned physical caravan entity.
+ * Creates visible regional caravans between nearby loaded settlements.
+ * Cargo is removed from the source stock at departure and added to the
+ * destination stock only when the wandering trader reaches the destination.
  */
 public final class VillageTradeManager {
+    private static final String CARAVAN_KEY = "vr_regional_caravan";
+    private static final String CARGO_KEY = "vr_trade_cargo";
+    private static final long CARAVAN_TTL = 24000L * 2L;
     private static final int MAX_GOODS_PER_DAY = 2;
     private static final int FOOD_RESERVE = 8;
     private static final int FOOD_TARGET = 16;
@@ -36,7 +53,8 @@ public final class VillageTradeManager {
                                           VillageSavedData.Village source) {
         if (level == null || data == null || source == null || source.population() <= 0
                 || !source.dimension().equals(level.dimension().location().toString())
-                || !level.hasChunkAt(source.center())) return;
+                || !level.hasChunkAt(source.center())
+                || hasActiveCaravan(level, source.id(), source.center())) return;
 
         VillageSavedData.Village destination = data.villages().stream()
                 .filter(candidate -> candidate != source && candidate.population() > 0
@@ -51,33 +69,209 @@ public final class VillageTradeManager {
                 .orElse(null);
         if (destination == null) return;
 
+        BlockPos spawnPos = findSurfacePosition(level, source.center(), 6, 14);
+        BlockPos destinationPos = findSurfacePosition(level, destination.center(), 3, 10);
+        if (spawnPos == null || destinationPos == null
+                || !routeChunksLoaded(level, spawnPos, destinationPos)) return;
+
+        CompoundTag cargo = new CompoundTag();
         List<String> moved = new ArrayList<>();
-        transferGoods(source, destination, FOOD_GOODS, FOOD_RESERVE,
-                FOOD_TARGET, FOOD_TRANSFER_LIMIT, moved);
+        planGoods(source, destination, FOOD_GOODS, FOOD_RESERVE,
+                FOOD_TARGET, FOOD_TRANSFER_LIMIT, cargo, moved);
         if (moved.size() < MAX_GOODS_PER_DAY) {
-            transferGoods(source, destination, BUILDING_GOODS, BUILDING_RESERVE,
-                    BUILDING_TARGET, BUILDING_TRANSFER_LIMIT, moved);
+            planGoods(source, destination, BUILDING_GOODS, BUILDING_RESERVE,
+                    BUILDING_TARGET, BUILDING_TRANSFER_LIMIT, cargo, moved);
         }
         if (moved.isEmpty()) return;
 
-        String cargo = String.join(", ", moved);
-        data.addNews(source, "Региональный караван отправил товары: " + cargo);
-        data.addNews(destination, "Караван из соседнего поселения доставил товары: " + cargo);
+        WanderingTrader trader = EntityType.WANDERING_TRADER.create(level);
+        if (trader == null) return;
+        trader.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(),
+                spawnPos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
+        trader.setCustomName(Component.literal("Караванщик"));
+        trader.setCustomNameVisible(true);
+        trader.setPersistenceRequired();
+
+        CompoundTag tag = trader.getPersistentData();
+        tag.putBoolean(CARAVAN_KEY, true);
+        tag.putString("vr_trade_source_village", source.id());
+        tag.putString("vr_trade_destination_village", destination.id());
+        tag.putLong("vr_trade_destination_pos", destinationPos.asLong());
+        tag.putLong("vr_trade_expires", level.getGameTime() + CARAVAN_TTL);
+        tag.put(CARGO_KEY, cargo);
+
+        // Reserve cargo only after the entity is accepted by the world.
+        if (!level.addFreshEntity(trader)) {
+            trader.discard();
+            return;
+        }
+        for (String itemId : cargo.getAllKeys()) {
+            int amount = cargo.getInt(itemId);
+            if (!source.consumeStock(itemId, amount)) {
+                returnCargoToSource(level, data, trader, "Караван не смог отправиться: груз вернули на склад");
+                trader.discard();
+                return;
+            }
+        }
+
+        data.addNews(source, "Караванщик отправился в соседнее поселение с грузом: "
+                + String.join(", ", moved));
         data.markChanged();
     }
 
-    private static void transferGoods(VillageSavedData.Village source,
-                                      VillageSavedData.Village destination,
-                                      String[] goods, int reserve, int target,
-                                      int limit, List<String> moved) {
+    private static void planGoods(VillageSavedData.Village source,
+                                  VillageSavedData.Village destination,
+                                  String[] goods, int reserve, int target,
+                                  int limit, CompoundTag cargo, List<String> moved) {
         for (String itemId : goods) {
             if (moved.size() >= MAX_GOODS_PER_DAY) return;
             int amount = VillageTradePolicy.transferAmount(source.stock(itemId),
                     destination.stock(itemId), reserve, target, limit);
-            if (amount <= 0 || !source.consumeStock(itemId, amount)) continue;
-            destination.addStock(itemId, amount);
+            if (amount <= 0) continue;
+            cargo.putInt(itemId, amount);
             moved.add(displayName(itemId) + " ×" + amount);
         }
+    }
+
+    public static void tickCaravan(ServerLevel level, WanderingTrader trader) {
+        CompoundTag tag = trader.getPersistentData();
+        if (!tag.getBoolean(CARAVAN_KEY) || trader.tickCount % 20 != 0) return;
+
+        VillageSavedData data = VillageSavedData.get(level);
+        if (level.getGameTime() >= tag.getLong("vr_trade_expires")) {
+            returnCargoToSource(level, data, trader, "Караван не успел добраться: груз вернули на склад");
+            trader.discard();
+            return;
+        }
+
+        String destinationId = tag.getString("vr_trade_destination_village");
+        VillageSavedData.Village destination = data.getVillage(destinationId);
+        if (destination == null || !destination.dimension().equals(level.dimension().location().toString())) {
+            returnCargoToSource(level, data, trader, "Маршрут каравана отменён: груз вернули на склад");
+            trader.discard();
+            return;
+        }
+
+        BlockPos destinationPos = BlockPos.of(tag.getLong("vr_trade_destination_pos"));
+        if (!level.hasChunkAt(destinationPos)) {
+            trader.getNavigation().stop();
+            return;
+        }
+
+        if (trader.distanceToSqr(destinationPos.getX() + 0.5D, destinationPos.getY(),
+                destinationPos.getZ() + 0.5D) <= 64.0D) {
+            deliverCargo(level, data, trader, destination);
+            return;
+        }
+
+        if (trader.getNavigation().isDone() || trader.tickCount % 100 == 0) {
+            trader.getNavigation().moveTo(destinationPos.getX() + 0.5D,
+                    destinationPos.getY(), destinationPos.getZ() + 0.5D, 0.95D);
+        }
+    }
+
+    public static void returnCargoOnDeath(ServerLevel level, WanderingTrader trader) {
+        if (!trader.getPersistentData().getBoolean(CARAVAN_KEY)) return;
+        returnCargoToSource(level, VillageSavedData.get(level), trader,
+                "Караван был потерян, но его груз вернулся на склад отправителя");
+    }
+
+    private static void deliverCargo(ServerLevel level, VillageSavedData data,
+                                     WanderingTrader trader, VillageSavedData.Village destination) {
+        CompoundTag tag = trader.getPersistentData();
+        CompoundTag cargo = tag.getCompound(CARGO_KEY);
+        List<String> delivered = new ArrayList<>();
+        for (String itemId : cargo.getAllKeys()) {
+            int amount = cargo.getInt(itemId);
+            if (amount <= 0) continue;
+            destination.addStock(itemId, amount);
+            delivered.add(displayName(itemId) + " ×" + amount);
+        }
+
+        String sourceId = tag.getString("vr_trade_source_village");
+        VillageSavedData.Village source = data.getVillage(sourceId);
+        String cargoText = String.join(", ", delivered);
+        data.addNews(destination, "Караван прибыл и доставил товары: " + cargoText);
+        if (source != null) data.addNews(source, "Караван успешно доставил груз в соседнее поселение");
+        data.markChanged();
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, destination.center().getX() + 0.5D,
+                destination.center().getY() + 1.0D, destination.center().getZ() + 0.5D,
+                12, 1.5D, 0.8D, 1.5D, 0.02D);
+        clearCargo(tag);
+        trader.setCustomName(Component.literal("Торговец"));
+        trader.getNavigation().stop();
+    }
+
+    private static void returnCargoToSource(ServerLevel level, VillageSavedData data,
+                                            WanderingTrader trader, String message) {
+        CompoundTag tag = trader.getPersistentData();
+        CompoundTag cargo = tag.getCompound(CARGO_KEY);
+        VillageSavedData.Village source = data.getVillage(tag.getString("vr_trade_source_village"));
+        if (source != null && source.dimension().equals(level.dimension().location().toString())) {
+            for (String itemId : cargo.getAllKeys()) {
+                int amount = cargo.getInt(itemId);
+                if (amount > 0) source.addStock(itemId, amount);
+            }
+            data.addNews(source, message);
+            data.markChanged();
+        } else {
+            // If the source record is missing, preserve the cargo as dropped items.
+            for (String itemId : cargo.getAllKeys()) {
+                ResourceLocation id = ResourceLocation.tryParse(itemId);
+                if (id == null) continue;
+                Item item = BuiltInRegistries.ITEM.get(id);
+                int amount = cargo.getInt(itemId);
+                if (item == Items.AIR || amount <= 0) continue;
+                level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
+                        trader.getZ(), new ItemStack(item, amount)));
+            }
+        }
+        clearCargo(tag);
+    }
+
+    private static void clearCargo(CompoundTag tag) {
+        tag.putBoolean(CARAVAN_KEY, false);
+        tag.remove(CARGO_KEY);
+        tag.remove("vr_trade_source_village");
+        tag.remove("vr_trade_destination_village");
+        tag.remove("vr_trade_destination_pos");
+        tag.remove("vr_trade_expires");
+    }
+
+    private static boolean hasActiveCaravan(ServerLevel level, String sourceId, BlockPos center) {
+        AABB area = new AABB(center).inflate(192.0D, 48.0D, 192.0D);
+        return !level.getEntitiesOfClass(WanderingTrader.class, area,
+                trader -> trader.getPersistentData().getBoolean(CARAVAN_KEY)
+                        && sourceId.equals(trader.getPersistentData().getString("vr_trade_source_village")))
+                .isEmpty();
+    }
+
+    private static BlockPos findSurfacePosition(ServerLevel level, BlockPos center, int min, int max) {
+        for (int attempt = 0; attempt < 18; attempt++) {
+            double angle = level.random.nextDouble() * Math.PI * 2.0D;
+            int radius = min + level.random.nextInt(Math.max(1, max - min + 1));
+            BlockPos column = new BlockPos(center.getX() + (int) Math.round(Math.cos(angle) * radius),
+                    center.getY(), center.getZ() + (int) Math.round(Math.sin(angle) * radius));
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            if (surface.getY() > level.getMinBuildHeight() && surface.getY() < level.getMaxBuildHeight() - 1
+                    && level.getBlockState(surface).isAir() && level.getFluidState(surface).isEmpty()
+                    && level.getBlockState(surface.below()).isSolid()) return surface;
+        }
+        return null;
+    }
+
+    private static boolean routeChunksLoaded(ServerLevel level, BlockPos from, BlockPos to) {
+        double dx = to.getX() - from.getX();
+        double dz = to.getZ() - from.getZ();
+        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dz * dz) / 8.0D));
+        for (int i = 0; i <= steps; i++) {
+            double fraction = i / (double) steps;
+            BlockPos sample = BlockPos.containing(from.getX() + dx * fraction,
+                    from.getY(), from.getZ() + dz * fraction);
+            if (!level.hasChunkAt(sample)) return false;
+        }
+        return true;
     }
 
     private static String displayName(String itemId) {
