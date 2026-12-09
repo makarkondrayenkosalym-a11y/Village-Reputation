@@ -2517,10 +2517,11 @@ public final class VillageSystems {
         CompoundTag tag = player.getPersistentData();
         VillagerIdentity.initialize(villager);
         String greetingKey = "vr_interaction_greeted_" + player.getUUID();
-        if (!tag.getBoolean(greetingKey)) {
+        CompoundTag villagerTag = villager.getPersistentData();
+        if (!villagerTag.getBoolean(greetingKey)) {
             if (sendVillagerDialogue(level, villager, player,
                     village.getReputation(player.getUUID()), "greeting", 20L * 45L)) {
-                tag.putBoolean(greetingKey, true);
+                villagerTag.putBoolean(greetingKey, true);
             }
         }
 
