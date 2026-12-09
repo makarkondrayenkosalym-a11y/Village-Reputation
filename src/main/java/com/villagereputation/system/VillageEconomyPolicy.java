@@ -27,5 +27,20 @@ public final class VillageEconomyPolicy {
         return Math.min(population * 2, produced);
     }
 
+    public static int addToStock(int current, int amount) {
+        if (amount <= 0) return Math.max(0, current);
+        return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current) + amount);
+    }
+
+    /**
+     * Scarce goods become more expensive; abundant stored goods become cheaper.
+     * The adjustment is additive to the existing reputation and settlement modifiers.
+     */
+    public static double stockPriceAdjustment(int stock) {
+        if (stock <= 2) return 0.12D;
+        if (stock >= 24) return -Math.min(0.20D, (stock - 16) * 0.005D);
+        return 0.0D;
+    }
+
     private VillageEconomyPolicy() {}
 }
