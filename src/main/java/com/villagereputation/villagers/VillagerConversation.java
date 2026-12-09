@@ -47,6 +47,14 @@ public final class VillagerConversation {
                 || player.distanceToSqr(villager) > 36.0D) return;
 
         ServerLevel level = player.serverLevel();
+        if (!village.containsResident(villager.getUUID())) {
+            VillageSavedData.Village registered = VillageSavedData.get(level).registerVillager(level, villager);
+            if (registered != null) village = registered;
+        }
+        if (!village.containsResident(villager.getUUID())) {
+            player.sendSystemMessage(Component.literal("§7Этот житель пока не связан с известным поселением."));
+            return;
+        }
         var tag = player.getPersistentData();
         long now = level.getGameTime();
         if (now < tag.getLong("vr_conversation_prompt_next")) return;
@@ -60,9 +68,10 @@ public final class VillagerConversation {
         player.sendSystemMessage(Component.literal("§6— " + VillagerIdentity.name(villager)
                 + " слушает тебя. Выбери, что сказать:"));
         for (int index = 0; index < OPTIONS.length; index++) {
-            String command = "/villagechat reply " + villager.getUUID() + " " + index;
-            Component option = Component.literal("  [" + (index + 1) + ". " + OPTIONS[index] + "]")
-                    .withStyle(style -> style.withColor(indexColor(index))
+            final int choice = index;
+            String command = "/villagechat reply " + villager.getUUID() + " " + choice;
+            Component option = Component.literal("  [" + (choice + 1) + ". " + OPTIONS[choice] + "]")
+                    .withStyle(style -> style.withColor(indexColor(choice))
                             .withUnderlined(true)
                             .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
             player.sendSystemMessage(option);
