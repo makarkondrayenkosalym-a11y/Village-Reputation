@@ -1,0 +1,125 @@
+package com.villagereputation.system;
+
+import com.villagereputation.data.VillageSavedData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.PoiTypeTags;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
+import net.minecraft.world.phys.AABB;
+
+/**
+ * Handles queued repairs independently from the event coordinator.
+ * All searches are chunk-safe and all material sources are scoped to one village.
+ */
+public final class VillageRepairManager {
+    public static void process(ServerLevel level, VillageSavedData data) {
+        if (level == null || data == null || !data.restorationEnabled()) return;
+        for (VillageSavedData.Village village : data.villages()) {
+            if (!village.dimension().equals(level.dimension().location().toString())
+                    || village.repairs().isEmpty()) continue;
+            VillageSavedData.RepairEntry entry = village.repairs().get(0);
+            if (!level.hasChunkAt(entry.pos)) continue;
+            if (!level.getBlockState(entry.pos).isAir()) {
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
+
+            ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
+            if (id == null) {
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
+            Block block = BuiltInRegistries.BLOCK.get(id);
+            if (block == Blocks.AIR || !isRestorable(block)) {
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
+
+            if (!village.consumeStock(entry.blockId, 1)
+                    && !withdrawFromNearbyContainer(level, village, entry.pos, entry.blockId)) continue;
+            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+            village.removeRepair(entry);
+            data.markChanged();
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D,
+                    entry.pos.getY() + 0.7D, entry.pos.getZ() + 0.5D,
+                    3, 0.3D, 0.2D, 0.3D, 0.01D);
+        }
+    }
+
+    private static boolean withdrawFromNearbyContainer(ServerLevel level,
+                                                        VillageSavedData.Village village,
+                                                        BlockPos repairPos, String itemId) {
+        ResourceLocation resource = ResourceLocation.tryParse(itemId);
+        if (resource == null) return false;
+        Item requested = BuiltInRegistries.ITEM.get(resource);
+        if (requested == Items.AIR || !nearVillageAnchor(level, repairPos, 12)) return false;
+
+        for (int x = -8; x <= 8; x++) {
+            for (int y = -4; y <= 4; y++) {
+                for (int z = -8; z <= 8; z++) {
+                    BlockPos chestPos = repairPos.offset(x, y, z);
+                    if (!level.hasChunkAt(chestPos)
+                            || !(level.getBlockEntity(chestPos) instanceof Container container)
+                            || !nearVillageAnchor(level, chestPos, 8)) continue;
+                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                        ItemStack stack = container.getItem(slot);
+                        if (!stack.isEmpty() && stack.is(requested)) {
+                            stack.shrink(1);
+                            container.setChanged();
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Villagers may carry spare materials or supplies in their own vanilla inventories.
+        for (Villager resident : level.getEntitiesOfClass(Villager.class,
+                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby()
+                        && village.containsResident(villager.getUUID()))) {
+            net.minecraft.world.SimpleContainer inventory = resident.getInventory();
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                ItemStack stack = inventory.getItem(slot);
+                if (!stack.isEmpty() && stack.is(requested)) {
+                    stack.shrink(1);
+                    inventory.setChanged();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean nearVillageAnchor(ServerLevel level, BlockPos pos, int radius) {
+        return level.getPoiManager().getInRange(holder -> holder.is(PoiTypeTags.VILLAGE),
+                pos, radius, PoiManager.Occupancy.ANY).findAny().isPresent();
+    }
+
+    private static boolean isRestorable(Block block) {
+        return block.defaultBlockState().is(BlockTags.PLANKS) || block instanceof FenceBlock
+                || block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE
+                || block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER
+                || block == Blocks.BARREL || block == Blocks.TORCH || block == Blocks.OAK_FENCE
+                || block == Blocks.STONE_BRICKS || block == Blocks.BRICKS
+                || block == Blocks.GRINDSTONE || block == Blocks.CAULDRON;
+    }
+
+    private VillageRepairManager() {}
+}
