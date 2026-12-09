@@ -102,3 +102,12 @@ MIT. См. [LICENSE](LICENSE).
 - The V menu includes a paginated visited-villages directory with each settlement's coordinates, dimension, current reputation, and status. A village is recorded after the player comes within 48 blocks of its center.
 - Reaching 100/100 reputation in a visited village unlocks its fast-travel button. The server validates the visit and reputation, checks the destination dimension, searches for a safe landing spot, and applies a short travel cooldown. The network protocol is versioned to prevent old clients from misreading the new travel packet.
 - Reputation remains capped at 100, so the fast-travel threshold is 100/100 (not above 100).
+
+
+## Village life events
+
+The optional village-life event system adds occasional resident requests, public celebrations and rare incidents. Requests include food deliveries, a missing cat, a lost resident, farm supplies and iron golem repairs. Public events include markets, feasts, weddings and winter celebrations in cold biomes. Rare events can involve a caravan, a small fire, pillagers, a missing trader or a lost traveller.
+
+Players receive clickable **Accept** and **Decline** chat choices. Declining has no reputation penalty, and an accepted event can be abandoned without a penalty. Requests and public events use separate long in-game cooldowns. Events are scheduled when a player is near a known village so they are less likely to happen unnoticed.
+
+Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent abandon`.

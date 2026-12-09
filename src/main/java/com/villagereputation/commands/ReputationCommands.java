@@ -6,6 +6,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.villagereputation.config.ModConfig;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
+import com.villagereputation.system.VillageEventManager;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -20,6 +21,7 @@ public final class ReputationCommands {
     public void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(buildCommand("vrep"));
         event.getDispatcher().register(buildCommand("village_reputation"));
+        VillageEventManager.registerCommands(event.getDispatcher());
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> buildCommand(String name) {

@@ -6,6 +6,7 @@ import com.villagereputation.config.ModConfig;
 import com.villagereputation.entity.ModEntities;
 import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.system.VillageSystems;
+import com.villagereputation.system.VillageEventManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
@@ -25,6 +26,7 @@ public final class VillageReputation {
         modBus.addListener(ModEntities::registerAttributes);
         NetworkHandler.register();
         MinecraftForge.EVENT_BUS.register(new VillageSystems());
+        MinecraftForge.EVENT_BUS.register(new VillageEventManager());
         MinecraftForge.EVENT_BUS.register(new ReputationCommands());
         LOGGER.info("Village Reputation initialized");
     }

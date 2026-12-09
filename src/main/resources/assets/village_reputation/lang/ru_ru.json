@@ -49,5 +49,7 @@
   "village_reputation.visited.title": "Посещённые деревни",
   "village_reputation.visited.unlock": "Статус и репутация в каждом поселении",
   "village_reputation.visited.empty": "Ты пока не посещал другие деревни.",
-  "village_reputation.visited.footer": "Быстрое перемещение доступно при 100/100 репутации."
+  "village_reputation.visited.footer": "Быстрое перемещение доступно при 100/100 репутации.",
+  "village_reputation.events.requests": "Просьбы жителей, праздники и редкие события",
+  "village_reputation.events.optional": "Можно принять, отказаться или отменить без штрафа"
 }

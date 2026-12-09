@@ -49,5 +49,7 @@
   "village_reputation.visited.title": "Visited villages",
   "village_reputation.visited.unlock": "Your standing in every settlement",
   "village_reputation.visited.empty": "You have not visited any other villages yet.",
-  "village_reputation.visited.footer": "Fast travel unlocks at 100/100 reputation."
+  "village_reputation.visited.footer": "Fast travel unlocks at 100/100 reputation.",
+  "village_reputation.events.requests": "Resident requests, celebrations and rare events",
+  "village_reputation.events.optional": "You can accept, decline or abandon without a penalty"
 }

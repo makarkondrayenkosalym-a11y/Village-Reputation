@@ -267,6 +267,8 @@ public final class VillageSavedData extends SavedData {
         private int safety = 75;
         private int wellbeing = 55;
         private long lastEventDay = -1;
+        private long nextCommunityEventTick = -1L;
+        private long nextRareEventTick = -1L;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -334,6 +336,10 @@ public final class VillageSavedData extends SavedData {
         public int wellbeing() { return wellbeing; }
         public long lastEventDay() { return lastEventDay; }
         public void setLastEventDay(long day) { lastEventDay = day; }
+        public long nextCommunityEventTick() { return nextCommunityEventTick; }
+        public void setNextCommunityEventTick(long tick) { nextCommunityEventTick = tick; }
+        public long nextRareEventTick() { return nextRareEventTick; }
+        public void setNextRareEventTick(long tick) { nextRareEventTick = tick; }
         public List<String> latestNews() { return List.copyOf(news); }
         public int relationshipCount() { return relationships.size(); }
         public int familyLinkCount() { return familyLinks.size(); }
@@ -450,6 +456,8 @@ public final class VillageSavedData extends SavedData {
             tag.putInt("safety", safety);
             tag.putInt("wellbeing", wellbeing);
             tag.putLong("lastEventDay", lastEventDay);
+            tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
+            tag.putLong("nextRareEventTick", nextRareEventTick);
 
             ListTag residentTag = new ListTag();
             for (UUID resident : residents) residentTag.add(StringTag.valueOf(resident.toString()));
@@ -560,6 +568,10 @@ public final class VillageSavedData extends SavedData {
             village.safety = clamp(tag.getInt("safety"), 0, 100);
             village.wellbeing = clamp(tag.getInt("wellbeing"), 0, 100);
             village.lastEventDay = tag.getLong("lastEventDay");
+            village.nextCommunityEventTick = tag.contains("nextCommunityEventTick")
+                    ? tag.getLong("nextCommunityEventTick") : -1L;
+            village.nextRareEventTick = tag.contains("nextRareEventTick")
+                    ? tag.getLong("nextRareEventTick") : -1L;
 
             ListTag residentTag = tag.getList("residents", Tag.TAG_STRING);
             for (int i = 0; i < residentTag.size(); i++) {
