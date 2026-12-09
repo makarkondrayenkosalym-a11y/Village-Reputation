@@ -246,7 +246,8 @@ public final class VillageSystems {
 
         List<Villager> candidates = level.getEntitiesOfClass(Villager.class,
                 new AABB(village.center()).inflate(72.0D, 20.0D, 72.0D),
-                resident -> resident.isAlive() && !resident.isBaby());
+                resident -> resident.isAlive() && !resident.isBaby()
+                        && village.containsResident(resident.getUUID()));
         Villager chosen = candidates.stream()
                 .min(Comparator.comparingDouble(resident -> resident.distanceToSqr(
                         village.center().getX() + 0.5D, village.center().getY() + 0.5D,
