@@ -299,9 +299,9 @@ public final class VillageEventManager {
                     tag.putLong("vr_widowed_since", now);
                 }
             }
-            adults = adults.stream()
+            adults = new ArrayList<>(adults.stream()
                     .filter(v -> !v.getPersistentData().hasUUID("vr_partner"))
-                    .toList();
+                    .toList());
             if (adults.size() >= 2) {
                 java.util.Collections.shuffle(adults);
                 Villager a = adults.get(0);
