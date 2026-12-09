@@ -49,6 +49,11 @@ public final class VillageTradeManager {
             "minecraft:glass", "minecraft:torch", "minecraft:arrow"
     };
 
+    private static final String[] CRAFT_GOODS = {
+            "minecraft:stone_bricks", "minecraft:iron_ingot", "minecraft:leather",
+            "minecraft:white_wool", "minecraft:paper", "minecraft:book"
+    };
+
     public static void processDailyTrade(ServerLevel level, VillageSavedData data,
                                           VillageSavedData.Village source) {
         if (level == null || data == null || source == null || source.population() <= 0
@@ -87,6 +92,9 @@ public final class VillageTradeManager {
         if (moved.size() < MAX_GOODS_PER_DAY) {
             planGoods(source, destination, BUILDING_GOODS, BUILDING_RESERVE,
                     BUILDING_TARGET, BUILDING_TRANSFER_LIMIT, cargo, moved);
+        }
+        if (moved.size() < MAX_GOODS_PER_DAY) {
+            planGoods(source, destination, CRAFT_GOODS, 4, 12, 2, cargo, moved);
         }
         if (moved.isEmpty()) return;
 
