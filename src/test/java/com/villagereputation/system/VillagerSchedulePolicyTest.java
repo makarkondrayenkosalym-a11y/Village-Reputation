@@ -29,7 +29,9 @@ class VillagerSchedulePolicyTest {
         assertEquals("farm", VillagerSchedulePolicy.at(3000, false, "minecraft:farmer", 50, false).task());
         assertEquals("fish", VillagerSchedulePolicy.at(3000, false, "minecraft:fisherman", 50, false).task());
         assertEquals("study", VillagerSchedulePolicy.at(3000, false, "minecraft:librarian", 50, false).task());
-        assertEquals("work", VillagerSchedulePolicy.at(3000, false, "minecraft:none", 50, false).task());
+        assertEquals("wander", VillagerSchedulePolicy.at(3000, false, "minecraft:none", 50, false).task());
+        assertEquals(VillagerSchedulePolicy.Activity.LEISURE,
+                VillagerSchedulePolicy.at(3000, false, "minecraft:nitwit", 50, false).activity());
     }
 
     @Test
