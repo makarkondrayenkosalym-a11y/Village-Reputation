@@ -1597,15 +1597,6 @@ public final class VillageSystems {
                 state.is(Blocks.STONE_BRICKS) || state.is(Blocks.BRICKS);
     }
 
-    private boolean isRestorable(Block block) {
-        return block.defaultBlockState().is(BlockTags.PLANKS) || block instanceof FenceBlock ||
-                block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE ||
-                block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER ||
-                block == Blocks.BARREL || block == Blocks.TORCH || block == Blocks.OAK_FENCE ||
-                block == Blocks.STONE_BRICKS || block == Blocks.BRICKS ||
-                block == Blocks.GRINDSTONE || block == Blocks.CAULDRON;
-    }
-
     @SubscribeEvent
     public void onContainerOpen(PlayerContainerEvent.Open event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
@@ -2414,7 +2405,7 @@ public final class VillageSystems {
             runSocialGatherings(level, data);
         }
         if (gameTime % 200L != 0L) return;
-        if (data.restorationEnabled()) processRepairs(level, data);
+        if (data.restorationEnabled()) VillageRepairManager.process(level, data);
     }
 
     private void alertVillageOfZombie(ServerLevel level, VillageSavedData data, Zombie zombie) {
@@ -3456,84 +3447,6 @@ public final class VillageSystems {
             }
         }
         data.markChanged();
-    }
-
-    private void processRepairs(ServerLevel level, VillageSavedData data) {
-        for (VillageSavedData.Village village : data.villages()) {
-            if (!village.dimension().equals(level.dimension().location().toString()) || village.repairs().isEmpty()) continue;
-            VillageSavedData.RepairEntry entry = village.repairs().get(0);
-            if (!level.hasChunkAt(entry.pos)) continue;
-            if (!level.getBlockState(entry.pos).isAir()) {
-                village.removeRepair(entry);
-                data.markChanged();
-                continue;
-            }
-            ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
-            if (id == null) {
-                village.removeRepair(entry);
-                data.markChanged();
-                continue;
-            }
-            Block block = BuiltInRegistries.BLOCK.get(id);
-            if (block == Blocks.AIR || !isRestorable(block)) {
-                village.removeRepair(entry);
-                data.markChanged();
-                continue;
-            }
-
-            if (!village.consumeStock(entry.blockId, 1)
-                    && !withdrawFromNearbyContainer(level, village, entry.pos, entry.blockId)) continue;
-            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
-            village.removeRepair(entry);
-            data.markChanged();
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D, entry.pos.getY() + 0.7D,
-                    entry.pos.getZ() + 0.5D, 3, 0.3D, 0.2D, 0.3D, 0.01D);
-        }
-    }
-
-    private boolean withdrawFromNearbyContainer(ServerLevel level, VillageSavedData.Village village,
-                                                 BlockPos repairPos, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-
-        if (!nearVillageAnchor(level, repairPos, 12)) return false;
-        for (int x = -8; x <= 8; x++) {
-            for (int y = -4; y <= 4; y++) {
-                for (int z = -8; z <= 8; z++) {
-                    BlockPos chestPos = repairPos.offset(x, y, z);
-                    if (!level.hasChunkAt(chestPos)) continue;
-                    if (!(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-                    if (!nearVillageAnchor(level, chestPos, 8)) continue;
-                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                        ItemStack stack = container.getItem(slot);
-                        if (!stack.isEmpty() && stack.is(requested)) {
-                            stack.shrink(1);
-                            container.setChanged();
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Villagers may carry spare materials or supplies in their own vanilla inventories.
-        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
-                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby()
-                        && village.containsResident(villager.getUUID()));
-        for (Villager resident : residents) {
-            net.minecraft.world.SimpleContainer inventory = resident.getInventory();
-            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-                ItemStack stack = inventory.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) {
-                    stack.shrink(1);
-                    inventory.setChanged();
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static final class ChestSnapshot {
