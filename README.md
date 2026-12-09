@@ -80,9 +80,9 @@ MIT. См. [LICENSE](LICENSE).
 - Guard movement paths refresh at a controlled interval, and zombie response targets are limited to a 64-block chase radius to avoid long cross-chunk path requests.
 - Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
-- The Russian dialogue catalogue contains **770 distinct lines**: 154 for each reputation band (0–9, 10–29, 30–70, 71–90, 91–100). Every band has 22 lines in each context: greeting, building, gift, trade, theft/property damage, assault, and helping the village.
+- The Russian dialogue catalogue contains **1,571 dialogue entries across all five reputation tiers**, with **1,036 unique phrase strings** in the current 1.1 resource. A player sees the set for their current reputation tier (311–318 entries), not all tiers at once. The catalogue has 14 contexts: greeting, ambient speech, building, gifts, trade, theft/property damage, assault, helping, self-defence, rain/iron armour, held-item comments, mourning, hero gifts and disrespect.
 - Contextual reactions are triggered by actual gameplay events: placing blocks near residents, giving an accepted gift, completing a trade, stealing/damaging village property, hitting a villager, and killing a monster near residents. Each villager keeps a separate per-player cooldown for each context to prevent chat spam.
-- The dialogue resource is validated at load time, and JUnit tests verify the 154-line minimum for every reputation band and the reputation boundaries.
+- The dialogue resource is validated at load time, and JUnit tests verify the dialogue volume, all 14 contexts, profession lines and reputation boundaries.
 - The HUD and village menu use a darker stone-and-gold Minecraft-style frame, clearer reputation colours, and segmented progress bars.
 - Successful trades and gifts use villager particles, sounds, and clearer reputation feedback.
 
