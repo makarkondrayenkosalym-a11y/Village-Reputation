@@ -96,15 +96,14 @@ public final class VillageExpansionManager {
             data.markChanged();
             return false;
         }
-        if (now < next) return false;
-
         // Migrate old worlds whose saved timer still points to the former
-        // 24,000-tick schedule: let the new expansion system start promptly.
+        // 24,000-tick schedule before applying the ordinary wait check.
         if (next - now > EXPANSION_INTERVAL) {
             village.setNextExpansionTick(now + 100L);
             data.markChanged();
             return false;
         }
+        if (now < next) return false;
 
         // Failed placement is retried after five in-game minutes, not every tick.
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
