@@ -60,7 +60,7 @@ public final class VillageEconomyPolicy {
     }
 
     public static int addToStock(int current, int amount) {
-        if (amount <= 0) return Math.max(0, current);
+        if (amount <= 0) return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current));
         long total = (long) Math.max(0, current) + amount;
         return (int) Math.min(MAX_STOCK_PER_ITEM, total);
     }
