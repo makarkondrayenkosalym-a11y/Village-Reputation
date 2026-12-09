@@ -864,6 +864,8 @@ public final class VillageSystems {
         int reputation = village.getReputation(player.getUUID());
         double distance = villager.distanceToSqr(player);
 
+        maybeThrowDisrespectGift(level, villager, player, village, reputation, now);
+
         if (reputation > 70) {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         } else if (reputation < 30) {
@@ -900,6 +902,7 @@ public final class VillageSystems {
             }
         }
 
+        if (reputation >= 91) maybeOfferHeroGift(level, villager, player, village, reputation, now);
         maybeSpeakAmbient(level, villager, player, reputation, now);
 
         String effectKey = village.id() + ":" + villager.getUUID() + ":" + player.getUUID();
@@ -921,6 +924,86 @@ public final class VillageSystems {
         } else {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         }
+    }
+
+    private boolean hasIronArmor(ServerPlayer player) {
+        return player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)
+                || player.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE)
+                || player.getItemBySlot(EquipmentSlot.LEGS).is(Items.IRON_LEGGINGS)
+                || player.getItemBySlot(EquipmentSlot.FEET).is(Items.IRON_BOOTS);
+    }
+
+    private void maybeOfferHeroGift(ServerLevel level, Villager villager, ServerPlayer player,
+                                    VillageSavedData.Village village, int reputation, long now) {
+        String cooldownKey = "vr_hero_resident_gift_next_" + village.id();
+        CompoundTag playerTag = player.getPersistentData();
+        if (now < playerTag.getLong(cooldownKey) || level.random.nextInt(80) != 0) return;
+
+        Item gift = heroResidentGift(villager, level.random);
+        ItemStack stack = new ItemStack(gift, gift == Items.BREAD || gift == Items.ARROW ? 3 : 1);
+        ItemEntity giftEntity = new ItemEntity(level, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), stack);
+        Vec3 direction = new Vec3(player.getX() - villager.getX(), 0.22D,
+                player.getZ() - villager.getZ()).normalize().scale(0.25D);
+        giftEntity.setDeltaMovement(direction);
+        giftEntity.setDefaultPickUpDelay();
+        level.addFreshEntity(giftEntity);
+
+        playerTag.putLong(cooldownKey, now + 20L * 60L * (5L + level.random.nextInt(6)));
+        villager.swing(InteractionHand.MAIN_HAND);
+        villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        villager.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.65F, 1.08F);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), 5, 0.3D, 0.35D, 0.3D, 0.015D);
+        String phrase = VillagerDialogue.pick(level.random, reputation, "hero_gift");
+        if (phrase != null) player.sendSystemMessage(Component.literal(
+                "§6" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
+    }
+
+    private Item heroResidentGift(Villager villager, Random random) {
+        if (random.nextInt(4) == 0) {
+            return switch (random.nextInt(4)) {
+                case 0 -> Items.POPPY;
+                case 1 -> Items.DANDELION;
+                case 2 -> Items.BLUE_ORCHID;
+                default -> Items.CORNFLOWER;
+            };
+        }
+        VillagerProfession profession = villager.getVillagerData().getProfession();
+        if (profession == VillagerProfession.FARMER) return Items.BREAD;
+        if (profession == VillagerProfession.FISHERMAN) return Items.COOKED_COD;
+        if (profession == VillagerProfession.LIBRARIAN) return Items.PAPER;
+        if (profession == VillagerProfession.CLERIC) return Items.GLOWSTONE_DUST;
+        if (profession == VillagerProfession.FLETCHER) return Items.ARROW;
+        if (profession == VillagerProfession.ARMORER || profession == VillagerProfession.WEAPONSMITH
+                || profession == VillagerProfession.TOOLSMITH) return Items.IRON_INGOT;
+        if (profession == VillagerProfession.BUTCHER) return Items.COOKED_BEEF;
+        if (profession == VillagerProfession.MASON) return Items.BRICK;
+        if (profession == VillagerProfession.SHEPHERD) return Items.WHITE_WOOL;
+        if (profession == VillagerProfession.CARTOGRAPHER) return Items.MAP;
+        return Items.APPLE;
+    }
+
+    private void maybeThrowDisrespectGift(ServerLevel level, Villager villager, ServerPlayer player,
+                                          VillageSavedData.Village village, int reputation, long now) {
+        if (reputation <= 0 || reputation >= 30) return;
+        String cooldownKey = "vr_disrespect_gift_next_" + village.id();
+        CompoundTag playerTag = player.getPersistentData();
+        if (now < playerTag.getLong(cooldownKey) || level.random.nextInt(100) != 0) return;
+
+        ItemEntity insult = new ItemEntity(level, villager.getX(), villager.getY() + 0.8D,
+                villager.getZ(), new ItemStack(Items.ROTTEN_FLESH));
+        Vec3 direction = new Vec3(player.getX() - villager.getX(), 0.12D,
+                player.getZ() - villager.getZ()).normalize().scale(0.18D);
+        insult.setDeltaMovement(direction);
+        insult.setDefaultPickUpDelay();
+        level.addFreshEntity(insult);
+        playerTag.putLong(cooldownKey, now + 20L * 60L * 8L);
+        villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        villager.playSound(SoundEvents.VILLAGER_NO, 0.55F, 0.78F);
+        String phrase = VillagerDialogue.pick(level.random, reputation, "disrespect");
+        if (phrase != null) player.sendSystemMessage(Component.literal(
+                "§c" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
     }
 
     private void maybeSpeakAmbient(ServerLevel level, Villager villager,
@@ -953,17 +1036,34 @@ public final class VillageSystems {
         int personalTrust = VillagerPersonality.trust(villager, player.getUUID());
         int personalReputation = Math.max(0, Math.min(100, (reputation * 3 + personalTrust) / 4));
 
-        // Familiar, trusted residents are more likely to talk about their actual work.
-        // Hostile residents keep their reputation-based warnings instead.
-        double professionSpeechChance = personalReputation >= 91 ? 0.62D
-                : personalReputation >= 71 ? 0.58D
-                : personalReputation >= 30 ? 0.50D
-                : personalReputation >= 10 ? 0.22D : 0.05D;
-        String professionPhrase = VillagerDialogue.pickProfession(
-                level.random, professionDialogueKey(villager.getVillagerData().getProfession()));
-        String phrase = professionPhrase != null && level.random.nextDouble() < professionSpeechChance
-                ? professionPhrase
-                : VillagerDialogue.pick(level.random, personalReputation, "ambient");
+        String situationalContext = null;
+        ItemStack heldItem = player.getMainHandItem();
+        if (level.isRainingAt(player.blockPosition()) && hasIronArmor(player)) {
+            situationalContext = "rain_iron";
+        } else if (!heldItem.isEmpty() && level.random.nextInt(3) == 0) {
+            situationalContext = "held_item";
+        }
+        String phrase = null;
+        if (situationalContext != null && level.random.nextInt(100) < 48) {
+            phrase = VillagerDialogue.pick(level.random, personalReputation, situationalContext);
+            if ("held_item".equals(situationalContext) && phrase != null) {
+                String itemName = Component.translatable(heldItem.getDescriptionId()).getString();
+                phrase = phrase.replace("{item}", itemName);
+            }
+        }
+        if (phrase == null) {
+            // Familiar, trusted residents are more likely to talk about their actual work.
+            // Hostile residents keep their reputation-based warnings instead.
+            double professionSpeechChance = personalReputation >= 91 ? 0.62D
+                    : personalReputation >= 71 ? 0.58D
+                    : personalReputation >= 30 ? 0.50D
+                    : personalReputation >= 10 ? 0.22D : 0.05D;
+            String professionPhrase = VillagerDialogue.pickProfession(
+                    level.random, professionDialogueKey(villager.getVillagerData().getProfession()));
+            phrase = professionPhrase != null && level.random.nextDouble() < professionSpeechChance
+                    ? professionPhrase
+                    : VillagerDialogue.pick(level.random, personalReputation, "ambient");
+        }
         if (phrase == null) return;
         if (personalTrust >= 62 && level.random.nextInt(10) == 0) {
             phrase += " " + VillagerIdentity.personalDetail(villager);
@@ -1875,6 +1975,7 @@ public final class VillageSystems {
                     data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID());
                     village.adjustEconomy(0, -1, -4, -3);
                     data.addNews(village, "Житель деревни погиб; жители скорбят");
+                    notifyVillagersOfLoss(level, village, deceased);
                 } else if (guardKilled) {
                     village.adjustEconomy(0, -2, -8, -5);
                     data.addNews(village, "Погиб деревенский стражник");
@@ -1939,6 +2040,35 @@ public final class VillageSystems {
                 data.addNews(nearbyVillage, "Игрок помог защитить деревню");
                 notifyNearbyVillagers(level, nearbyVillage, player, victim.blockPosition(),
                         "help", 16.0D, 2, 20L * 15L);
+            }
+        }
+    }
+
+    private void notifyVillagersOfLoss(ServerLevel level, VillageSavedData.Village village, Villager deceased) {
+        List<Villager> mourners = level.getEntitiesOfClass(Villager.class,
+                deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
+                resident -> resident.isAlive() && resident != deceased && !resident.isBaby());
+        mourners.sort(Comparator.comparingDouble(deceased::distanceToSqr));
+        for (int i = 0; i < Math.min(5, mourners.size()); i++) {
+            Villager mourner = mourners.get(i);
+            mourner.getPersistentData().putLong("vr_mourning_until", level.getGameTime() + 20L * 60L * 3L);
+            mourner.getLookControl().setLookAt(deceased, 8.0F, 20.0F);
+            mourner.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.72F + level.random.nextFloat() * 0.12F);
+            level.sendParticles(ParticleTypes.SOUL, mourner.getX(), mourner.getY() + 1.0D,
+                    mourner.getZ(), 2, 0.18D, 0.25D, 0.18D, 0.005D);
+        }
+
+        for (ServerPlayer player : level.players()) {
+            if (player.blockPosition().distSqr(deceased.blockPosition()) > 24L * 24L) continue;
+            int reputation = village.getReputation(player.getUUID());
+            int spoken = 0;
+            for (Villager mourner : mourners) {
+                if (mourner.distanceToSqr(player) > 18.0D * 18.0D) continue;
+                String phrase = VillagerDialogue.pick(level.random, reputation, "mourning");
+                if (phrase == null) continue;
+                player.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(mourner) + ": «" + phrase + "»"));
+                mourner.getLookControl().setLookAt(player, 8.0F, 20.0F);
+                if (++spoken >= 2) break;
             }
         }
     }
