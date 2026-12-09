@@ -2384,8 +2384,8 @@ public final class VillageSystems {
         if (gameTime % 100L == 0L && level.getDayTime() % 24000L == 0L) {
             runDailyEvents(level, data);
         }
-        long timeOfDay = level.getDayTime() % 24000L;
-        if (gameTime % 200L == 0L && timeOfDay >= 6000L && timeOfDay <= 8000L) {
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        if (gameTime % 200L == 0L && timeOfDay >= 9000L && timeOfDay < 11000L) {
             runSocialGatherings(level, data);
         }
         if (gameTime % 200L != 0L) return;
