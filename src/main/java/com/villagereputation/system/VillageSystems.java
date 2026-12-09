@@ -1223,7 +1223,7 @@ public final class VillageSystems {
                 level.dimension(), position, data.villageRadius());
         if (village == null) return;
 
-        if (village.getReputation(player.getUUID()) < 90
+        if (!village.hasBuildingPermit(player.getUUID())
                 && position.distSqr(village.center()) <= 48L * 48L) {
             long now = level.getGameTime();
             BuildBurst burst = buildingBursts.computeIfAbsent(player.getUUID(),
@@ -1235,8 +1235,8 @@ public final class VillageSystems {
             if (burst.blocksPlaced >= 8) {
                 event.setCanceled(true);
                 player.displayClientMessage(Component.literal(
-                        "§eЖители спрашивают, что ты строишь. Для свободной стройки нужна репутация 90+. "
-                                + "Мэр также может заказать тебе готовый дом за 10 изумрудов."), true);
+                        "§eДля свободного строительства получи разрешение мэра: репутация выше 60 и 10 изумрудов. "
+                                + "Подойди к мэру и нажми Shift + ПКМ."), true);
                 notifyNearbyVillagers(level, village, player, position,
                         "building", 18.0D, 3, 20L * 20L);
                 return;
@@ -2539,6 +2539,10 @@ public final class VillageSystems {
                         && VillageEventManager.offerConversationQuest(player, villager, village)) {
                     return;
                 }
+                if (level.random.nextInt(5) == 0
+                        && offerSmallResidentGift(level, villager, player)) {
+                    return;
+                }
                 sendVillagerDialogue(level, villager, player,
                         village.getReputation(player.getUUID()), "ambient", 20L * 8L);
                 return;
@@ -2653,40 +2657,59 @@ public final class VillageSystems {
                                        VillageSavedData.Village village, ServerPlayer player,
                                        Villager mayor) {
         int reputation = village.getReputation(player.getUUID());
-        if (reputation < 60) {
-            player.displayClientMessage(Component.literal("§eМэр пока не разрешает строительство. "
-                    + "Нужно 60 репутации и 10 изумрудов."), true);
+        if (village.hasBuildingPermit(player.getUUID())) {
+            player.displayClientMessage(Component.literal("§aУ тебя уже есть постоянное разрешение на строительство в этой деревне."), true);
+            return;
+        }
+        if (reputation <= 60) {
+            player.displayClientMessage(Component.literal("§eМэр пока не одобряет строительство. "
+                    + "Нужно больше 60 репутации и 10 изумрудов."), true);
             sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
             return;
         }
-
-        String dayKey = "vr_mayor_house_day_" + village.id();
-        long day = level.getDayTime() / 24000L;
-        if (player.getPersistentData().getLong(dayKey) == day) {
-            player.displayClientMessage(Component.literal("§7Мэр уже одобрил для тебя один дом сегодня."), true);
-            return;
-        }
-
         if (countInventoryItem(player, Items.EMERALD) < 10) {
-            player.displayClientMessage(Component.literal("§eСтроительство дома стоит 10 изумрудов."), true);
-            return;
-        }
-
-        if (!VillageExpansionManager.tryBuildPlayerHouse(level, data, village)) {
-            player.displayClientMessage(Component.literal("§cПока не удалось найти подходящее свободное место "
-                    + "для дома. Изумруды не списаны."), true);
+            player.displayClientMessage(Component.literal("§eДля постоянного разрешения нужно отдать мэру 10 изумрудов."), true);
             return;
         }
 
         consumeInventoryItem(player, Items.EMERALD, 10);
-        player.getPersistentData().putLong(dayKey, day);
+        village.grantBuildingPermit(player.getUUID());
+        data.markChanged();
         mayor.getLookControl().setLookAt(player, 10.0F, 20.0F);
         mayor.playSound(SoundEvents.VILLAGER_YES, 0.8F, 1.0F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, mayor.getX(), mayor.getY() + 1.0D,
-                mayor.getZ(), 8, 0.35D, 0.4D, 0.35D, 0.02D);
-        player.displayClientMessage(Component.literal("§a✓ Мэр принял 10 изумрудов и построил новый дом "
-                + "на территории деревни!"), false);
-        data.markChanged();
+                mayor.getZ(), 10, 0.35D, 0.4D, 0.35D, 0.02D);
+        level.sendParticles(ParticleTypes.HEART, mayor.getX(), mayor.getY() + 1.1D,
+                mayor.getZ(), 3, 0.3D, 0.3D, 0.3D, 0.01D);
+        player.displayClientMessage(Component.literal("§a✓ Мэр принял 10 изумрудов и одобрил строительство! "
+                + "Теперь ты можешь свободно ставить блоки в этой деревне."), false);
+        data.addNews(village, player.getName().getString() + " получил разрешение на строительство");
+    }
+
+    private boolean offerSmallResidentGift(ServerLevel level, Villager villager, ServerPlayer player) {
+        long now = level.getGameTime();
+        String cooldownKey = "vr_small_gift_next_" + player.getUUID();
+        CompoundTag residentTag = villager.getPersistentData();
+        if (now < residentTag.getLong(cooldownKey)) return false;
+
+        int friendliness = VillagerPersonality.friendliness(villager);
+        Item gift = friendliness >= 55 ? Items.APPLE : Items.ROTTEN_FLESH;
+        int amount = friendliness >= 80 ? 2 : 1;
+        ItemStack stack = new ItemStack(gift, amount);
+        if (!player.getInventory().add(stack)) player.drop(stack, false);
+        residentTag.putLong(cooldownKey, now + 24000L);
+
+        String line = gift == Items.APPLE
+                ? VillagerIdentity.name(villager) + ": «Держи яблочко. Сегодня у меня хорошее настроение!»"
+                : VillagerIdentity.name(villager) + ": «Нашёл это возле дома. Тебе, наверное, пригодится…»";
+        player.sendSystemMessage(Component.literal("§a" + line));
+        villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
+        villager.playSound(gift == Items.APPLE ? SoundEvents.VILLAGER_YES : SoundEvents.VILLAGER_AMBIENT,
+                0.55F, gift == Items.APPLE ? 1.12F : 0.82F);
+        level.sendParticles(gift == Items.APPLE ? ParticleTypes.HAPPY_VILLAGER : ParticleTypes.SMOKE,
+                villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                4, 0.25D, 0.3D, 0.25D, 0.01D);
+        return true;
     }
 
     private void handleVillagerExchangeRequest(ServerLevel level, VillageSavedData data,
