@@ -304,7 +304,8 @@ public final class VillageSystems {
 
         for (Villager other : neighbors) {
             int relation = village.getRelationship(villager.getUUID(), other.getUUID());
-            if (village.areFamilyMembers(villager.getUUID(), other.getUUID())) {
+            if (village.areFamilyMembers(villager.getUUID(), other.getUUID())
+                    && !RelationshipPolicy.shouldAvoid(relation)) {
                 relation = Math.max(relation, 80);
             }
             // Babies are not random social partners: only a parent or another
