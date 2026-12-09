@@ -46,6 +46,26 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void booksRequirePaperAndLeatherMaterials() {
+        assertEquals(0, VillageEconomyPolicy.booksFromMaterials(2, 10));
+        assertEquals(0, VillageEconomyPolicy.booksFromMaterials(12, 0));
+        assertEquals(2, VillageEconomyPolicy.booksFromMaterials(8, 2));
+        assertEquals(0, VillageEconomyPolicy.booksFromMaterials(-3, 5));
+    }
+
+    @Test
+    void storedFoodCannotHideAProductionDeficitForever() {
+        assertEquals(new VillageEconomyPolicy.FoodOutcome(-2, 0, -1),
+                VillageEconomyPolicy.dailyFoodOutcome(0, 2, 2));
+        assertEquals(new VillageEconomyPolicy.FoodOutcome(2, 0, 1),
+                VillageEconomyPolicy.dailyFoodOutcome(2, 2, 2));
+        assertEquals(new VillageEconomyPolicy.FoodOutcome(4, 0, 2),
+                VillageEconomyPolicy.dailyFoodOutcome(4, 2, 2));
+        assertEquals(new VillageEconomyPolicy.FoodOutcome(-6, -1, -5),
+                VillageEconomyPolicy.dailyFoodOutcome(2, 2, 1));
+    }
+
+    @Test
     void stockIsCappedAndNeverReducedByNegativeAdds() {
         assertEquals(100, VillageEconomyPolicy.addToStock(90, 10));
         assertEquals(4096, VillageEconomyPolicy.addToStock(4090, 20));
