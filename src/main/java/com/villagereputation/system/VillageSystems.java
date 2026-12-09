@@ -2387,11 +2387,14 @@ public final class VillageSystems {
                 }
             }
         }
-        if (gameTime % 100L == 0L && level.getDayTime() % 24000L == 0L) {
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        // Daily economy and settlement news are processed during the village meeting period,
+        // not at midnight when residents are expected to sleep.
+        if (gameTime % 100L == 0L && timeOfDay >= 9000L && timeOfDay < 11000L) {
             runDailyEvents(level, data);
         }
-        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
-        if (gameTime % 200L == 0L && timeOfDay >= 9000L && timeOfDay < 11000L) {
+        // Informal resident gatherings happen later during leisure time.
+        if (gameTime % 200L == 0L && timeOfDay >= 12000L && timeOfDay < 18000L) {
             runSocialGatherings(level, data);
         }
         if (gameTime % 200L != 0L) return;
