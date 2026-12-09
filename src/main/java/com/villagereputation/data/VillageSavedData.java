@@ -71,6 +71,12 @@ public final class VillageSavedData extends SavedData {
         closest.observe(villager.getUUID(), pos, level.getGameTime(),
                 villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()),
                 villagePois.isEmpty());
+        if (!villager.isBaby()) {
+            closest.assignMayor(villager.getUUID(), villager.getName().getString());
+        }
+        if (closest.isMayor(villager.getUUID())) {
+            villager.getPersistentData().putBoolean("vr_mayor", true);
+        }
         closest.updateResidentAge(villager.getUUID(), villager.getPersistentData().getInt("vr_age_years"));
         if (!villagePois.isEmpty()) closest.updateCenterFromPois(villagePois);
         setDirty();
@@ -271,6 +277,8 @@ public final class VillageSavedData extends SavedData {
         private long nextCommunityEventTick = -1L;
         private long nextRareEventTick = -1L;
         private long nextExpansionTick = -1L;
+        private UUID mayorId;
+        private String mayorName = "";
         private final List<BlockPos> expandedBuildings = new ArrayList<>();
         private final Set<String> expandedBuildingTemplates = new LinkedHashSet<>();
 
@@ -330,6 +338,21 @@ public final class VillageSavedData extends SavedData {
         public String dimension() { return dimension; }
         public BlockPos center() { return BlockPos.containing(x, y, z); }
         public int population() { return residents.size(); }
+        public boolean hasMayor() { return mayorId != null; }
+        public boolean isMayor(UUID residentId) { return mayorId != null && mayorId.equals(residentId); }
+        public String mayorName() { return mayorName == null || mayorName.isBlank() ? "Не выбран" : mayorName; }
+        public boolean assignMayor(UUID residentId, String name) {
+            if (residentId == null || mayorId != null) return false;
+            mayorId = residentId;
+            mayorName = name == null ? "Житель" : name;
+            return true;
+        }
+        public boolean clearMayor(UUID residentId) {
+            if (!isMayor(residentId)) return false;
+            mayorId = null;
+            mayorName = "";
+            return true;
+        }
         private boolean updateResidentAge(UUID residentId, int age) {
             Integer previous = residentAges.put(residentId, age);
             return previous == null || previous != age;
@@ -371,12 +394,36 @@ public final class VillageSavedData extends SavedData {
             for (UUID resident : residents) {
                 if (summaries.size() >= limit) break;
                 String name = residentNames.getOrDefault(resident, "Житель");
+                if (isMayor(resident)) name = "★ Мэр: " + name;
                 int age = Math.max(0, residentAges.getOrDefault(resident, 0));
+                String profession = professionLabel(residentProfessions.getOrDefault(resident, "minecraft:none"));
                 String stage = age < 6 ? "ребёнок" : age < 18 ? "молодой"
                         : age < 65 ? "взрослый" : "пожилой";
-                summaries.add(name + " · " + age + " " + ageWord(age) + " · " + stage);
+                summaries.add(name + " · " + profession + " · " + age + " " + ageWord(age));
             }
             return summaries;
+        }
+
+        private String professionLabel(String professionId) {
+            if (professionId == null) return "Безработный";
+            String key = professionId.substring(professionId.lastIndexOf(':') + 1);
+            return switch (key) {
+                case "farmer" -> "Фермер";
+                case "fisherman" -> "Рыбак";
+                case "shepherd" -> "Пастух";
+                case "fletcher" -> "Лучник";
+                case "armorer" -> "Бронник";
+                case "weaponsmith" -> "Оружейник";
+                case "toolsmith" -> "Инструментальщик";
+                case "butcher" -> "Мясник";
+                case "leatherworker" -> "Кожевник";
+                case "mason" -> "Каменщик";
+                case "librarian" -> "Библиотекарь";
+                case "cartographer" -> "Картограф";
+                case "cleric" -> "Священник";
+                case "nitwit" -> "Непутёвый";
+                default -> "Безработный";
+            };
         }
 
         private String ageWord(int age) {
@@ -436,11 +483,19 @@ public final class VillageSavedData extends SavedData {
         }
 
         public void addRelationship(UUID first, UUID second, int amount) {
-            if (first.equals(second)) return;
+            if (first == null || second == null || first.equals(second)) return;
             String a = first.toString();
             String b = second.toString();
             String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
-            relationships.put(key, clamp(relationships.getOrDefault(key, 0) + amount, 0, 100));
+            relationships.put(key, RelationshipPolicy.clamp(relationships.getOrDefault(key, 0) + amount));
+        }
+
+        public int getRelationship(UUID first, UUID second) {
+            if (first == null || second == null || first.equals(second)) return 0;
+            String a = first.toString();
+            String b = second.toString();
+            String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
+            return relationships.getOrDefault(key, 0);
         }
 
         public void addFamilyLink(UUID parent, UUID child) {
@@ -480,6 +535,8 @@ public final class VillageSavedData extends SavedData {
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
             tag.putLong("nextExpansionTick", nextExpansionTick);
+            if (mayorId != null) tag.putUUID("mayorId", mayorId);
+            tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag expandedBuildingsTag = new ListTag();
             for (BlockPos building : expandedBuildings) {
                 expandedBuildingsTag.add(LongTag.valueOf(building.asLong()));
@@ -606,6 +663,8 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextRareEventTick") : -1L;
             village.nextExpansionTick = tag.contains("nextExpansionTick")
                     ? tag.getLong("nextExpansionTick") : -1L;
+            if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
+            village.mayorName = tag.getString("mayorName");
             ListTag expandedBuildingsTag = tag.getList("expandedBuildings", Tag.TAG_LONG);
             for (int i = 0; i < expandedBuildingsTag.size(); i++) {
                 village.expandedBuildings.add(BlockPos.of(((LongTag) expandedBuildingsTag.get(i)).getAsLong()));
@@ -683,7 +742,8 @@ public final class VillageSavedData extends SavedData {
             ListTag relationshipTag = tag.getList("relationships", Tag.TAG_COMPOUND);
             for (int i = 0; i < relationshipTag.size(); i++) {
                 CompoundTag relation = relationshipTag.getCompound(i);
-                village.relationships.put(relation.getString("pair"), clamp(relation.getInt("value"), 0, 100));
+                village.relationships.put(relation.getString("pair"),
+                        RelationshipPolicy.clamp(relation.getInt("value")));
             }
 
             ListTag familyTag = tag.getList("families", Tag.TAG_COMPOUND);

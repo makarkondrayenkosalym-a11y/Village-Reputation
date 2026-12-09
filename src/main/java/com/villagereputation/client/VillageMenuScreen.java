@@ -34,7 +34,9 @@ public final class VillageMenuScreen extends Screen {
     public VillageMenuScreen(int selectedTab, int villagePage) {
         super(Component.translatable("village_reputation.menu.title"));
         this.selectedTab = Math.max(0, Math.min(5, selectedTab));
-        int maxPage = Math.max(0, (villageEntryCount() - 1) / 6);
+        int pageSize = selectedTab == 1 ? 10 : 6;
+        int entryCount = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
+        int maxPage = Math.max(0, (entryCount - 1) / pageSize);
         this.villagePage = Math.max(0, Math.min(maxPage, villagePage));
     }
 
@@ -67,19 +69,21 @@ public final class VillageMenuScreen extends Screen {
                     button -> changeRadius(50), left + 366, top + 228, 38, 20, 0xFF8EA6B8));
         }
 
-        if (selectedTab == 5) {
-            addVillageTravelButtons(left, top);
-            int pages = Math.max(1, (villageEntryCount() + 5) / 6);
+        if (selectedTab == 5) addVillageTravelButtons(left, top);
+        if (selectedTab == 1 || selectedTab == 5) {
+            int entries = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
+            int pageSize = selectedTab == 1 ? 10 : 6;
+            int pages = Math.max(1, (entries + pageSize - 1) / pageSize);
             if (pages > 1) {
                 if (villagePage > 0) {
                     addRenderableWidget(stoneButton(Component.literal("‹"),
-                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage - 1)),
-                            left + 326, top + 84, 36, 18, GOLD));
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab, villagePage - 1)),
+                            left + 326, top + 84, 32, 18, GOLD));
                 }
                 if (villagePage + 1 < pages) {
                     addRenderableWidget(stoneButton(Component.literal("›"),
-                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage + 1)),
-                            left + 366, top + 84, 36, 18, GOLD));
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab, villagePage + 1)),
+                            left + 361, top + 84, 32, 18, GOLD));
                 }
             }
         }
@@ -293,9 +297,16 @@ public final class VillageMenuScreen extends Screen {
                 ClientVillageData.population), left + 22, top + 86, TEXT);
         graphics.drawString(font, Component.translatable("village_reputation.relationships",
                 ClientVillageData.relationships, ClientVillageData.familyLinks),
-                left + 22, top + 105, 0xFFCAD5DF);
+                left + 22, top + 103, 0xFFCAD5DF);
+        graphics.drawString(font, "Стража: " + ClientVillageData.guardCount
+                        + "   Мэр: " + (ClientVillageData.mayorName.isBlank() ? "не выбран" : ClientVillageData.mayorName),
+                left + 22, top + 120, 0xFFB7C7D5);
         graphics.drawString(font, Component.translatable("village_reputation.residents_header"),
-                left + 22, top + 126, GOLD);
+                left + 22, top + 137, GOLD);
+        if (residentEntryCount() > 10) {
+            graphics.drawString(font, (villagePage + 1) + "/" + ((residentEntryCount() + 9) / 10),
+                    left + 350, top + 106, MUTED);
+        }
         drawResidentsGrid(graphics, left, top);
     }
 
@@ -307,13 +318,15 @@ public final class VillageMenuScreen extends Screen {
             return;
         }
         String[] residents = summary.split("\\n");
-        for (int i = 0; i < Math.min(10, residents.length); i++) {
-            int column = i % 2;
-            int row = i / 2;
+        int start = villagePage * 10;
+        for (int i = start; i < Math.min(start + 10, residents.length); i++) {
+            int visibleIndex = i - start;
+            int column = visibleIndex % 2;
+            int row = visibleIndex / 2;
             String line = residents[i];
-            if (line.length() > 25) line = line.substring(0, 22) + "...";
+            if (line.length() > 27) line = line.substring(0, 24) + "...";
             graphics.drawString(font, line, left + 22 + column * 148,
-                    top + 144 + row * 13, 0xFFD6DCE2);
+                    top + 153 + row * 11, 0xFFD6DCE2);
         }
     }
 
@@ -337,6 +350,11 @@ public final class VillageMenuScreen extends Screen {
 
     private static int villageEntryCount() {
         String summary = ClientVillageData.visitedVillages;
+        return summary == null || summary.isBlank() ? 0 : summary.split("\\n").length;
+    }
+
+    private static int residentEntryCount() {
+        String summary = ClientVillageData.residentSummary;
         return summary == null || summary.isBlank() ? 0 : summary.split("\\n").length;
     }
 
