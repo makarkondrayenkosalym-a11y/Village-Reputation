@@ -47,9 +47,10 @@ public final class VillageMenuScreen extends Screen {
             final int tab = i;
             Component label = Component.literal(selectedTab == i ? "◆ " : "")
                     .append(Component.translatable(TAB_KEYS[i]));
-            addRenderableWidget(Button.builder(label,
-                    button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)))
-                    .bounds(left + 8 + i * 68, top + 31, 66, 20).build());
+            addRenderableWidget(stoneButton(label,
+                    button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(tab)),
+                    left + 8 + i * 68, top + 31, 66, 20,
+                    selectedTab == i ? GOLD : 0xFF71808D));
         }
 
         boolean canEditSettings = Minecraft.getInstance().player != null
@@ -60,10 +61,10 @@ public final class VillageMenuScreen extends Screen {
             addRenderableWidget(settingButton("restoration", ClientVillageData.restorationEnabled, left + 170, top + 255));
             addRenderableWidget(settingButton("hud", ClientVillageData.hudEnabled, left + 251, top + 255));
 
-            addRenderableWidget(Button.builder(Component.literal("−50"),
-                    button -> changeRadius(-50)).bounds(left + 325, top + 228, 38, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("+50"),
-                    button -> changeRadius(50)).bounds(left + 366, top + 228, 38, 20).build());
+            addRenderableWidget(stoneButton(Component.literal("−50"),
+                    button -> changeRadius(-50), left + 325, top + 228, 38, 20, 0xFF8EA6B8));
+            addRenderableWidget(stoneButton(Component.literal("+50"),
+                    button -> changeRadius(50), left + 366, top + 228, 38, 20, 0xFF8EA6B8));
         }
 
         if (selectedTab == 5) {
@@ -71,19 +72,19 @@ public final class VillageMenuScreen extends Screen {
             int pages = Math.max(1, (villageEntryCount() + 5) / 6);
             if (pages > 1) {
                 if (villagePage > 0) {
-                    addRenderableWidget(Button.builder(Component.literal("‹"),
-                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage - 1)))
-                            .bounds(left + 326, top + 84, 36, 18).build());
+                    addRenderableWidget(stoneButton(Component.literal("‹"),
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage - 1)),
+                            left + 326, top + 84, 36, 18, GOLD));
                 }
                 if (villagePage + 1 < pages) {
-                    addRenderableWidget(Button.builder(Component.literal("›"),
-                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage + 1)))
-                            .bounds(left + 366, top + 84, 36, 18).build());
+                    addRenderableWidget(stoneButton(Component.literal("›"),
+                            button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(5, villagePage + 1)),
+                            left + 366, top + 84, 36, 18, GOLD));
                 }
             }
         }
-        addRenderableWidget(Button.builder(Component.translatable("village_reputation.close"),
-                button -> onClose()).bounds(this.width / 2 - 48, top + 290, 96, 20).build());
+        addRenderableWidget(stoneButton(Component.translatable("village_reputation.close"),
+                button -> onClose(), this.width / 2 - 48, top + 290, 96, 20, 0xFF8A929A));
     }
 
     private void addVillageTravelButtons(int left, int top) {
@@ -103,9 +104,10 @@ public final class VillageMenuScreen extends Screen {
             } catch (NumberFormatException ignored) {
                 continue;
             }
-            Button travel = Button.builder(Component.literal(reputation >= 100 ? "Перейти" : "Закрыто"),
-                    button -> NetworkHandler.sendToServer(new TravelPacket(villageId)))
-                    .bounds(left + 326, top + 119 + shown * 15, 78, 18).build();
+            Button travel = stoneButton(Component.literal(reputation >= 100 ? "Перейти" : "Закрыто"),
+                    button -> NetworkHandler.sendToServer(new TravelPacket(villageId)),
+                    left + 326, top + 119 + shown * 15, 78, 18,
+                    reputation >= 100 ? 0xFFFFC45B : 0xFF626B74);
             travel.active = reputation >= 100;
             addRenderableWidget(travel);
             shown++;
@@ -113,10 +115,67 @@ public final class VillageMenuScreen extends Screen {
     }
 
     private Button settingButton(String key, boolean value, int x, int y) {
-        return Button.builder(Component.translatable("village_reputation.setting." + key,
+        return stoneButton(Component.translatable("village_reputation.setting." + key,
                         Component.translatable(value ? "village_reputation.enabled" : "village_reputation.disabled")),
-                button -> toggle(key, !value))
-                .bounds(x, y, 78, 20).build();
+                button -> toggle(key, !value), x, y, 78, 20,
+                value ? 0xFF70C987 : 0xFF78818A);
+    }
+
+    private Button stoneButton(Component label, Button.OnPress action,
+                               int x, int y, int width, int height, int accent) {
+        return new StoneButton(x, y, width, height, label, action, accent);
+    }
+
+    /**
+     * Pixel-edged stone button with a smoothly animated hover highlight.
+     * It keeps vanilla Button input, narration, keyboard focus and click sounds.
+     */
+    private static final class StoneButton extends Button {
+        private final int accent;
+        private float hoverAmount;
+
+        private StoneButton(int x, int y, int width, int height, Component label,
+                            Button.OnPress action, int accent) {
+            super(x, y, width, height, label, action, Button.DEFAULT_NARRATION);
+            this.accent = accent;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            float target = isActive() && isHoveredOrFocused() ? 1.0F : 0.0F;
+            hoverAmount += (target - hoverAmount) * Math.min(0.48F, 0.10F + partialTick * 0.38F);
+
+            int x = getX();
+            int y = getY();
+            int w = getWidth();
+            int h = getHeight();
+            int base = isActive() ? 0xFF303A45 : 0xFF242A31;
+            int face = mixColor(base, 0xFF536273, hoverAmount * 0.72F);
+            int edge = isActive() ? 0xFF10151B : 0xFF171B20;
+            int text = isActive() ? mixColor(0xFFE0E5EA, 0xFFFFE2A0, hoverAmount) : 0xFF78818A;
+
+            graphics.fill(x, y + 2, x + w, y + h + 1, 0xFF080B0F);
+            graphics.fill(x, y, x + w, y + h, edge);
+            graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, face);
+            graphics.fill(x + 3, y + 2, x + w - 3, y + 3,
+                    mixColor(0xFF596572, accent, 0.45F + hoverAmount * 0.45F));
+            graphics.fill(x + 2, y + 3, x + 3, y + h - 2, accent);
+            graphics.fill(x + 3, y + h - 2, x + w - 2, y + h - 1,
+                    mixColor(0xFF202832, accent, hoverAmount * 0.35F));
+            if (hoverAmount > 0.02F) {
+                graphics.fill(x + 4, y + 1, x + w - 4, y + 2,
+                        mixColor(0xFF596572, accent, hoverAmount));
+            }
+            renderString(graphics, Minecraft.getInstance().font, text);
+        }
+
+        private static int mixColor(int from, int to, float amount) {
+            float t = Math.max(0.0F, Math.min(1.0F, amount));
+            int red = (int) (((from >> 16) & 255) * (1.0F - t) + ((to >> 16) & 255) * t);
+            int green = (int) (((from >> 8) & 255) * (1.0F - t) + ((to >> 8) & 255) * t);
+            int blue = (int) ((from & 255) * (1.0F - t) + (to & 255) * t);
+            return 0xFF000000 | red << 16 | green << 8 | blue;
+        }
     }
 
     private void toggle(String key, boolean value) {
@@ -150,10 +209,17 @@ public final class VillageMenuScreen extends Screen {
         graphics.fill(left + 3, top + 3, left + PANEL_WIDTH - 3, top + PANEL_HEIGHT - 3, 0xF01B242E);
         graphics.fill(left + 6, top + 6, left + PANEL_WIDTH - 6, top + 8, 0xFFFFC45B);
         graphics.fill(left + 6, top + 9, left + PANEL_WIDTH - 6, top + 10, 0xFF5A4930);
+        // Small pixel-corner details make the frame feel closer to a vanilla inventory panel.
+        graphics.fill(left + 7, top + 14, left + 9, top + 24, 0xFF8A7045);
+        graphics.fill(left + PANEL_WIDTH - 9, top + 14, left + PANEL_WIDTH - 7, top + 24, 0xFF8A7045);
+        graphics.fill(left + 8, top + PANEL_HEIGHT - 8, left + 34, top + PANEL_HEIGHT - 7, 0xFF586674);
+        graphics.fill(left + PANEL_WIDTH - 34, top + PANEL_HEIGHT - 8, left + PANEL_WIDTH - 8, top + PANEL_HEIGHT - 7, 0xFF586674);
 
         graphics.drawCenteredString(font, title, this.width / 2, top + 13, 0xFFF4E4C1);
         graphics.drawString(font, "◆", left + 12, top + 14, GOLD);
+        graphics.drawString(font, "◆", left + PANEL_WIDTH - 20, top + 14, GOLD);
         graphics.fill(left + 8, top + 55, left + PANEL_WIDTH - 8, top + 56, 0xFF56616D);
+        graphics.fill(left + 8, top + 57, left + 8 + (selectedTab + 1) * 62, top + 58, 0xFFB98A42);
 
         if (!ClientVillageData.hasVillage && selectedTab != 5) {
             drawCard(graphics, left + 12, top + 68, PANEL_WIDTH - 24, 106);
