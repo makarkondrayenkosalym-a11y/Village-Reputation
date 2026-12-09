@@ -1981,7 +1981,7 @@ public final class VillageSystems {
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
         if (news.length() > 500) news = news.substring(0, 500);
-        if (residents.length() > 1950) residents = residents.substring(0, 1950);
+        if (residents.length() > 7900) residents = residents.substring(0, 7900);
         if (history.length() > 500) history = history.substring(0, 500);
         int guardCount = level.getEntitiesOfClass(GuardEntity.class,
                 new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D),
