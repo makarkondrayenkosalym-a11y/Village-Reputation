@@ -18,6 +18,17 @@ class VillagerSchedulePolicyTest {
     }
 
     @Test
+    void everyRoutineBoundaryIsInclusiveOnTheCorrectSide() {
+        assertEquals(VillagerSchedulePolicy.Activity.SLEEP, VillagerSchedulePolicy.at(999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.MORNING, VillagerSchedulePolicy.at(1999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(8999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.MEETING, VillagerSchedulePolicy.at(10999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(11999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.LEISURE, VillagerSchedulePolicy.at(17999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.HOME, VillagerSchedulePolicy.at(21999, false, "minecraft:farmer", 50, true).activity());
+    }
+
+    @Test
     void dayTimeWrapsAcrossDaysAndNegativeValues() {
         assertEquals(VillagerSchedulePolicy.Activity.SLEEP, VillagerSchedulePolicy.at(48000, false, "minecraft:none", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(26000, false, "minecraft:farmer", 50, false).activity());
@@ -32,6 +43,16 @@ class VillagerSchedulePolicyTest {
         assertEquals("wander", VillagerSchedulePolicy.at(3000, false, "minecraft:none", 50, false).task());
         assertEquals(VillagerSchedulePolicy.Activity.LEISURE,
                 VillagerSchedulePolicy.at(3000, false, "minecraft:nitwit", 50, false).activity());
+    }
+
+    @Test
+    void familyStatusAndSociabilityChangeRoutineTasksAtExpectedThresholds() {
+        assertEquals("family", VillagerSchedulePolicy.at(1500, false, "minecraft:farmer", 50, true).task());
+        assertEquals("prepare", VillagerSchedulePolicy.at(1500, false, "minecraft:farmer", 50, false).task());
+        assertEquals("family", VillagerSchedulePolicy.at(19000, false, "minecraft:farmer", 50, true).task());
+        assertEquals("home", VillagerSchedulePolicy.at(19000, false, "minecraft:farmer", 50, false).task());
+        assertEquals("relax", VillagerSchedulePolicy.at(13000, false, "minecraft:farmer", 64, false).task());
+        assertEquals("social", VillagerSchedulePolicy.at(13000, false, "minecraft:farmer", 65, false).task());
     }
 
     @Test
