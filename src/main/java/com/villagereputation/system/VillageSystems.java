@@ -5,6 +5,7 @@ import com.villagereputation.entity.GuardEntity;
 import com.villagereputation.entity.ModEntities;
 import com.villagereputation.reputation.ReputationFeedback;
 import com.villagereputation.data.VillageSavedData;
+import com.villagereputation.data.RelationshipPolicy;
 import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.network.TravelPacket;
 import com.villagereputation.network.VillageSyncPacket;
@@ -29,6 +30,8 @@ import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.DustParticleOptions;
+import org.joml.Vector3f;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -93,6 +96,8 @@ public final class VillageSystems {
     private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
     private static final long VILLAGER_ASSAULT_WINDOW_TICKS = 20L * 15L;
     private static final int VILLAGER_ASSAULTS_TO_CALL_GUARD = 2;
+    private static final DustParticleOptions FIND_TARGET_DUST =
+            new DustParticleOptions(new Vector3f(0.95F, 0.08F, 0.08F), 1.25F);
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     // A trade adjustment belongs to one exact menu instance. An old close event
@@ -103,6 +108,8 @@ public final class VillageSystems {
     private final Map<String, Long> alarmCooldowns = new HashMap<>();
     private final Map<String, Long> residentCheckTicks = new HashMap<>();
     private final Map<String, Long> gatheringDays = new HashMap<>();
+    private final Map<String, Long> mayorCheckTicks = new HashMap<>();
+    private final Map<UUID, BuildBurst> buildingBursts = new HashMap<>();
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
@@ -272,6 +279,10 @@ public final class VillageSystems {
         }
         VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
+        if (villager.tickCount % 200 == 0) {
+            ensureVillageMayor(level, data, village);
+            processResidentRelationshipBehavior(level, village, villager);
+        }
         if (guideVillagerToShelter(level, villager)) return;
 
         if (villager.tickCount % 200 == 0) {
@@ -781,6 +792,20 @@ public final class VillageSystems {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         } else if (reputation < 30) {
             villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
+            if (reputation < 20 && distance <= 49.0D) {
+                String warningKey = "vr_reputation_warning_" + playerKey;
+                String nextFleeKey = "vr_reputation_flee_" + playerKey;
+                if (now >= villager.getPersistentData().getLong(nextFleeKey)) {
+                    villager.getPersistentData().putLong(nextFleeKey, now + 100L);
+                    villager.getPersistentData().putLong(fleeKey, now + 80L);
+                    fleeFromPlayer(villager, player);
+                    if (now >= villager.getPersistentData().getLong(warningKey)) {
+                        villager.getPersistentData().putLong(warningKey, now + 400L);
+                        sendVillagerDialogue(level, villager, player, reputation, "ambient", 20L * 20L);
+                    }
+                    return;
+                }
+            }
 
             // Very hostile, brave adults may occasionally strike back.
             int bravery = VillagerPersonality.bravery(villager);
@@ -840,7 +865,7 @@ public final class VillageSystems {
         if (now < playerTag.getLong("vr_ambient_chat_next_tick")) return;
 
         double chance = VillagerIdentity.ambientSpeechChance(villager);
-        if (!looking) chance *= 0.18D;
+        if (!looking) chance *= 0.30D;
         if (level.random.nextDouble() >= chance) return;
 
         String metKey = "vr_met_player_" + player.getUUID();
@@ -869,8 +894,8 @@ public final class VillageSystems {
         }
 
         villagerTag.putLong(villagerCooldownKey, now + VillagerIdentity.ambientCooldownTicks(villager));
-        // One ambient line per player every 14 seconds at most, even around a crowd.
-        playerTag.putLong("vr_ambient_chat_next_tick", now + 20L * 14L);
+        // Keep the crowd readable, but let a lively village speak more often.
+        playerTag.putLong("vr_ambient_chat_next_tick", now + 20L * 8L);
 
         player.sendSystemMessage(Component.literal(
                 VillagerDialogue.colorForContext("ambient") + VillagerIdentity.name(villager) + ": " + phrase));
@@ -1084,8 +1109,11 @@ public final class VillageSystems {
         other.getLookControl().setLookAt(villager, 8.0F, 20.0F);
         if (villager.distanceToSqr(other) > 2.25D) villager.getNavigation().moveTo(other, 0.65D);
 
-        if (level.random.nextInt(100) < 9) {
-            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), -3);
+        int disagreementChance = Math.max(8, Math.min(28,
+                12 + (100 - VillagerPersonality.friendliness(villager)) / 14
+                        + (100 - VillagerPersonality.friendliness(other)) / 18));
+        if (level.random.nextInt(100) < disagreementChance) {
+            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), -8);
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                     villager.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER, other.getX(), other.getY() + 1.0D,
@@ -1095,7 +1123,7 @@ public final class VillageSystems {
             village.addNews(villager.getName().getString() + " и " + other.getName().getString()
                     + " поссорились");
         } else {
-            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 2);
+            VillageSavedData.get(level).recordRelationship(village, villager.getUUID(), other.getUUID(), 4);
             if (level.random.nextInt(3) == 0) {
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                         villager.getZ(), 2, 0.2D, 0.25D, 0.2D, 0.01D);
@@ -1166,11 +1194,12 @@ public final class VillageSystems {
         }
 
         if (penalty <= 0) return;
+        if (reason.equals("разрушение дома")) penalty = 6;
         ReputationFeedback.change(level, data, village, player.getUUID(), player, -penalty,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
         if (witnessed) markWitnesses(level, player, pos, -penalty);
         notifyNearbyVillagers(level, village, player, pos,
-                "theft", 18.0D, 3, 20L * 12L);
+                valuablesInContainer > 0 ? "theft" : "building", 18.0D, 3, 20L * 12L);
 
         if (valuablesInContainer > 0) {
             openChests.remove(player.getUUID());
@@ -1233,7 +1262,8 @@ public final class VillageSystems {
                 block == Blocks.SMOKER || block == Blocks.LECTERN || block == Blocks.CARTOGRAPHY_TABLE ||
                 block == Blocks.FLETCHING_TABLE || block == Blocks.SMITHING_TABLE || block == Blocks.STONECUTTER ||
                 block == Blocks.LOOM || block == Blocks.COMPOSTER || block == Blocks.BARREL ||
-                block == Blocks.BREWING_STAND;
+                block == Blocks.BREWING_STAND || block == Blocks.GRINDSTONE ||
+                block == Blocks.CAULDRON;
     }
 
     private boolean isHouseBlock(BlockState state) {
