@@ -34,3 +34,6 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 
 - Added daily regional stock transfers between nearby loaded settlements. Transfers preserve a source reserve, respect destination demand, move at most two goods per settlement per day and never create items. This is currently an abstract logistics simulation reported in village news, not a physical caravan entity.
 - Added pure transfer-policy tests for reserves, demand caps, balancing and invalid inputs.
+
+- Added sibling-aware family recognition through shared parents. Strong family ties encourage evening reunions, but a serious negative relationship still takes precedence.
+- Moved repair queue processing and material sourcing into VillageRepairManager, reducing responsibilities in VillageSystems.
