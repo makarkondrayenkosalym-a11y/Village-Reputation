@@ -4,6 +4,7 @@ import com.villagereputation.config.ModConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
@@ -269,6 +270,8 @@ public final class VillageSavedData extends SavedData {
         private long lastEventDay = -1;
         private long nextCommunityEventTick = -1L;
         private long nextRareEventTick = -1L;
+        private long nextExpansionTick = -1L;
+        private final List<BlockPos> expandedBuildings = new ArrayList<>();
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -340,6 +343,19 @@ public final class VillageSavedData extends SavedData {
         public void setNextCommunityEventTick(long tick) { nextCommunityEventTick = tick; }
         public long nextRareEventTick() { return nextRareEventTick; }
         public void setNextRareEventTick(long tick) { nextRareEventTick = tick; }
+        public long nextExpansionTick() { return nextExpansionTick; }
+        public void setNextExpansionTick(long tick) { nextExpansionTick = tick; }
+        public int expandedBuildingCount() { return expandedBuildings.size(); }
+        public boolean hasExpandedBuildingNear(BlockPos pos, int radius) {
+            double limit = (double) radius * radius;
+            for (BlockPos building : expandedBuildings) {
+                if (building.distSqr(pos) <= limit) return true;
+            }
+            return false;
+        }
+        public void recordExpandedBuilding(BlockPos pos) {
+            if (pos != null && !expandedBuildings.contains(pos)) expandedBuildings.add(pos.immutable());
+        }
         public List<String> latestNews() { return List.copyOf(news); }
         public int relationshipCount() { return relationships.size(); }
         public int familyLinkCount() { return familyLinks.size(); }
@@ -458,6 +474,12 @@ public final class VillageSavedData extends SavedData {
             tag.putLong("lastEventDay", lastEventDay);
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
+            tag.putLong("nextExpansionTick", nextExpansionTick);
+            ListTag expandedBuildingsTag = new ListTag();
+            for (BlockPos building : expandedBuildings) {
+                expandedBuildingsTag.add(LongTag.valueOf(building.asLong()));
+            }
+            tag.put("expandedBuildings", expandedBuildingsTag);
 
             ListTag residentTag = new ListTag();
             for (UUID resident : residents) residentTag.add(StringTag.valueOf(resident.toString()));
@@ -572,6 +594,12 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextCommunityEventTick") : -1L;
             village.nextRareEventTick = tag.contains("nextRareEventTick")
                     ? tag.getLong("nextRareEventTick") : -1L;
+            village.nextExpansionTick = tag.contains("nextExpansionTick")
+                    ? tag.getLong("nextExpansionTick") : -1L;
+            ListTag expandedBuildingsTag = tag.getList("expandedBuildings", Tag.TAG_LONG);
+            for (int i = 0; i < expandedBuildingsTag.size(); i++) {
+                village.expandedBuildings.add(BlockPos.of(expandedBuildingsTag.getLong(i)));
+            }
 
             ListTag residentTag = tag.getList("residents", Tag.TAG_STRING);
             for (int i = 0; i < residentTag.size(); i++) {
