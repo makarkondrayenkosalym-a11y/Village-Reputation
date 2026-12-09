@@ -33,6 +33,21 @@ class VillageTradePolicyTest {
     }
 
     @Test
+    void foodProcessingConsumptionAndCaravanTransferComposeWithoutCreatingStock() {
+        int breadStock = VillageEconomyPolicy.addToStock(8,
+                VillageEconomyPolicy.breadFromWheat(12));
+        int consumed = Math.min(VillageEconomyPolicy.dailyFoodRequired(8), breadStock);
+        int afterConsumption = breadStock - consumed;
+        int transferred = VillageTradePolicy.transferAmount(afterConsumption, 0, 8, 16, 4);
+        int sourceAfter = afterConsumption - transferred;
+        int destinationAfter = transferred;
+
+        assertEquals(8, sourceAfter);
+        assertEquals(2, destinationAfter);
+        assertEquals(12, sourceAfter + destinationAfter + consumed);
+    }
+
+    @Test
     void invalidNegativeInputsCannotCreateTransfers() {
         assertEquals(0, VillageTradePolicy.transferAmount(-5, 0, 0, 10, 4));
         assertEquals(0, VillageTradePolicy.transferAmount(10, -5, 20, 10, 4));
