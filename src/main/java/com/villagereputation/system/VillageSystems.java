@@ -3433,12 +3433,20 @@ public final class VillageSystems {
                 continue;
             }
             ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
-            if (id == null) { village.removeRepair(entry); continue; }
+            if (id == null) {
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
             Block block = BuiltInRegistries.BLOCK.get(id);
-            if (block == Blocks.AIR || !isRestorable(block)) { village.removeRepair(entry); continue; }
+            if (block == Blocks.AIR || !isRestorable(block)) {
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
 
             if (!village.consumeStock(entry.blockId, 1)
-                    && !withdrawFromNearbyContainer(level, entry.pos, entry.blockId)) continue;
+                    && !withdrawFromNearbyContainer(level, village, entry.pos, entry.blockId)) continue;
             level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
             village.removeRepair(entry);
             data.markChanged();
@@ -3447,7 +3455,8 @@ public final class VillageSystems {
         }
     }
 
-    private boolean withdrawFromNearbyContainer(ServerLevel level, BlockPos repairPos, String itemId) {
+    private boolean withdrawFromNearbyContainer(ServerLevel level, VillageSavedData.Village village,
+                                                 BlockPos repairPos, String itemId) {
         ResourceLocation resource = ResourceLocation.tryParse(itemId);
         if (resource == null) return false;
         Item requested = BuiltInRegistries.ITEM.get(resource);
@@ -3458,6 +3467,7 @@ public final class VillageSystems {
             for (int y = -4; y <= 4; y++) {
                 for (int z = -8; z <= 8; z++) {
                     BlockPos chestPos = repairPos.offset(x, y, z);
+                    if (!level.hasChunkAt(chestPos)) continue;
                     if (!(level.getBlockEntity(chestPos) instanceof Container container)) continue;
                     if (!nearVillageAnchor(level, chestPos, 8)) continue;
                     for (int slot = 0; slot < container.getContainerSize(); slot++) {
@@ -3474,7 +3484,8 @@ public final class VillageSystems {
 
         // Villagers may carry spare materials or supplies in their own vanilla inventories.
         List<Villager> residents = level.getEntitiesOfClass(Villager.class,
-                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby());
+                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby()
+                        && village.containsResident(villager.getUUID()));
         for (Villager resident : residents) {
             net.minecraft.world.SimpleContainer inventory = resident.getInventory();
             for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
