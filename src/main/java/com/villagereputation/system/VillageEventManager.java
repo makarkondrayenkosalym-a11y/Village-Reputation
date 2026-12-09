@@ -473,6 +473,13 @@ public final class VillageEventManager {
         Entity target = tag.hasUUID("vr_event_target") ? level.getEntity(tag.getUUID("vr_event_target")) : null;
         Entity requester = tag.hasUUID("vr_event_requester") ? level.getEntity(tag.getUUID("vr_event_requester")) : null;
 
+        // A small green marker shows which villager asked for the active order.
+        if (requester instanceof Villager villager && villager.isAlive()) {
+            level.sendParticles(player, net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, false,
+                    villager.getX(), villager.getY() + villager.getBbHeight() + 0.20D, villager.getZ(),
+                    3, 0.16D, 0.08D, 0.16D, 0.0D);
+        }
+
         if ("cat".equals(type) && target instanceof Cat cat && requester != null && cat.distanceToSqr(requester) <= 25.0D) {
             cat.setOwnerUUID(null); cat.setTame(false); cat.setOrderedToSit(true);
             finish(player, level, data, 5, "Ты вернул кошку её хозяину");
