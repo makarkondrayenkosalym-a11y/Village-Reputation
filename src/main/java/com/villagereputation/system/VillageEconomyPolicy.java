@@ -9,7 +9,7 @@ public final class VillageEconomyPolicy {
 
     public static int dailyFoodRequired(int population) {
         if (population <= 0) return 0;
-        return Math.max(1, (population + 3) / 4);
+        return Math.max(1, population / 4 + (population % 4 == 0 ? 0 : 1));
     }
 
     /**
@@ -23,8 +23,9 @@ public final class VillageEconomyPolicy {
         int safeFarmers = Math.max(0, farmers);
         int safeOtherWorkers = Math.max(0, otherFoodWorkers);
         int diligenceBonus = Math.max(0, Math.min(100, averageDiligence)) >= 75 ? safeFarmers : 0;
-        int produced = safeFarmers * 2 + diligenceBonus + safeOtherWorkers;
-        return Math.min(population * 2, produced);
+        long produced = (long) safeFarmers * 2L + diligenceBonus + safeOtherWorkers;
+        long populationCap = (long) population * 2L;
+        return (int) Math.min(Integer.MAX_VALUE, Math.min(populationCap, produced));
     }
 
     /** Converts complete groups of three wheat into one loaf. */
@@ -43,9 +44,9 @@ public final class VillageEconomyPolicy {
         int safeRequired = Math.max(0, required);
         int safeConsumed = Math.max(0, consumed);
         if (safeConsumed < safeRequired) {
-            int shortage = safeRequired - safeConsumed;
-            return new FoodOutcome(-Math.min(18, shortage * 6),
-                    -Math.min(3, shortage), -Math.min(15, shortage * 5));
+            long shortage = (long) safeRequired - safeConsumed;
+            return new FoodOutcome(-(int) Math.min(18L, shortage * 6L),
+                    -(int) Math.min(3L, shortage), -(int) Math.min(15L, shortage * 5L));
         }
         int balance = safeProduction - safeRequired;
         if (balance >= 2) return new FoodOutcome(4, 0, 2);
@@ -60,7 +61,8 @@ public final class VillageEconomyPolicy {
 
     public static int addToStock(int current, int amount) {
         if (amount <= 0) return Math.max(0, current);
-        return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current) + amount);
+        long total = (long) Math.max(0, current) + amount;
+        return (int) Math.min(MAX_STOCK_PER_ITEM, total);
     }
 
     /**
