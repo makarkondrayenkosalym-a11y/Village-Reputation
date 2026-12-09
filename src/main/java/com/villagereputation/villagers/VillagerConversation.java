@@ -31,6 +31,7 @@ public final class VillagerConversation {
     private static final String VILLAGE = "vr_conversation_village";
     private static final String DIMENSION = "vr_conversation_dimension";
     private static final String EXPIRES = "vr_conversation_expires";
+    private static final String STARTED = "vr_conversation_started";
     private static final String PROMPT_AT = "vr_conversation_prompt_at";
     private static final String PROMPT_PENDING = "vr_conversation_prompt_pending";
     private static final String WAITING = "vr_conversation_waiting";
@@ -45,6 +46,7 @@ public final class VillagerConversation {
 
     private static final long CHOICE_DELAY_TICKS = 60L;
     private static final long REPLY_WINDOW_TICKS = 20L * 15L;
+    private static final long MAX_CONVERSATION_TICKS = 20L * 90L;
 
     private static final String[] OPTIONS = {
             "Привет! Как тебя зовут?",
@@ -96,6 +98,7 @@ public final class VillagerConversation {
         tag.putString(VILLAGE, village.id());
         tag.putString(DIMENSION, level.dimension().location().toString());
         tag.putLong(EXPIRES, now + REPLY_WINDOW_TICKS);
+        tag.putLong(STARTED, now);
         tag.putBoolean(PROMPT_PENDING, false);
         tag.putBoolean(WAITING, false);
         tag.remove(PROMPT_TOKEN);
@@ -276,7 +279,11 @@ public final class VillagerConversation {
 
     /** Called on every server-side player tick to keep the resident in place and advance the dialogue. */
     public static void tick(ServerPlayer player) {
-        if (player == null || !player.isAlive()) return;
+        if (player == null) return;
+        if (!player.isAlive()) {
+            close(player, null);
+            return;
+        }
         CompoundTag tag = player.getPersistentData();
         if (!tag.hasUUID(TARGET)) return;
 
@@ -290,12 +297,20 @@ public final class VillagerConversation {
             close(player, "§7Разговор завершён: житель больше не рядом.");
             return;
         }
-        if (now > tag.getLong(EXPIRES)) {
+        if (now > tag.getLong(EXPIRES)
+                || now - tag.getLong(STARTED) > MAX_CONVERSATION_TICKS) {
             close(player, "§7Ты задумался, и житель решил вернуться к своим делам.");
+            return;
+        }
+        if (!lock(villager, player)) {
+            close(player, "§7Житель больше не может продолжать разговор.");
             return;
         }
 
         hold(villager, player);
+        if (!tag.getBoolean(WAITING) && !tag.getBoolean(PROMPT_PENDING)) {
+            showPrompt(player, villager, now);
+        }
         if (tag.getBoolean(PROMPT_PENDING) && now >= tag.getLong(PROMPT_AT)) {
             tag.putBoolean(PROMPT_PENDING, false);
             showPrompt(player, villager, now);
@@ -472,6 +487,7 @@ public final class VillagerConversation {
         tag.remove(VILLAGE);
         tag.remove(DIMENSION);
         tag.remove(EXPIRES);
+        tag.remove(STARTED);
         tag.remove(PROMPT_AT);
         tag.remove(PROMPT_PENDING);
         tag.remove(WAITING);
