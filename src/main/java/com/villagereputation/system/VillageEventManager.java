@@ -6,6 +6,7 @@ import com.villagereputation.config.ModConfig;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
 import net.minecraft.ChatFormatting;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
