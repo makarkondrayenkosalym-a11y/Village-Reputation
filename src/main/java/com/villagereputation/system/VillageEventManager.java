@@ -162,7 +162,7 @@ public final class VillageEventManager {
                 || !tag.getString(ACTIVE).isEmpty() || !tag.getString(PENDING).isEmpty()
                 || !VillageSavedData.get(player.serverLevel()).eventsEnabled()) return false;
 
-        String cooldownKey = "vr_conversation_quest_next";
+        String cooldownKey = "vr_conversation_quest_next_" + player.getUUID();
         long now = player.serverLevel().getGameTime();
         if (now < requester.getPersistentData().getLong(cooldownKey)) return false;
 
