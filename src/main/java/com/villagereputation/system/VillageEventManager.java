@@ -660,7 +660,7 @@ public final class VillageEventManager {
         Entity entity = level.getEntity(tag.getUUID("vr_event_target"));
         if (entity instanceof Cat cat) {
             cat.setOwnerUUID(null);
-            cat.setTame(false, true);
+            cat.setTame(false);
             cat.setOrderedToSit(false);
         }
     }
