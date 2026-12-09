@@ -73,6 +73,10 @@ public final class VillageSavedData extends SavedData {
 
     public Village registerVillager(ServerLevel level, Villager villager) {
         String dimension = level.dimension().location().toString();
+        Village knownVillage = findVillageForResident(villager.getUUID());
+        // A resident temporarily seen in another dimension must not be duplicated
+        // into a second settlement; their original record remains until they return.
+        if (knownVillage != null && !knownVillage.dimension.equals(dimension)) return null;
         BlockPos pos = villager.blockPosition();
         CompoundTag residentTag = villager.getPersistentData();
         List<BlockPos> villagePois = level.getPoiManager()
