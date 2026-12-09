@@ -15,6 +15,7 @@ import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
+import com.villagereputation.villagers.VillagerConversation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -264,12 +265,15 @@ public final class VillageSystems {
         if (villager.isBaby()) return;
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
                 villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
-                other -> other != villager && other.isAlive() && !other.isBaby());
+                other -> other != villager && other.isAlive());
         if (neighbors.isEmpty()) return;
         neighbors.sort(Comparator.comparingDouble(villager::distanceToSqr));
 
         for (Villager other : neighbors) {
             int relation = village.getRelationship(villager.getUUID(), other.getUUID());
+            // Babies are not random social partners: only a parent or another
+            // strongly bonded resident should approach and check on them.
+            if (other.isBaby() && !RelationshipPolicy.shouldApproach(relation)) continue;
             double distance = villager.distanceToSqr(other);
             if (RelationshipPolicy.shouldAvoid(relation)) {
                 if (distance <= 36.0D && villager.getNavigation().isDone()) {
@@ -300,7 +304,17 @@ public final class VillageSystems {
                 if (distance > 4.0D && villager.getNavigation().isDone()) {
                     villager.getNavigation().moveTo(other, 0.72D);
                 }
-                if (level.random.nextInt(5) == 0) {
+                if (other.isBaby()) {
+                    String careKey = "vr_family_care_" + other.getUUID();
+                    long now = level.getGameTime();
+                    if (now >= villager.getPersistentData().getLong(careKey)) {
+                        villager.getPersistentData().putLong(careKey, now + 1200L);
+                        villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.28F, 1.08F);
+                        level.sendParticles(ParticleTypes.HEART,
+                                villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                                2, 0.25D, 0.3D, 0.25D, 0.01D);
+                    }
+                } else if (level.random.nextInt(5) == 0) {
                     level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                             villager.getX(), villager.getY() + 1.0D, villager.getZ(),
                             2, 0.2D, 0.25D, 0.2D, 0.01D);
@@ -2728,29 +2742,6 @@ public final class VillageSystems {
             }
         }
 
-        // A quick second conversation click opens a little more resident interaction.
-        // Shift-click remains reserved for the existing delivery/order interactions.
-        if (!player.isCrouching()) {
-            String secondTalkKey = "vr_second_talk_" + player.getUUID();
-            long previousTalk = villagerTag.getLong(secondTalkKey);
-            long now = level.getGameTime();
-            if (previousTalk > 0L && now - previousTalk <= 20L * 30L) {
-                villagerTag.remove(secondTalkKey);
-                if (level.random.nextInt(3) == 0
-                        && VillageEventManager.offerConversationQuest(player, villager, village)) {
-                    return;
-                }
-                if (level.random.nextInt(5) == 0
-                        && offerSmallResidentGift(level, villager, player)) {
-                    return;
-                }
-                sendVillagerDialogue(level, villager, player,
-                        village.getReputation(player.getUUID()), "ambient", 20L * 8L);
-                return;
-            }
-            villagerTag.putLong(secondTalkKey, now);
-        }
-
         // A person-search assignment is completed by right-clicking the exact resident.
         if ("find".equals(tag.getString("vr_order_type"))
                 && village.id().equals(tag.getString("vr_order_village"))
@@ -2762,7 +2753,14 @@ public final class VillageSystems {
             return;
         }
 
-        if (!player.isCrouching()) return;
+        if (!player.isCrouching()) {
+            // Ordinary right-click starts a real conversation instead of silently
+            // opening the vanilla trade screen. Trading remains available as a dialogue choice.
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            VillagerConversation.open(player, villager, village);
+            return;
+        }
 
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);

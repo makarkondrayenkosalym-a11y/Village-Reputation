@@ -111,3 +111,15 @@ The optional village-life event system adds occasional resident requests, public
 Players receive clickable **Accept** and **Decline** chat choices. Declining has no reputation penalty, and an accepted event can be abandoned without a penalty. Requests and public events use separate long in-game cooldowns. Events are scheduled when a player is near a known village so they are less likely to happen unnoticed.
 
 Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent abandon`.
+
+
+## Village Reputation 1.3 — player conversations
+
+- Обычный ПКМ по взрослому жителю начинает разговор вместо автоматического открытия окна торговли.
+- Житель приветствует игрока, после чего тот может выбрать реплику прямо в чате: познакомиться, спросить о делах, узнать новости, предложить помощь, начать торговлю, закончить разговор или нагрубить.
+- Ответ зависит от репутации, профессии и личной памяти жителя; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
+- Просьбы о помощи теперь вызываются осознанным выбором игрока, а не случайным двойным нажатием.
+- Торговля сохранена как отдельный вариант разговора; Shift + ПКМ по жителю по-прежнему используется для заказов и взаимодействия с мэром.
+- Ответы проверяются сервером: житель должен быть жив, загружен, находиться рядом и принадлежать тому же поселению; устаревшие варианты диалога не выполняются.
+
+- Семейные связи теперь учитываются в поведении взрослых жителей: родители могут подходить к своим детям и периодически проявлять заботу, а не игнорировать малышей.
