@@ -242,13 +242,17 @@ public final class VillagerDialogue {
     public static int totalLineCount() {
         return DIALOGUES.values().stream()
                 .flatMap(map -> map.values().stream())
-                .mapToInt(List::size).sum();
+                .mapToInt(List::size).sum()
+                + PROFESSION_DIALOGUES.values().stream().mapToInt(List::size).sum()
+                + BACKGROUND_DIALOGUES.values().stream().mapToInt(List::size).sum();
     }
 
     /** Number of distinct phrase strings across all reputation tiers. */
     public static int uniqueLineCount() {
         Set<String> unique = new HashSet<>();
         DIALOGUES.values().forEach(contexts -> contexts.values().forEach(unique::addAll));
+        PROFESSION_DIALOGUES.values().forEach(unique::addAll);
+        BACKGROUND_DIALOGUES.values().forEach(unique::addAll);
         return unique.size();
     }
 
@@ -259,6 +263,11 @@ public final class VillagerDialogue {
 
     public static int lineCountForContext(int reputation, String context) {
         return DIALOGUES.getOrDefault(tierFor(reputation), Map.of())
+                .getOrDefault(context, List.of()).size();
+    }
+
+    public static int lineCountForConversationContext(int reputation, String context) {
+        return DIALOGUES.getOrDefault(tierForConversation(reputation, context), Map.of())
                 .getOrDefault(context, List.of()).size();
     }
 
