@@ -304,6 +304,9 @@ public final class VillageSystems {
 
         for (Villager other : neighbors) {
             int relation = village.getRelationship(villager.getUUID(), other.getUUID());
+            if (village.areFamilyMembers(villager.getUUID(), other.getUUID())) {
+                relation = Math.max(relation, 80);
+            }
             // Babies are not random social partners: only a parent or another
             // strongly bonded resident should approach and check on them.
             if (other.isBaby() && !RelationshipPolicy.shouldApproach(relation)) continue;
@@ -1354,6 +1357,13 @@ public final class VillageSystems {
         data.updateResidentAge(village, child.getUUID(), 0);
         village.addFamilyLink(parentA.getUUID(), child.getUUID());
         village.addFamilyLink(parentB.getUUID(), child.getUUID());
+        Set<UUID> siblings = new HashSet<>(village.childrenOf(parentA.getUUID()));
+        siblings.addAll(village.childrenOf(parentB.getUUID()));
+        for (UUID siblingId : siblings) {
+            if (!siblingId.equals(child.getUUID())) {
+                data.recordRelationship(village, child.getUUID(), siblingId, 80);
+            }
+        }
         data.addNews(village, "В одной из семей деревни родился ребёнок");
         level.sendParticles(ParticleTypes.HEART, child.getX(), child.getY() + 0.8D, child.getZ(),
                 7, 0.45D, 0.4D, 0.45D, 0.02D);
