@@ -13,8 +13,8 @@ class VillagerDialogueTest {
             assertTrue(VillagerDialogue.lineCountForReputation(reputation) >= 164,
                     "Unexpectedly short dialogue pack for reputation " + reputation);
         }
-        assertTrue(VillagerDialogue.totalLineCount() >= 1500);
-        assertTrue(VillagerDialogue.uniqueLineCount() >= 1000);
+        assertEquals(1571, VillagerDialogue.totalLineCount());
+        assertEquals(1036, VillagerDialogue.uniqueLineCount());
     }
 
     @Test
