@@ -460,7 +460,7 @@ public final class VillageEventManager {
         String id = tag.getString(ACTIVE);
         if (id.isEmpty()) return;
         if (level.getGameTime() > tag.getLong("vr_event_expiry")) {
-            releaseCatIfNeeded(level, tag);
+            cleanupUnfinishedEvent(player, tag);
             clearActive(tag);
             player.sendSystemMessage(Component.literal("§7Время на событие закончилось. Репутация не изменилась."));
             return;
@@ -632,13 +632,7 @@ public final class VillageEventManager {
             player.sendSystemMessage(Component.literal("§7У тебя нет принятого события."));
             return 0;
         }
-        if ("fire".equals(tag.getString("vr_event_type"))) {
-            BlockPos fire = BlockPos.of(tag.getLong("vr_event_fire_pos"));
-            var state = player.level().getBlockState(fire);
-            if (state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT))
-                player.level().setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
-        }
-        releaseCatIfNeeded(player.serverLevel(), tag);
+        cleanupUnfinishedEvent(player, tag);
         clearActive(tag);
         player.sendSystemMessage(Component.literal("§7Ты отказался от события. Штрафа за отказ нет."));
         return 1;
@@ -653,6 +647,30 @@ public final class VillageEventManager {
         player.sendSystemMessage(Component.literal("§eАктивное событие: §f" + tag.getString("vr_event_type")
                 + " §7· отказ: /villageevent abandon"));
         return 1;
+    }
+
+    private static void cleanupUnfinishedEvent(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
+        ServerLevel level = player.serverLevel();
+        String type = tag.getString("vr_event_type");
+        if ("fire".equals(type) && tag.contains("vr_event_fire_pos")) {
+            BlockPos fire = BlockPos.of(tag.getLong("vr_event_fire_pos"));
+            if (level.getBlockState(fire).is(Blocks.CAMPFIRE)) {
+                level.destroyBlock(fire, false);
+            }
+        }
+        if ("raid".equals(type)) {
+            String eventId = tag.getString(ACTIVE);
+            VillageSavedData.Village village = VillageSavedData.get(level)
+                    .getVillage(tag.getString("vr_event_village"));
+            if (village != null) {
+                AABB area = new AABB(village.center()).inflate(128.0D, 40.0D, 128.0D);
+                for (Pillager pillager : level.getEntitiesOfClass(Pillager.class, area,
+                        candidate -> eventId.equals(candidate.getPersistentData().getString("vr_raid_event_id")))) {
+                    pillager.discard();
+                }
+            }
+        }
+        releaseCatIfNeeded(level, tag);
     }
 
     private static void releaseCatIfNeeded(ServerLevel level, net.minecraft.nbt.CompoundTag tag) {
