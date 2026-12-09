@@ -32,6 +32,32 @@ public final class VillageEconomyPolicy {
         return Math.max(0, wheat) / 3;
     }
 
+    public record FoodOutcome(int foodDelta, int wealthDelta, int wellbeingDelta) {}
+
+    /**
+     * Stockpiles can feed a village for a while, but they do not make a day with
+     * insufficient production economically healthy forever.
+     */
+    public static FoodOutcome dailyFoodOutcome(int production, int required, int consumed) {
+        int safeProduction = Math.max(0, production);
+        int safeRequired = Math.max(0, required);
+        int safeConsumed = Math.max(0, consumed);
+        if (safeConsumed < safeRequired) {
+            int shortage = safeRequired - safeConsumed;
+            return new FoodOutcome(-Math.min(18, shortage * 6),
+                    -Math.min(3, shortage), -Math.min(15, shortage * 5));
+        }
+        int balance = safeProduction - safeRequired;
+        if (balance >= 2) return new FoodOutcome(4, 0, 2);
+        if (balance >= 0) return new FoodOutcome(2, 0, 1);
+        return new FoodOutcome(-2, 0, -1);
+    }
+
+    /** Converts three paper and one leather into one book. */
+    public static int booksFromMaterials(int paper, int leather) {
+        return Math.min(Math.max(0, paper) / 3, Math.max(0, leather));
+    }
+
     public static int addToStock(int current, int amount) {
         if (amount <= 0) return Math.max(0, current);
         return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current) + amount);
