@@ -109,7 +109,7 @@ public final class VillageExpansionManager {
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
         data.markChanged();
 
-        if (!placeOneBuilding(level, data, village)) return false;
+        if (!placeOneBuilding(level, data, village, false)) return false;
 
         data.addNews(village, "Деревня расширилась: жители построили новое здание");
         village.adjustEconomy(1, 1, 0, 1);
@@ -117,10 +117,27 @@ public final class VillageExpansionManager {
         return true;
     }
 
+    /**
+     * The mayor can commission a real vanilla-style house after the player
+     * earns the village's trust and pays the agreed price.
+     */
+    public static boolean tryBuildPlayerHouse(ServerLevel level, VillageSavedData data,
+                                              VillageSavedData.Village village) {
+        if (village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS + 4) return false;
+        if (!placeOneBuilding(level, data, village, true)) return false;
+        data.addNews(village, "Мэр одобрил строительство нового дома за счёт игрока");
+        village.adjustEconomy(2, 4, 1, 3);
+        data.markChanged();
+        return true;
+    }
+
     private static boolean placeOneBuilding(ServerLevel level, VillageSavedData data,
-                                            VillageSavedData.Village village) {
+                                            VillageSavedData.Village village, boolean housesOnly) {
         String biome = villageStyle(level, village.center());
         List<String> choices = templatesFor(biome);
+        if (housesOnly) {
+            choices = choices.stream().filter(VillageExpansionManager::isHouseTemplate).toList();
+        }
         if (choices.isEmpty()) return false;
 
         // Prefer a template that this village has not used before. This makes
@@ -262,6 +279,10 @@ public final class VillageExpansionManager {
         if (biome.contains("snow") || biome.contains("frozen")) return "snowy";
         if (biome.contains("taiga")) return "taiga";
         return "plains";
+    }
+
+    private static boolean isHouseTemplate(String name) {
+        return name.contains("small_house") || name.contains("medium_house") || name.contains("big_house");
     }
 
     private static List<String> templatesFor(String biome) {
