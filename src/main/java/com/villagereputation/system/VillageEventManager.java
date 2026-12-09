@@ -48,6 +48,15 @@ public final class VillageEventManager {
     private static final String ACTIVE = "vr_event_active_id";
     private static final long PROMPT_TICKS = 20L * 60L;
     private static final long QUEST_TICKS = 20L * 60L * 10L;
+    private static final String[] CAT_NAMES = {
+            "Муся", "Буся", "Дымка", "Плюша", "Ириска", "Лапка", "Мурка", "Соня",
+            "Кнопка", "Белка", "Искра", "Тучка", "Снежка", "Клякса", "Маркиза", "Ночка"
+    };
+    private static final String[] LOST_RESIDENT_NAMES = {
+            "Ирина Каменева", "Алексей Берёзов", "Мария Соколова", "Никита Ветров",
+            "Анна Рябинина", "Дмитрий Орлов", "София Морозова", "Роман Лесной",
+            "Елена Кузнецова", "Павел Тихонов", "Дарья Волкова", "Илья Мельников"
+    };
 
     @SubscribeEvent
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
@@ -95,11 +104,11 @@ public final class VillageEventManager {
         if ("cat".equals(type) && event.getTarget() instanceof Cat) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
-            finish(player, level, data, 3, "Ты нашёл пропавшую кошку и вернул её хозяину");
+            finish(player, level, data, 3, "Ты нашёл кошку " + tag.getString("vr_event_target_name") + " и вернул её хозяину");
         } else if ("lost_villager".equals(type) && event.getTarget() instanceof Villager) {
             event.setCanceled(true);
             event.setCancellationResult(InteractionResult.SUCCESS);
-            finish(player, level, data, 3, "Ты нашёл пропавшего жителя");
+            finish(player, level, data, 3, "Ты нашёл пропавшего жителя " + tag.getString("vr_event_target_name"));
         }
     }
 
@@ -357,27 +366,44 @@ public final class VillageEventManager {
             tag.putUUID("vr_event_target", golem.getUUID());
             tag.putString("vr_event_item", "iron"); tag.putInt("vr_event_amount", 3);
         } else if ("cat".equals(type)) {
-            BlockPos pos = safePosition(level, village.center(), 24, 34);
+            BlockPos pos = safePosition(level, village.center(), 42, 58);
             if (pos == null) return false;
             Cat cat = EntityType.CAT.create(level);
             if (cat == null) return false;
+            Villager requester = tag.hasUUID("vr_event_requester")
+                    && level.getEntity(tag.getUUID("vr_event_requester")) instanceof Villager v ? v : null;
+            String name = requester == null ? CAT_NAMES[level.random.nextInt(CAT_NAMES.length)] : catName(requester);
             cat.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
-            cat.setTame(true); cat.setOwnerUUID(player.getUUID()); cat.setOrderedToSit(false);
-            cat.setCustomName(Component.literal("Потерявшаяся кошка")); cat.setCustomNameVisible(true); cat.setPersistenceRequired();
+            cat.setTame(false);
+            cat.setOrderedToSit(false);
+            cat.setCustomName(Component.literal(name));
+            cat.setCustomNameVisible(true);
+            cat.setPersistenceRequired();
             if (!level.addFreshEntity(cat)) return false;
             tag.putUUID("vr_event_target", cat.getUUID());
+            tag.putString("vr_event_target_name", name);
         } else if ("lost_villager".equals(type) || "traveler".equals(type)) {
-            BlockPos pos = safePosition(level, village.center(), 26, 38);
+            BlockPos pos = safePosition(level, village.center(), 34, 48);
             if (pos == null) return false;
             Villager lost = EntityType.VILLAGER.create(level);
             if (lost == null) return false;
+            Villager requester = tag.hasUUID("vr_event_requester")
+                    && level.getEntity(tag.getUUID("vr_event_requester")) instanceof Villager v ? v : null;
+            String lostName = "traveler".equals(type) ? "Заблудившийся путешественник"
+                    : requester == null ? LOST_RESIDENT_NAMES[level.random.nextInt(LOST_RESIDENT_NAMES.length)]
+                    : lostResidentName(requester);
             lost.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
-            lost.setCustomName(Component.literal("traveler".equals(type) ? "Заблудившийся путешественник" : "Потерявшийся житель"));
-            lost.setCustomNameVisible(true); lost.setPersistenceRequired();
+            lost.setCustomName(Component.literal(lostName));
+            lost.setCustomNameVisible(true);
+            lost.setPersistenceRequired();
             if (!level.addFreshEntity(lost)) return false;
             tag.putUUID("vr_event_target", lost.getUUID());
-            player.sendSystemMessage(Component.literal("§7Примерные координаты: §f" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ()));
-            if ("traveler".equals(type)) { tag.putString("vr_event_item", "bread"); tag.putInt("vr_event_amount", 2); }
+            tag.putString("vr_event_target_name", lostName);
+            if ("traveler".equals(type)) {
+                player.sendSystemMessage(Component.literal("§7Примерные координаты: §f" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ()));
+                tag.putString("vr_event_item", "bread");
+                tag.putInt("vr_event_amount", 2);
+            }
         } else if ("missing_trader".equals(type)) {
             BlockPos pos = safePosition(level, village.center(), 38, 52);
             if (pos == null) return false;
@@ -470,11 +496,37 @@ public final class VillageEventManager {
         String name = v.getName().getString();
         return switch (type) {
             case "food" -> name + ": «У меня закончилась еда. Не принесёшь 4 хлеба?»";
-            case "cat" -> name + ": «Моя кошка убежала! Помоги найти её и вернуть домой»";
-            case "lost_villager" -> name + ": «Наш сосед ушёл за деревню и не вернулся. Поможешь его найти?»";
+            case "cat" -> {
+                String cat = catName(v);
+                yield name + ": «Моя кошка " + cat + " убежала! Найди кошку " + cat + " и верни её домой»";
+            }
+            case "lost_villager" -> {
+                String missing = lostResidentName(v);
+                yield name + ": «Наш сосед " + missing + " ушёл за деревню и не вернулся. Поможешь найти " + missing + "?»";
+            }
             case "farm" -> name + ": «На ферме не хватает семян. Принесёшь 5 пшеничных семян?»";
             default -> name + ": «Наш голем повреждён. Не принесёшь 3 железных слитка для ремонта?»";
         };
+    }
+
+    private static String catName(Villager requester) {
+        var tag = requester.getPersistentData();
+        String name = tag.getString("vr_request_cat_name");
+        if (name.isBlank()) {
+            name = CAT_NAMES[requester.getRandom().nextInt(CAT_NAMES.length)];
+            tag.putString("vr_request_cat_name", name);
+        }
+        return name;
+    }
+
+    private static String lostResidentName(Villager requester) {
+        var tag = requester.getPersistentData();
+        String name = tag.getString("vr_request_missing_resident");
+        if (name.isBlank()) {
+            name = LOST_RESIDENT_NAMES[requester.getRandom().nextInt(LOST_RESIDENT_NAMES.length)];
+            tag.putString("vr_request_missing_resident", name);
+        }
+        return name;
     }
 
     private static String rareText(String type) {
@@ -493,9 +545,11 @@ public final class VillageEventManager {
             player.sendSystemMessage(Component.literal("§e[Сдать предметы]").withStyle(s -> s.withUnderlined(true)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent deliver"))));
         } else if ("cat".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Найди пропавшую кошку и нажми ПКМ по ней — задание выполнится."));
+            player.sendSystemMessage(Component.literal("§7Найди кошку " + player.getPersistentData().getString("vr_event_target_name")
+                    + " и нажми ПКМ по ней. Прислушивайся: Муся будет мяукать неподалёку."));
         } else if ("lost_villager".equals(type)) {
-            player.sendSystemMessage(Component.literal("§7Найди пропавшего жителя и нажми ПКМ по нему — он будет найден."));
+            player.sendSystemMessage(Component.literal("§7Найди жителя " + player.getPersistentData().getString("vr_event_target_name")
+                    + " и нажми ПКМ по нему."));
         } else if ("missing_trader".equals(type)) {
             player.sendSystemMessage(Component.literal("§7Найди торговца и проводи его обратно в деревню."));
         } else if ("fire".equals(type)) {
@@ -538,6 +592,12 @@ public final class VillageEventManager {
                     3, 0.16D, 0.08D, 0.16D, 0.0D);
         }
 
+        // The lost cat periodically meows; the louder positional sound helps players home in on it.
+        if ("cat".equals(type) && target instanceof Cat cat && cat.isAlive()
+                && player.tickCount % 100 == 0) {
+            level.playSound(null, cat.blockPosition(), SoundEvents.CAT_AMBIENT,
+                    SoundSource.NEUTRAL, 2.2F, 0.92F + level.random.nextFloat() * 0.16F);
+        }
         // Cat and missing-resident requests are completed by right-clicking the exact target.
         if ("cat".equals(type) || "lost_villager".equals(type)) return;
         if (List.of("missing_trader", "traveler").contains(type) && target instanceof Mob mob) {
@@ -685,7 +745,9 @@ public final class VillageEventManager {
         if ("cat".equals(tag.getString("vr_event_type")) && tag.hasUUID("vr_event_target")) {
             Entity entity = level.getEntity(tag.getUUID("vr_event_target"));
             if (entity instanceof Cat cat) {
-                cat.setOwnerUUID(null); cat.setTame(false); cat.setOrderedToSit(true);
+                cat.setOwnerUUID(null);
+                cat.setTame(false);
+                cat.setOrderedToSit(false);
             }
         }
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
@@ -762,7 +824,7 @@ public final class VillageEventManager {
     private static void clearActive(net.minecraft.nbt.CompoundTag tag) {
         for (String key : List.of(ACTIVE, "vr_event_type", "vr_event_village", "vr_event_requester",
                 "vr_event_target", "vr_event_item", "vr_event_amount", "vr_event_expiry", "vr_event_stage",
-                "vr_event_fire_pos", "vr_event_raid_spawned")) tag.remove(key);
+                "vr_event_fire_pos", "vr_event_raid_spawned", "vr_event_target_name")) tag.remove(key);
     }
 
     private static String newsFor(String type) {
