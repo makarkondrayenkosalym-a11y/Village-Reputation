@@ -175,8 +175,9 @@ public final class VillageEventManager {
         tag.putString(ACTIVE, id);
         tag.putString("vr_event_type", type);
         tag.putString("vr_event_village", villageId);
+        tag.putString("vr_event_dimension", player.serverLevel().dimension().location().toString());
         if (requester != null) tag.putUUID("vr_event_requester", requester);
-        tag.putLong("vr_event_expiry", player.serverLevel().getGameTime() + QUEST_TICKS);
+        tag.putLong("vr_event_expiry", player.getServer().overworld().getGameTime() + QUEST_TICKS);
         tag.putInt("vr_event_stage", 0);
         if (!startObjective(player, player.serverLevel(), village, type, id)) {
             clearActive(tag);
@@ -480,7 +481,7 @@ public final class VillageEventManager {
         tag.putString("vr_event_pending_type", type);
         tag.putString("vr_event_pending_village", village);
         if (requester != null) tag.putUUID("vr_event_pending_requester", requester);
-        tag.putLong("vr_event_pending_until", player.serverLevel().getGameTime() + PROMPT_TICKS);
+        tag.putLong("vr_event_pending_until", player.getServer().overworld().getGameTime() + PROMPT_TICKS);
         player.sendSystemMessage(Component.literal("§6✦ Событие деревни"));
         player.sendSystemMessage(Component.literal("§e§l❗ " + message));
         var yes = Component.literal("§a[Согласиться]").withStyle(s -> s.withUnderlined(true)
@@ -563,7 +564,8 @@ public final class VillageEventManager {
 
     private void expirePending(ServerPlayer player, ServerLevel level) {
         var tag = player.getPersistentData();
-        if (!tag.getString(PENDING).isEmpty() && level.getGameTime() > tag.getLong("vr_event_pending_until")) {
+        if (!tag.getString(PENDING).isEmpty()
+                && player.getServer().overworld().getGameTime() > tag.getLong("vr_event_pending_until")) {
             clearPending(tag);
             player.sendSystemMessage(Component.literal("§7Предложение жителя больше неактуально."));
         }
@@ -573,12 +575,15 @@ public final class VillageEventManager {
         var tag = player.getPersistentData();
         String id = tag.getString(ACTIVE);
         if (id.isEmpty()) return;
-        if (level.getGameTime() > tag.getLong("vr_event_expiry")) {
+        if (player.getServer().overworld().getGameTime() > tag.getLong("vr_event_expiry")) {
             cleanupUnfinishedEvent(player, tag);
             clearActive(tag);
             player.sendSystemMessage(Component.literal("§7Время на событие закончилось. Репутация не изменилась."));
             return;
         }
+        String eventDimension = tag.getString("vr_event_dimension");
+        if (!eventDimension.isBlank()
+                && !eventDimension.equals(level.dimension().location().toString())) return;
         VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
         if (village == null || !village.dimension().equals(level.dimension().location().toString())) return;
         String type = tag.getString("vr_event_type");
@@ -634,6 +639,11 @@ public final class VillageEventManager {
             return 0;
         }
         ServerLevel level = player.serverLevel();
+        String eventDimension = tag.getString("vr_event_dimension");
+        if (!eventDimension.isBlank() && !eventDimension.equals(level.dimension().location().toString())) {
+            player.sendSystemMessage(Component.literal("§cВернись в измерение, где началось задание, чтобы сдать предметы."));
+            return 0;
+        }
         Entity recipient = tag.hasUUID("vr_event_requester")
                 ? level.getEntity(tag.getUUID("vr_event_requester")) : null;
         if (recipient == null && tag.hasUUID("vr_event_target"))
@@ -650,10 +660,37 @@ public final class VillageEventManager {
             player.sendSystemMessage(Component.literal("§cНужно: " + itemName(itemId) + " ×" + amount + "."));
             return 0;
         }
-        removeItems(player, item, amount);
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
-        if (village == null) return 0;
+        if (village == null || !village.dimension().equals(level.dimension().location().toString())) {
+            player.sendSystemMessage(Component.literal("§cДеревня задания больше не найдена."));
+            return 0;
+        }
+        if ("golem".equals(type)) {
+            Entity golemEntity = tag.hasUUID("vr_event_target") ? level.getEntity(tag.getUUID("vr_event_target")) : null;
+            if (!(golemEntity instanceof IronGolem)) {
+                player.sendSystemMessage(Component.literal("§cГолем для ремонта больше не найден. Предметы не потрачены."));
+                return 0;
+            }
+        }
+        if ("farm".equals(type)) {
+            int availableFarmland = 0;
+            BlockPos center = village.center();
+            for (int x = -10; x <= 10 && availableFarmland < 5; x++) {
+                for (int z = -10; z <= 10 && availableFarmland < 5; z++) {
+                    for (int y = -3; y <= 3 && availableFarmland < 5; y++) {
+                        BlockPos farmland = center.offset(x, y, z);
+                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
+                                && level.getBlockState(farmland.above()).isAir()) availableFarmland++;
+                    }
+                }
+            }
+            if (availableFarmland < 5) {
+                player.sendSystemMessage(Component.literal("§cРядом с деревней нет пяти свободных грядок. Семена не потрачены."));
+                return 0;
+            }
+        }
+        removeItems(player, item, amount);
         if ("traveler".equals(type)) {
             tag.putInt("vr_event_stage", 1);
             player.sendSystemMessage(Component.literal("§aПутник благодарит за еду. Теперь проводи его в деревню."));
@@ -673,6 +710,10 @@ public final class VillageEventManager {
                         }
                     }
                 }
+            }
+            if (planted < 5) {
+                player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Проверь свободную землю."));
+                return 0;
             }
             village.adjustEconomy(4, 1, 0, 3);
             village.addStock("minecraft:wheat_seeds", amount);
@@ -783,13 +824,20 @@ public final class VillageEventManager {
     }
 
     private static void cleanupUnfinishedEvent(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = resolveEventLevel(player, tag);
+        if (level == null) return;
         String type = tag.getString("vr_event_type");
         if ("fire".equals(type) && tag.contains("vr_event_fire_pos")) {
             BlockPos fire = BlockPos.of(tag.getLong("vr_event_fire_pos"));
-            if (level.getBlockState(fire).is(Blocks.CAMPFIRE)) {
-                level.destroyBlock(fire, false);
+            var state = level.getBlockState(fire);
+            if (state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT)) {
+                level.setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
             }
+        }
+        if (List.of("lost_villager", "traveler", "missing_trader", "caravan").contains(type)
+                && tag.hasUUID("vr_event_target")) {
+            Entity target = level.getEntity(tag.getUUID("vr_event_target"));
+            if (target != null && target.isAlive()) target.discard();
         }
         if ("raid".equals(type)) {
             String eventId = tag.getString(ACTIVE);
@@ -804,6 +852,16 @@ public final class VillageEventManager {
             }
         }
         releaseCatIfNeeded(level, tag);
+    }
+
+    private static ServerLevel resolveEventLevel(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
+        String dimension = tag.getString("vr_event_dimension");
+        if (dimension.isBlank()) return player.serverLevel(); // Backward compatibility for 1.1 saves.
+        net.minecraft.resources.ResourceLocation location = net.minecraft.resources.ResourceLocation.tryParse(dimension);
+        if (location == null || player.getServer() == null) return null;
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> key =
+                net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, location);
+        return player.getServer().getLevel(key);
     }
 
     private static void releaseCatIfNeeded(ServerLevel level, net.minecraft.nbt.CompoundTag tag) {
@@ -822,9 +880,10 @@ public final class VillageEventManager {
     }
 
     private static void clearActive(net.minecraft.nbt.CompoundTag tag) {
-        for (String key : List.of(ACTIVE, "vr_event_type", "vr_event_village", "vr_event_requester",
-                "vr_event_target", "vr_event_item", "vr_event_amount", "vr_event_expiry", "vr_event_stage",
-                "vr_event_fire_pos", "vr_event_raid_spawned", "vr_event_target_name")) tag.remove(key);
+        for (String key : List.of(ACTIVE, "vr_event_type", "vr_event_village", "vr_event_dimension",
+                "vr_event_requester", "vr_event_target", "vr_event_item", "vr_event_amount",
+                "vr_event_expiry", "vr_event_stage", "vr_event_fire_pos", "vr_event_raid_spawned",
+                "vr_event_target_name")) tag.remove(key);
     }
 
     private static String newsFor(String type) {

@@ -500,7 +500,7 @@ public final class VillageMenuScreen extends Screen {
 
     private static Component status(int reputation) {
         if (reputation == 0) return Component.translatable("village_reputation.status.enemy");
-        if (reputation < 20) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation <= 10) return Component.translatable("village_reputation.status.unwelcome");
         if (reputation <= 25) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
@@ -511,7 +511,7 @@ public final class VillageMenuScreen extends Screen {
 
     private static int statusColor(int reputation) {
         if (reputation == 0) return 0xFFE35C55;
-        if (reputation < 20) return 0xFFD98654;
+        if (reputation <= 10) return 0xFFD98654;
         if (reputation <= 25) return 0xFFE0B85A;
         if (reputation <= 49) return 0xFFC9B77A;
         if (reputation <= 74) return 0xFFB9C2CA;

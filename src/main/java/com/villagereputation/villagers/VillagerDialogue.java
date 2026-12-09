@@ -12,8 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Data-driven Russian dialogue for each village reputation band and event.
@@ -178,6 +180,13 @@ public final class VillagerDialogue {
         return DIALOGUES.values().stream()
                 .flatMap(map -> map.values().stream())
                 .mapToInt(List::size).sum();
+    }
+
+    /** Number of distinct phrase strings across all reputation tiers. */
+    public static int uniqueLineCount() {
+        Set<String> unique = new HashSet<>();
+        DIALOGUES.values().forEach(contexts -> contexts.values().forEach(unique::addAll));
+        return unique.size();
     }
 
     public static int lineCountForReputation(int reputation) {

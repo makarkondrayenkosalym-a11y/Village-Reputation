@@ -13,13 +13,15 @@ class VillagerDialogueTest {
             assertTrue(VillagerDialogue.lineCountForReputation(reputation) >= 164,
                     "Unexpectedly short dialogue pack for reputation " + reputation);
         }
-        assertTrue(VillagerDialogue.totalLineCount() >= 820);
+        assertEquals(1571, VillagerDialogue.totalLineCount());
+        assertEquals(1036, VillagerDialogue.uniqueLineCount());
     }
 
     @Test
     void everyBandHasTwentyTwoLinesForEachGameplayContext() {
         int[] representatives = {0, 10, 30, 71, 91};
-        String[] contexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help"};
+        String[] contexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault",
+                "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect"};
         for (int reputation : representatives) {
             for (String context : contexts) {
                 int minimum = "ambient".equals(context) ? 10 : 22;

@@ -346,15 +346,23 @@ public final class VillageSystems {
         }
         if (!(entity instanceof Villager villager)) return;
 
-        if (!villager.getPersistentData().getBoolean("vr_village_registered")) {
+        CompoundTag residentTag = villager.getPersistentData();
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null && level.getGameTime() >= residentTag.getLong("vr_village_registration_retry")) {
             VillagerLifecycle.initialize(villager, level.getGameTime());
-            data.registerVillager(level, villager);
-            villager.getPersistentData().putBoolean("vr_village_registered", true);
             VillagerPersonality.initialize(villager);
+            village = data.registerVillager(level, villager);
+            if (village != null) {
+                residentTag.putBoolean("vr_village_registered", true);
+                residentTag.remove("vr_village_registration_retry");
+            } else {
+                residentTag.putBoolean("vr_village_registered", false);
+                residentTag.putLong("vr_village_registration_retry", level.getGameTime() + 200L);
+            }
         }
-        VillageSavedData.Village village = data.findNearest(level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
+        processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
             ensureVillageMayor(level, data, village);
             processResidentRelationshipBehavior(level, village, villager);
@@ -928,9 +936,9 @@ public final class VillageSystems {
 
     private boolean hasIronArmor(ServerPlayer player) {
         return player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)
-                || player.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE)
-                || player.getItemBySlot(EquipmentSlot.LEGS).is(Items.IRON_LEGGINGS)
-                || player.getItemBySlot(EquipmentSlot.FEET).is(Items.IRON_BOOTS);
+                && player.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE)
+                && player.getItemBySlot(EquipmentSlot.LEGS).is(Items.IRON_LEGGINGS)
+                && player.getItemBySlot(EquipmentSlot.FEET).is(Items.IRON_BOOTS);
     }
 
     private void maybeOfferHeroGift(ServerLevel level, Villager villager, ServerPlayer player,
@@ -1953,7 +1961,8 @@ public final class VillageSystems {
         VillageSavedData.Village village = null;
 
         if (guardKilled || villagerKilled || golemKilled) {
-            village = data.findNearest(level.dimension(), victim.blockPosition(), data.villageRadius());
+            if (victim instanceof Villager deceased) village = data.villageForVillager(deceased);
+            if (village == null) village = data.findNearest(level.dimension(), victim.blockPosition(), data.villageRadius());
             if (village != null) {
                 if (villagerKilled) {
                     Villager deceased = (Villager) victim;
@@ -1972,7 +1981,8 @@ public final class VillageSystems {
                     if (village.clearMayor(deceased.getUUID())) {
                         data.addNews(village, "В деревне временно нет мэра; жители выберут нового");
                     }
-                    data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID());
+                    data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID(),
+                            deceased.getPersistentData().getString("vr_village_id"));
                     village.adjustEconomy(0, -1, -4, -3);
                     data.addNews(village, "Житель деревни погиб; жители скорбят");
                     notifyVillagersOfLoss(level, village, deceased);
@@ -2044,14 +2054,47 @@ public final class VillageSystems {
         }
     }
 
+    private void processMourning(ServerLevel level, VillageSavedData.Village village, Villager villager) {
+        CompoundTag tag = villager.getPersistentData();
+        long now = level.getGameTime();
+        long until = tag.getLong("vr_mourning_until");
+        if (until <= now) {
+            if (until > 0L) {
+                tag.remove("vr_mourning_until");
+                tag.remove("vr_mourning_next_effect");
+                tag.remove("vr_mourning_village");
+            }
+            return;
+        }
+        if (!village.id().equals(tag.getString("vr_mourning_village"))
+                || now < tag.getLong("vr_mourning_next_effect")) return;
+
+        tag.putLong("vr_mourning_next_effect", now + 600L);
+        villager.playSound(SoundEvents.VILLAGER_NO, 0.22F, 0.78F + level.random.nextFloat() * 0.12F);
+        level.sendParticles(ParticleTypes.SOUL, villager.getX(), villager.getY() + 1.0D,
+                villager.getZ(), 1, 0.12D, 0.18D, 0.12D, 0.003D);
+        ServerPlayer nearby = level.getEntitiesOfClass(ServerPlayer.class,
+                villager.getBoundingBox().inflate(9.0D),
+                player -> player.isAlive()).stream()
+                .min(Comparator.comparingDouble(villager::distanceToSqr)).orElse(null);
+        if (nearby != null && level.random.nextInt(3) == 0) {
+            String phrase = VillagerDialogue.pick(level.random, village.getReputation(nearby.getUUID()), "mourning");
+            if (phrase != null) nearby.sendSystemMessage(Component.literal(
+                    "§7" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
+        }
+    }
+
     private void notifyVillagersOfLoss(ServerLevel level, VillageSavedData.Village village, Villager deceased) {
         List<Villager> mourners = level.getEntitiesOfClass(Villager.class,
                 deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
-                resident -> resident.isAlive() && resident != deceased && !resident.isBaby());
+                resident -> resident.isAlive() && resident != deceased && !resident.isBaby()
+                        && village.containsResident(resident.getUUID()));
         mourners.sort(Comparator.comparingDouble(deceased::distanceToSqr));
         for (int i = 0; i < Math.min(5, mourners.size()); i++) {
             Villager mourner = mourners.get(i);
             mourner.getPersistentData().putLong("vr_mourning_until", level.getGameTime() + 20L * 60L * 3L);
+            mourner.getPersistentData().putLong("vr_mourning_next_effect", level.getGameTime() + 600L);
+            mourner.getPersistentData().putString("vr_mourning_village", village.id());
             mourner.getLookControl().setLookAt(deceased, 8.0F, 20.0F);
             mourner.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.72F + level.random.nextFloat() * 0.12F);
             level.sendParticles(ParticleTypes.SOUL, mourner.getX(), mourner.getY() + 1.0D,
