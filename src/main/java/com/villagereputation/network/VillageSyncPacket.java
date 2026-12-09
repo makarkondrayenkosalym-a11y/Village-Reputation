@@ -13,6 +13,8 @@ public final class VillageSyncPacket {
     private final String villageId;
     private final int reputation;
     private final int population;
+    private final int guardCount;
+    private final String mayorName;
     private final int relationships;
     private final int familyLinks;
     private final int food;
@@ -32,7 +34,8 @@ public final class VillageSyncPacket {
     private final boolean hudEnabled;
 
     public VillageSyncPacket(boolean hasVillage, String villageId, int reputation, int population,
-                             int relationships, int familyLinks, int food, int wealth, int safety, int wellbeing, int villageRadius,
+                             int guardCount, String mayorName, int relationships, int familyLinks,
+                             int food, int wealth, int safety, int wellbeing, int villageRadius,
                              String latestNews, String residentSummary, String reputationHistory, String stockSummary,
                              String orderSummary, String visitedVillages, boolean guardsEnabled, boolean eventsEnabled,
                              boolean restorationEnabled, boolean hudEnabled) {
@@ -40,6 +43,8 @@ public final class VillageSyncPacket {
         this.villageId = villageId;
         this.reputation = reputation;
         this.population = population;
+        this.guardCount = guardCount;
+        this.mayorName = mayorName == null ? "" : mayorName;
         this.relationships = relationships;
         this.familyLinks = familyLinks;
         this.food = food;
@@ -61,7 +66,7 @@ public final class VillageSyncPacket {
 
     public static VillageSyncPacket empty(int villageRadius, boolean guards, boolean events,
                                            boolean restoration, boolean hud, String visitedVillages) {
-        return new VillageSyncPacket(false, "", 50, 0, 0, 0, 0, 0, 0, 0, villageRadius,
+        return new VillageSyncPacket(false, "", 50, 0, 0, "", 0, 0, 0, 0, 0, 0, villageRadius,
                 "", "", "", "", "", visitedVillages, guards, events, restoration, hud);
     }
 
@@ -70,6 +75,8 @@ public final class VillageSyncPacket {
         buffer.writeUtf(villageId, 64);
         buffer.writeVarInt(reputation);
         buffer.writeVarInt(population);
+        buffer.writeVarInt(guardCount);
+        buffer.writeUtf(mayorName, 64);
         buffer.writeVarInt(relationships);
         buffer.writeVarInt(familyLinks);
         buffer.writeVarInt(food);
@@ -91,6 +98,7 @@ public final class VillageSyncPacket {
 
     public static VillageSyncPacket decode(FriendlyByteBuf buffer) {
         return new VillageSyncPacket(buffer.readBoolean(), buffer.readUtf(64),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readUtf(64),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readUtf(512), buffer.readUtf(2048), buffer.readUtf(512), buffer.readUtf(256), buffer.readUtf(512),
@@ -107,6 +115,8 @@ public final class VillageSyncPacket {
     public String villageId() { return villageId; }
     public int reputation() { return reputation; }
     public int population() { return population; }
+    public int guardCount() { return guardCount; }
+    public String mayorName() { return mayorName; }
     public int relationships() { return relationships; }
     public int familyLinks() { return familyLinks; }
     public int food() { return food; }
