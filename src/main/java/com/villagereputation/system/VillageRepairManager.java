@@ -129,8 +129,11 @@ public final class VillageRepairManager {
             return true;
         }
 
-        if (!village.consumeStock(entry.blockId, 1)
-                && !withdrawFromMarkedStorage(level, village, entry.blockId)) {
+        boolean withdrawnFromChest = withdrawFromMarkedStorage(level, village, entry.blockId);
+        if (withdrawnFromChest) {
+            // Physical chest contents and the village's mirrored stock counter stay in sync.
+            village.consumeStock(entry.blockId, 1);
+        } else if (!village.consumeStock(entry.blockId, 1)) {
             clearBuilderTarget(builder);
             return false;
         }

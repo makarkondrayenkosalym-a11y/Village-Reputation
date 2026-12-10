@@ -133,14 +133,7 @@ public final class VillagerJobsManager {
         }
 
         SimpleContainer cargo = readCargo(villager);
-        if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
-                occupiedSlots(cargo), totalItems(cargo), workTime)) {
-            deliverToVillageStorage(level, data, village, villager, cargo);
-            return;
-        }
-        if (!workTime) return;
-
-        if (VillageJobPolicy.FORESTER.equals(role)
+        if (workTime && VillageJobPolicy.FORESTER.equals(role)
                 && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
             tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
             if (plantOneSapling(level, villager, cargo)) {
@@ -148,6 +141,12 @@ public final class VillagerJobsManager {
                 return;
             }
         }
+        if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                occupiedSlots(cargo), totalItems(cargo), workTime)) {
+            deliverToVillageStorage(level, data, village, villager, cargo);
+            return;
+        }
+        if (!workTime) return;
 
         BlockPos target = tag.contains(TARGET_KEY) ? BlockPos.of(tag.getLong(TARGET_KEY)) : null;
         BlockPos approach = tag.contains(APPROACH_KEY) ? BlockPos.of(tag.getLong(APPROACH_KEY)) : null;
