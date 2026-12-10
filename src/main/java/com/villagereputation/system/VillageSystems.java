@@ -473,6 +473,10 @@ public final class VillageSystems {
                 VillagerConversation.hold(villager, conversationPlayer);
                 return;
             }
+            // Recover orphaned locks if the owner changed dimension, died, or lost its
+            // matching player-side conversation state without a normal logout callback.
+            VillagerConversation.onVillagerJoin(villager, level);
+            if (VillagerConversation.isLocked(villager)) return;
         }
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
@@ -2163,6 +2167,15 @@ public final class VillageSystems {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
 
         Entity victim = event.getEntity();
+        if (victim instanceof ServerPlayer deadPlayer) {
+            VillagerConversation.close(deadPlayer, null);
+        }
+        if (victim instanceof Villager deadVillager && VillagerConversation.isLocked(deadVillager)) {
+            ServerPlayer conversationOwner = VillagerConversation.talkingPlayer(deadVillager);
+            if (conversationOwner != null) {
+                VillagerConversation.close(conversationOwner, "§7Житель не может продолжить разговор.");
+            }
+        }
         if (victim instanceof WanderingTrader trader
                 && trader.getPersistentData().getBoolean("vr_regional_caravan")) {
             VillageTradeManager.returnCargoOnDeath(level, trader);
