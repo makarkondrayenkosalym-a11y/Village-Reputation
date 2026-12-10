@@ -338,12 +338,14 @@ public final class VillagerJobsManager {
                 }
                 // The worker has reached this stair. Next tick it will walk
                 // one more step upward; never advance the saved index mid-path.
-                BlockPos destination = route.get(index - 1);
-                if (!isWalkableMineCell(level, destination)) return;
-                var path = villager.getNavigation().createPath(destination, 0);
-                if (path != null && path.canReach()) {
-                    tag.putInt(MINE_INDEX_KEY, index - 1);
+                for (int candidate = index - 1; candidate >= 0; candidate--) {
+                    BlockPos destination = route.get(candidate);
+                    if (!isWalkableMineCell(level, destination)) continue;
+                    var path = villager.getNavigation().createPath(destination, 0);
+                    if (path == null || !path.canReach()) continue;
+                    tag.putInt(MINE_INDEX_KEY, candidate);
                     villager.getNavigation().moveTo(path, 0.82D);
+                    break;
                 }
                 return;
             }
@@ -839,13 +841,6 @@ public final class VillagerJobsManager {
         // Add loot only for blocks that were actually removed. This avoids
         // duplicating items if a protection event prevents a particular break.
         List<ItemStack> actualDrops = new ArrayList<>();
-        for (BlockPos pos : leaves) {
-            BlockState state = level.getBlockState(pos);
-            if (level.destroyBlock(pos, false, villager)) {
-                actualDrops.addAll(dropsByBlock.getOrDefault(pos, List.of()));
-                level.levelEvent(2001, pos, Block.getId(state));
-            }
-        }
         boolean felledAtLeastOneLog = false;
         for (BlockPos pos : logs) {
             BlockState state = level.getBlockState(pos);
@@ -855,7 +850,16 @@ public final class VillagerJobsManager {
                 felledAtLeastOneLog = true;
             }
         }
+        // Do not touch the canopy until at least part of the actual trunk was
+        // removed. This avoids collateral leaf removal when protection cancels logs.
         if (!felledAtLeastOneLog) return false;
+        for (BlockPos pos : leaves) {
+            BlockState state = level.getBlockState(pos);
+            if (level.destroyBlock(pos, false, villager)) {
+                actualDrops.addAll(dropsByBlock.getOrDefault(pos, List.of()));
+                level.levelEvent(2001, pos, Block.getId(state));
+            }
+        }
         if (bonusSapling != Items.AIR) actualDrops.add(new ItemStack(bonusSapling));
         addDrops(cargo, actualDrops);
         villager.swing(InteractionHand.MAIN_HAND);
