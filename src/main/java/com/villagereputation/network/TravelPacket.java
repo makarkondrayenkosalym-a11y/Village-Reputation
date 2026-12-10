@@ -124,7 +124,7 @@ public final class TravelPacket {
             // lost visit record cannot leave a stale authorised travel request.
             VillageSavedData currentData = VillageSavedData.get(player.serverLevel());
             VillageSavedData.Village currentVillage = currentData.getVillage(pending.villageId);
-            if (!player.serverLevel().dimension().equals(pending.originDimension
+            if (!player.serverLevel().dimension().equals(pending.originDimension)
                     || currentVillage == null
                     || !currentVillage.dimension().equals(pending.dimension.location().toString())
                     || !hasVisited(player, pending.villageId)
