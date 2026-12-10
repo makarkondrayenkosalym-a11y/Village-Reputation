@@ -19,7 +19,10 @@ public final class VillagerScheduleManager {
         if (level == null || village == null || villager == null || !villager.isAlive()) return;
 
         CompoundTag tag = villager.getPersistentData();
-        String profession = String.valueOf(villager.getVillagerData().getProfession());
+        String role = tag.getString("vr_job_role");
+        String profession = role.isBlank()
+                ? String.valueOf(villager.getVillagerData().getProfession())
+                : "village_reputation:" + role;
         boolean hasFamily = tag.hasUUID("vr_partner") || village.hasFamily(villager.getUUID());
         VillagerSchedulePolicy.Schedule schedule = VillagerSchedulePolicy.at(
                 level.getDayTime(), villager.isBaby(), profession,

@@ -315,6 +315,8 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, String> residentNames = new LinkedHashMap<>();
         private final Map<UUID, String> residentProfessions = new LinkedHashMap<>();
         private final Map<UUID, Integer> residentAges = new LinkedHashMap<>();
+        private final Map<UUID, String> jobAssignments = new LinkedHashMap<>();
+        private final List<BlockPos> storageChests = new ArrayList<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
@@ -401,6 +403,7 @@ public final class VillageSavedData extends SavedData {
             residentNames.remove(villagerId);
             residentProfessions.remove(villagerId);
             residentAges.remove(villagerId);
+            jobAssignments.remove(villagerId);
             return residents.remove(villagerId);
         }
 
@@ -653,6 +656,39 @@ public final class VillageSavedData extends SavedData {
 
         public int stock(String itemId) { return stock.getOrDefault(itemId, 0); }
 
+        public String jobFor(UUID residentId) {
+            return residentId == null ? "" : jobAssignments.getOrDefault(residentId, "");
+        }
+
+        public int jobCount(String role) {
+            if (role == null || role.isBlank()) return 0;
+            int count = 0;
+            for (String assigned : jobAssignments.values()) if (role.equals(assigned)) count++;
+            return count;
+        }
+
+        public boolean assignJob(UUID residentId, String role) {
+            if (residentId == null || !residents.contains(residentId)
+                    || !VillagerJobPolicy.isValidRole(role)
+                    || jobAssignments.containsKey(residentId)) return false;
+            jobAssignments.put(residentId, role);
+            return true;
+        }
+
+        public boolean addStorageChest(BlockPos pos) {
+            if (pos == null || storageChests.size() >= 8 || storageChests.contains(pos)) return false;
+            storageChests.add(pos.immutable());
+            return true;
+        }
+
+        public boolean removeStorageChest(BlockPos pos) {
+            return pos != null && storageChests.remove(pos);
+        }
+
+        public List<BlockPos> storageChests() {
+            return List.copyOf(storageChests);
+        }
+
         public void adjustEconomy(int foodDelta, int wealthDelta, int safetyDelta, int wellbeingDelta) {
             food = clamp(food + foodDelta, 0, 100);
             wealth = clamp(wealth + wealthDelta, 0, 100);
@@ -749,6 +785,15 @@ public final class VillageSavedData extends SavedData {
             }
             tag.put("residentInfo", residentInfoTag);
 
+            ListTag jobTag = new ListTag();
+            jobAssignments.forEach((residentId, role) -> {
+                CompoundTag value = new CompoundTag();
+                value.putUUID("resident", residentId);
+                value.putString("role", role);
+                jobTag.add(value);
+            });
+            tag.put("jobAssignments", jobTag);
+
             ListTag reputationTag = new ListTag();
             reputation.forEach((uuid, entry) -> {
                 CompoundTag value = new CompoundTag();
@@ -825,6 +870,9 @@ public final class VillageSavedData extends SavedData {
                 repairTag.add(value);
             }
             tag.put("repairs", repairTag);
+            ListTag storageTag = new ListTag();
+            for (BlockPos storage : storageChests) storageTag.add(LongTag.valueOf(storage.asLong()));
+            tag.put("jobStorageChests", storageTag);
             return tag;
         }
 
@@ -883,6 +931,17 @@ public final class VillageSavedData extends SavedData {
                 village.residentNames.put(id, info.getString("name"));
                 village.residentProfessions.put(id, info.getString("profession"));
                 village.residentAges.put(id, Math.max(0, info.getInt("age")));
+            }
+
+            ListTag jobTag = tag.getList("jobAssignments", Tag.TAG_COMPOUND);
+            for (int i = 0; i < jobTag.size(); i++) {
+                CompoundTag value = jobTag.getCompound(i);
+                if (!value.hasUUID("resident")) continue;
+                UUID residentId = value.getUUID("resident");
+                String role = value.getString("role");
+                if (village.residents.contains(residentId) && VillagerJobPolicy.isValidRole(role)) {
+                    village.jobAssignments.put(residentId, role);
+                }
             }
 
             ListTag reputationTag = tag.getList("reputation", Tag.TAG_COMPOUND);
@@ -957,6 +1016,11 @@ public final class VillageSavedData extends SavedData {
             for (int i = 0; i < repairTag.size(); i++) {
                 CompoundTag value = repairTag.getCompound(i);
                 village.repairs.add(new RepairEntry(BlockPos.of(value.getLong("pos")), value.getString("block")));
+            }
+            ListTag storageTag = tag.getList("jobStorageChests", Tag.TAG_LONG);
+            for (int i = 0; i < storageTag.size() && village.storageChests.size() < 8; i++) {
+                BlockPos storage = BlockPos.of(((LongTag) storageTag.get(i)).getAsLong());
+                if (!village.storageChests.contains(storage)) village.storageChests.add(storage);
             }
             return village;
         }

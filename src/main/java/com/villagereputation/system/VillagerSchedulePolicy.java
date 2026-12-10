@@ -51,6 +51,9 @@ public final class VillagerSchedulePolicy {
         if (profession == null) return "wander";
         String id = profession.toLowerCase(java.util.Locale.ROOT);
         if (id.endsWith(":none") || id.endsWith(":nitwit")) return "wander";
+        if (id.contains("miner")) return "mine";
+        if (id.contains("forester")) return "forestry";
+        if (id.contains("builder")) return "build";
         if (id.contains("farmer")) return "farm";
         if (id.contains("fisherman")) return "fish";
         if (id.contains("librarian")) return "study";
