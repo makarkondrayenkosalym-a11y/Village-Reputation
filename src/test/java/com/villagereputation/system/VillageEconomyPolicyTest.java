@@ -112,6 +112,26 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void virtualAndPhysicalStorageStockIsSeparatedBeforeSpending() {
+        assertEquals(6, VillageEconomyPolicy.virtualStockAvailable(10, 4));
+        assertEquals(0, VillageEconomyPolicy.virtualStockAvailable(5, 9));
+        assertEquals(0, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 5));
+        assertEquals(4, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 8));
+        assertEquals(3, VillageEconomyPolicy.storageWithdrawalRequired(10, 20, 3));
+        assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(4, 2, 5));
+        assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(10, 10, 0));
+    }
+
+    @Test
+    void chestInventoryChangesUpdateAggregateStockWithoutNegativeCounts() {
+        assertEquals(15, VillageEconomyPolicy.stockAfterStorageDelta(10, 5, 10));
+        assertEquals(7, VillageEconomyPolicy.stockAfterStorageDelta(10, 8, 5));
+        assertEquals(0, VillageEconomyPolicy.stockAfterStorageDelta(2, 8, 0));
+        assertEquals(4096, VillageEconomyPolicy.stockAfterStorageDelta(4094, 0, 10));
+        assertEquals(12, VillageEconomyPolicy.stockAfterStorageDelta(12, -5, 0));
+    }
+
+    @Test
     void scarceAndAbundantFoodStocksInfluenceTradePrices() {
         assertEquals(0.12D, VillageEconomyPolicy.stockPriceAdjustment(0), 0.0001D);
         assertEquals(0.0D, VillageEconomyPolicy.stockPriceAdjustment(12), 0.0001D);

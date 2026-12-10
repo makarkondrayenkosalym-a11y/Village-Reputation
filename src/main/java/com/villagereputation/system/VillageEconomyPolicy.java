@@ -100,6 +100,32 @@ public final class VillageEconomyPolicy {
         return (int) Math.min(MAX_STOCK_PER_ITEM, total);
     }
 
+    /** Number of total stock units which are not represented by registered physical chests. */
+    public static int virtualStockAvailable(int totalStock, int trackedPhysicalStock) {
+        int safeTotal = Math.max(0, totalStock);
+        int safePhysical = Math.max(0, trackedPhysicalStock);
+        return Math.max(0, safeTotal - safePhysical);
+    }
+
+    /**
+     * Physical units that must be withdrawn after spending virtual stock first.
+     * Returns -1 when the total stock cannot cover the requested amount.
+     */
+    public static int storageWithdrawalRequired(int totalStock, int trackedPhysicalStock, int requested) {
+        if (requested <= 0 || Math.max(0, totalStock) < requested) return -1;
+        int virtual = virtualStockAvailable(totalStock, trackedPhysicalStock);
+        return Math.max(0, requested - virtual);
+    }
+
+    /** Applies a physical chest inventory delta to the aggregate stock counter. */
+    public static int stockAfterStorageDelta(int currentStock, int previousChestCount, int currentChestCount) {
+        int current = Math.max(0, Math.min(MAX_STOCK_PER_ITEM, currentStock));
+        int previous = Math.max(0, previousChestCount);
+        int next = Math.max(0, currentChestCount);
+        if (next >= previous) return addToStock(current, next - previous);
+        return Math.max(0, current - (previous - next));
+    }
+
     /**
      * Scarce goods become more expensive; abundant stored goods become cheaper.
      * The adjustment is additive to the existing reputation and settlement modifiers.
