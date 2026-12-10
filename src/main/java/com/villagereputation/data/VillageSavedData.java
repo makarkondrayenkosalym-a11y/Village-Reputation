@@ -670,7 +670,7 @@ public final class VillageSavedData extends SavedData {
 
         public boolean assignJob(UUID residentId, String role) {
             if (residentId == null || !residents.contains(residentId)
-                    || !VillagerJobPolicy.isValidRole(role)
+                    || !VillageJobPolicy.isValidRole(role)
                     || jobAssignments.containsKey(residentId)) return false;
             jobAssignments.put(residentId, role);
             return true;
@@ -940,7 +940,7 @@ public final class VillageSavedData extends SavedData {
                 if (!value.hasUUID("resident")) continue;
                 UUID residentId = value.getUUID("resident");
                 String role = value.getString("role");
-                if (village.residents.contains(residentId) && VillagerJobPolicy.isValidRole(role)) {
+                if (village.residents.contains(residentId) && VillageJobPolicy.isValidRole(role)) {
                     village.jobAssignments.put(residentId, role);
                 }
             }
