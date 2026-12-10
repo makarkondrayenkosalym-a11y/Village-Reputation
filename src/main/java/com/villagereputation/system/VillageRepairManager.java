@@ -165,46 +165,6 @@ public final class VillageRepairManager {
         return true;
     }
 
-    private static boolean hasItemInMarkedStorage(ServerLevel level,
-                                                   VillageSavedData.Village village, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-        for (BlockPos chestPos : village.storageChests()) {
-            if (!level.hasChunkAt(chestPos)
-                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
-                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-            for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                ItemStack stack = container.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean withdrawFromMarkedStorage(ServerLevel level,
-                                                      VillageSavedData.Village village, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-        for (BlockPos chestPos : village.storageChests()) {
-            if (!level.hasChunkAt(chestPos)
-                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
-                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-            for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                ItemStack stack = container.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) {
-                    stack.shrink(1);
-                    container.setChanged();
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     private static void clearBuilderTarget(Villager builder) {
         builder.getPersistentData().remove("vr_job_repair_active");
         builder.getPersistentData().remove("vr_job_repair_target");

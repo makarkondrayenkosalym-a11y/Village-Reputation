@@ -1627,7 +1627,7 @@ public final class VillageSystems {
 
         BlockPos pos = event.getPos().immutable();
         List<BlockPos> chestParts = villageChestParts(level, pos);
-        boolean alreadyMarked = chestParts.stream().allMatch(village.storageChests()::contains);
+        boolean alreadyMarked = chestParts.stream().anyMatch(village.storageChests()::contains);
         if (alreadyMarked) {
             for (BlockPos chestPos : chestParts) village.removeStorageChest(chestPos);
             player.displayClientMessage(Component.literal("§eСундук убран из складов деревни. Его содержимое больше не учитывается в общих запасах."), true);
