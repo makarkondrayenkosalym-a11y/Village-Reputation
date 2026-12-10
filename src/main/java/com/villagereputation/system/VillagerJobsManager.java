@@ -20,6 +20,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -596,7 +597,7 @@ public final class VillagerJobsManager {
         if (!tag.contains(MINE_ROUTE_KEY, Tag.TAG_LIST)) return route;
         ListTag values = tag.getList(MINE_ROUTE_KEY, Tag.TAG_LONG);
         if (values.size() > MINE_MAX_DEPTH + 1) return route;
-        for (int i = 0; i < values.size(); i++) route.add(BlockPos.of(values.getLong(i)));
+        for (int i = 0; i < values.size(); i++) route.add(BlockPos.of(values.get(i).getAsLong()));
         return route;
     }
 
