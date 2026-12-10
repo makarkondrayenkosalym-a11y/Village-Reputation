@@ -39,6 +39,11 @@ public final class VillageJobPolicy {
         return logCount >= MIN_TREE_LOGS && logCount <= MAX_TREE_LOGS;
     }
 
+    /** Miners and foresters keep their attention on work during their scheduled shifts. */
+    public static boolean shouldPrioritizeWorkOverConversation(String role, long dayTime) {
+        return (MINER.equals(role) || FORESTER.equals(role)) && isWorkTime(dayTime);
+    }
+
     /** Morning and late-morning shifts leave meeting and leisure windows undisturbed. */
     public static boolean isWorkTime(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
