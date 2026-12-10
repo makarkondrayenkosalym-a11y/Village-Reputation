@@ -404,7 +404,7 @@ public final class VillageMenuScreen extends Screen {
         int start = villagePage * 12;
         int shown = 0;
         for (int index = start; index < entries.length && shown < 12; index++) {
-            String[] fields = entries[index].split("\\\\|", -1);
+            String[] fields = entries[index].split("\\|", -1);
             if (fields.length < 2) continue;
             int amount;
             try {
