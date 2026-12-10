@@ -2029,19 +2029,16 @@ public final class VillageSystems {
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.getVillage(snapshot.villageId);
         if (village != null) {
-            Set<BlockPos> changedStorage = VillageStockManager.syncNearbyChests(
-                    level, data, village, player.blockPosition());
             for (BlockPos storagePos : snapshot.storagePositions) {
-                if (VillageStockManager.syncChest(level, data, village, storagePos)) {
-                    changedStorage.add(storagePos);
-                }
+                VillageStockManager.syncChest(level, data, village, storagePos);
             }
-            if (!changedStorage.isEmpty()) {
-                for (ChestSnapshot other : openChests.values()) {
-                    if (other == snapshot || !other.villageId.equals(snapshot.villageId)
-                            || java.util.Collections.disjoint(other.storagePositions, changedStorage)) continue;
-                    other.items = countItems(other.menu.getContainer());
-                }
+            VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+            // Refresh only another menu backed by the exact same Container instance.
+            // Nearby marked chests are not evidence that two unrelated chest windows match.
+            for (ChestSnapshot other : openChests.values()) {
+                if (other == snapshot || !other.villageId.equals(snapshot.villageId)
+                        || other.menu.getContainer() != snapshot.menu.getContainer()) continue;
+                other.items = countItems(other.menu.getContainer());
             }
         }
         if (removed == 0 || village == null) return;
