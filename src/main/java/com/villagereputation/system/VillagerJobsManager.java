@@ -77,7 +77,9 @@ public final class VillagerJobsManager {
                 resident -> resident.isAlive() && !resident.isBaby()
                         && village.containsResident(resident.getUUID()));
         residents.sort(Comparator
-                .comparingDouble((Villager resident) -> resident.distanceToSqr(village.center()))
+                .comparingDouble((Villager resident) -> resident.distanceToSqr(
+                        village.center().getX() + 0.5D, village.center().getY() + 0.5D,
+                        village.center().getZ() + 0.5D))
                 .thenComparing(resident -> resident.getUUID().toString()));
 
         for (String role : VillageJobPolicy.roles()) {

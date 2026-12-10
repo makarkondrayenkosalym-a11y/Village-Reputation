@@ -13,6 +13,7 @@ import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
+import com.villagereputation.system.VillagerJobsManager;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
@@ -63,6 +64,7 @@ import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -481,11 +483,15 @@ public final class VillageSystems {
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
+            VillagerJobsManager.updateAssignments(level, data, village);
             VillagerScheduleManager.update(level, village, villager);
             ensureVillageMayor(level, data, village);
             processResidentRelationshipBehavior(level, data, village, villager);
         }
         if (guideVillagerToShelter(level, villager)) return;
+        if (villager.tickCount % 20 == 0) {
+            VillagerJobsManager.tick(level, data, village, villager);
+        }
 
         if (villager.tickCount % 200 == 0) {
             int age = VillagerLifecycle.updateAge(villager, level);
@@ -1534,6 +1540,37 @@ public final class VillageSystems {
         }
     }
 
+    /** Shift-right-click an empty-handed chest to toggle it as a village warehouse. */
+    @SubscribeEvent
+    public void onMarkVillageStorage(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getHand() != InteractionHand.MAIN_HAND
+                || !(event.getEntity() instanceof ServerPlayer player)
+                || !player.isShiftKeyDown()
+                || !player.getMainHandItem().isEmpty()
+                || !(event.getLevel() instanceof ServerLevel level)
+                || !(level.getBlockState(event.getPos()).getBlock() instanceof ChestBlock)) return;
+
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.findNearest(
+                level.dimension(), event.getPos(), Math.min(96, data.villageRadius()));
+        if (village == null) return;
+
+        BlockPos pos = event.getPos().immutable();
+        if (village.removeStorageChest(pos)) {
+            player.displayClientMessage(Component.literal("§eСундук убран из складов деревни."), true);
+            data.markChanged();
+        } else if (village.addStorageChest(pos)) {
+            player.displayClientMessage(Component.literal(
+                    "§aСундук назначен складом деревни. Работники будут приносить сюда добычу."), true);
+            data.markChanged();
+        } else {
+            player.displayClientMessage(Component.literal(
+                    "§cВ деревне уже назначено 8 складских сундуков."), true);
+        }
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+    }
+
     @SubscribeEvent
     public void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)
@@ -2197,6 +2234,7 @@ public final class VillageSystems {
             if (village != null) {
                 if (villagerKilled) {
                     Villager deceased = (Villager) victim;
+                    VillagerJobsManager.dropCargoOnDeath(level, deceased);
                     level.sendParticles(ParticleTypes.SOUL, deceased.getX(), deceased.getY() + 0.6D,
                             deceased.getZ(), 8, 0.35D, 0.35D, 0.35D, 0.015D);
                     if (deceased.getPersistentData().hasUUID("vr_partner")) {

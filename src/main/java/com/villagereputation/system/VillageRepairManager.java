@@ -30,7 +30,8 @@ public final class VillageRepairManager {
         if (level == null || data == null || !data.restorationEnabled()) return;
         for (VillageSavedData.Village village : data.villages()) {
             if (!village.dimension().equals(level.dimension().location().toString())
-                    || village.repairs().isEmpty()) continue;
+                    || village.repairs().isEmpty()
+                    || VillagerJobsManager.hasActiveBuilder(level, village)) continue;
             // Do not let an unloaded first entry block repairs in other loaded chunks.
             VillageSavedData.RepairEntry entry = VillageRepairPolicy.firstLoaded(
                     village.repairs(), candidate -> candidate != null && level.hasChunkAt(candidate.pos));
@@ -63,6 +64,127 @@ public final class VillageRepairManager {
                     entry.pos.getY() + 0.7D, entry.pos.getZ() + 0.5D,
                     3, 0.3D, 0.2D, 0.3D, 0.01D);
         }
+    }
+
+    /** A builder walks to the closest loaded repair and restores it using village stock or marked storage. */
+    public static boolean processForBuilder(ServerLevel level, VillageSavedData data,
+                                             VillageSavedData.Village village, Villager builder) {
+        if (level == null || data == null || village == null || builder == null
+                || !builder.isAlive() || village.repairs().isEmpty()) {
+            if (builder != null) clearBuilderTarget(builder);
+            return false;
+        }
+        VillageSavedData.RepairEntry entry = village.repairs().stream()
+                .filter(candidate -> candidate != null && level.hasChunkAt(candidate.pos))
+                .min(Comparator.comparingDouble(candidate ->
+                        builder.distanceToSqr(candidate.pos.getX() + 0.5D,
+                                candidate.pos.getY() + 0.5D, candidate.pos.getZ() + 0.5D)))
+                .orElse(null);
+        if (entry == null) {
+            clearBuilderTarget(builder);
+            return false;
+        }
+        if (!level.getBlockState(entry.pos).isAir()) {
+            village.removeRepair(entry);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
+        ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
+        if (id == null) {
+            village.removeRepair(entry);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
+        Block block = BuiltInRegistries.BLOCK.get(id);
+        if (block == Blocks.AIR || !isRestorable(block)) {
+            village.removeRepair(entry);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
+        if (village.stock(entry.blockId) <= 0
+                && !hasItemInMarkedStorage(level, village, entry.blockId)) {
+            clearBuilderTarget(builder);
+            return false;
+        }
+
+        builder.getPersistentData().putBoolean("vr_job_repair_active", true);
+        builder.getPersistentData().putLong("vr_job_repair_target", entry.pos.asLong());
+        double distance = builder.distanceToSqr(entry.pos.getX() + 0.5D,
+                entry.pos.getY() + 0.5D, entry.pos.getZ() + 0.5D);
+        if (distance > 16.0D) {
+            if (builder.getNavigation().isDone()) {
+                var path = builder.getNavigation().createPath(entry.pos, 0);
+                if (path != null && path.canReach()) {
+                    builder.getNavigation().moveTo(path, 0.82D);
+                } else {
+                    clearBuilderTarget(builder);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        if (!village.consumeStock(entry.blockId, 1)
+                && !withdrawFromMarkedStorage(level, village, entry.blockId)) {
+            clearBuilderTarget(builder);
+            return false;
+        }
+        level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+        village.removeRepair(entry);
+        data.markChanged();
+        clearBuilderTarget(builder);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D,
+                entry.pos.getY() + 0.7D, entry.pos.getZ() + 0.5D,
+                3, 0.3D, 0.2D, 0.3D, 0.01D);
+        return true;
+    }
+
+    private static boolean hasItemInMarkedStorage(ServerLevel level,
+                                                   VillageSavedData.Village village, String itemId) {
+        ResourceLocation resource = ResourceLocation.tryParse(itemId);
+        if (resource == null) return false;
+        Item requested = BuiltInRegistries.ITEM.get(resource);
+        if (requested == Items.AIR) return false;
+        for (BlockPos chestPos : village.storageChests()) {
+            if (!level.hasChunkAt(chestPos)
+                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
+                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack stack = container.getItem(slot);
+                if (!stack.isEmpty() && stack.is(requested)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean withdrawFromMarkedStorage(ServerLevel level,
+                                                      VillageSavedData.Village village, String itemId) {
+        ResourceLocation resource = ResourceLocation.tryParse(itemId);
+        if (resource == null) return false;
+        Item requested = BuiltInRegistries.ITEM.get(resource);
+        if (requested == Items.AIR) return false;
+        for (BlockPos chestPos : village.storageChests()) {
+            if (!level.hasChunkAt(chestPos)
+                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
+                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack stack = container.getItem(slot);
+                if (!stack.isEmpty() && stack.is(requested)) {
+                    stack.shrink(1);
+                    container.setChanged();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void clearBuilderTarget(Villager builder) {
+        builder.getPersistentData().remove("vr_job_repair_active");
+        builder.getPersistentData().remove("vr_job_repair_target");
     }
 
     private static boolean withdrawFromNearbyContainer(ServerLevel level, VillageSavedData data,
