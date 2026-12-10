@@ -2,11 +2,18 @@ package com.villagereputation.system;
 
 import java.util.List;
 
-/** Deterministic role limits and work windows for custom village workers. */
+/** Deterministic role limits, work windows and safe worker-task limits. */
 public final class VillageJobPolicy {
     public static final String MINER = "miner";
     public static final String FORESTER = "forester";
     public static final String BUILDER = "builder";
+    public static final int MINER_MIN_DEPTH = 4;
+    public static final int MINER_MAX_DEPTH = 7;
+    public static final int MINER_MIN_SOIL_BLOCKS = 2;
+    public static final int MINER_MIN_STONE_BLOCKS = 1;
+    public static final int MINER_MAX_EMPTY_STEPS = 1;
+    public static final int MIN_TREE_LOGS = 2;
+    public static final int MAX_TREE_LOGS = 48;
     private static final List<String> ROLES = List.of(MINER, FORESTER, BUILDER);
 
     public static List<String> roles() { return ROLES; }
@@ -16,6 +23,20 @@ public final class VillageJobPolicy {
     public static int slotsPerRole(int population) {
         if (population < 6) return 0;
         return population >= 18 ? 2 : 1;
+    }
+
+    /** A mine is only created when its stair route reaches real stone after soil. */
+    public static boolean isValidMinePlan(int depth, int soilBlocks,
+                                          int stoneBlocks, int emptySteps) {
+        return depth >= MINER_MIN_DEPTH && depth <= MINER_MAX_DEPTH
+                && soilBlocks >= MINER_MIN_SOIL_BLOCKS
+                && stoneBlocks >= MINER_MIN_STONE_BLOCKS
+                && emptySteps >= 0 && emptySteps <= MINER_MAX_EMPTY_STEPS;
+    }
+
+    /** Oversized connected log structures are left intact rather than partially felled. */
+    public static boolean isHarvestableTree(int logCount) {
+        return logCount >= MIN_TREE_LOGS && logCount <= MAX_TREE_LOGS;
     }
 
     /** Morning and late-morning shifts leave meeting and leisure windows undisturbed. */
