@@ -82,6 +82,13 @@ public final class VillageStockManager {
         return positions;
     }
 
+    /** Synchronizes one registered chest without force-loading its chunk. */
+    public static boolean syncChest(ServerLevel level, VillageSavedData data,
+                                    VillageSavedData.Village village, BlockPos pos) {
+        if (level == null || data == null || village == null || pos == null) return false;
+        return syncOne(level, data, village, pos);
+    }
+
     /** Synchronizes marked chests near an opened/closed container. */
     public static Set<BlockPos> syncNearbyChests(ServerLevel level, VillageSavedData data,
                                                   VillageSavedData.Village village, BlockPos center) {

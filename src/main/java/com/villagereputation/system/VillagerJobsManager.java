@@ -1708,6 +1708,7 @@ public final class VillagerJobsManager {
             }
             // Do not race a player who currently has this chest menu open.
             if (chestState.hasProperty(BlockStateProperties.OPEN) && chestState.getValue(BlockStateProperties.OPEN)) continue;
+            VillageStockManager.syncChest(level, data, village, pos);
             double distance = villager.distanceToSqr(pos.getX() + 0.5D,
                     pos.getY() + 0.5D, pos.getZ() + 0.5D);
             if (distance < bestDistance) {
