@@ -1743,7 +1743,8 @@ public final class VillageSystems {
 
         if (event.getContainer() instanceof ChestMenu chestMenu
                 && nearVillageAnchor(level, player.blockPosition(), 12)) {
-            openChests.put(player.getUUID(), new ChestSnapshot(village.id(), countItems(chestMenu.getContainer())));
+            openChests.put(player.getUUID(),
+                    new ChestSnapshot(chestMenu, village.id(), countItems(chestMenu.getContainer())));
         }
 
         if (event.getContainer() instanceof MerchantMenu merchantMenu) {
@@ -1761,6 +1762,7 @@ public final class VillageSystems {
                 openChests.remove(player.getUUID());
             }
             restoreTradePrices(player.getUUID());
+            buildingBursts.remove(player.getUUID());
             String playerKeySuffix = ":" + player.getUUID();
             dispositionCooldowns.keySet().removeIf(key -> key.endsWith(playerKeySuffix));
         }
@@ -1881,8 +1883,10 @@ public final class VillageSystems {
     }
 
     private void handleChestClose(ServerPlayer player, ChestMenu menu) {
-        ChestSnapshot snapshot = openChests.remove(player.getUUID());
-        if (snapshot == null) return;
+        ChestSnapshot snapshot = openChests.get(player.getUUID());
+        // Ignore a delayed close callback from a previous chest window.
+        if (snapshot == null || snapshot.menu != menu) return;
+        openChests.remove(player.getUUID());
 
         Map<String, Integer> after = countItems(menu.getContainer());
         int removed = 0;
@@ -3729,9 +3733,11 @@ public final class VillageSystems {
     }
 
     private static final class ChestSnapshot {
+        private final ChestMenu menu;
         private final String villageId;
         private final Map<String, Integer> items;
-        private ChestSnapshot(String villageId, Map<String, Integer> items) {
+        private ChestSnapshot(ChestMenu menu, String villageId, Map<String, Integer> items) {
+            this.menu = menu;
             this.villageId = villageId;
             this.items = items;
         }

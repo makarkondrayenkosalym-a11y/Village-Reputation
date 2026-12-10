@@ -25,23 +25,24 @@ public final class VillagerPersonality {
     }
 
     public static int friendliness(Villager villager) {
-        initialize(villager);
-        return villager.getPersistentData().getInt("vr_friendliness");
+        return trait(villager, "vr_friendliness");
     }
 
     public static int bravery(Villager villager) {
-        initialize(villager);
-        return villager.getPersistentData().getInt("vr_bravery");
+        return trait(villager, "vr_bravery");
     }
 
     public static int sociability(Villager villager) {
-        initialize(villager);
-        return villager.getPersistentData().getInt("vr_sociability");
+        return trait(villager, "vr_sociability");
     }
 
     public static int diligence(Villager villager) {
+        return trait(villager, "vr_diligence");
+    }
+
+    private static int trait(Villager villager, String key) {
         initialize(villager);
-        return villager.getPersistentData().getInt("vr_diligence");
+        return Math.max(0, Math.min(100, villager.getPersistentData().getInt(key)));
     }
 
     public static void remember(Villager villager, UUID playerId, int change) {
