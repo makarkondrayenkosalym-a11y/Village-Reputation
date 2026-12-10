@@ -542,14 +542,20 @@ public final class VillagerJobsManager {
     }
 
     private static boolean isSoilBlock(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(Blocks.CLAY);
+        return state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.PODZOL)
+                || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.MUD) || state.is(Blocks.CLAY);
     }
 
     private static boolean isSafeNaturalFloor(ServerLevel level, BlockPos floor) {
         BlockState state = level.getBlockState(floor);
         return level.getFluidState(floor).isEmpty() && level.getBlockEntity(floor) == null
                 && state.isFaceSturdy(level, floor, Direction.UP)
-                && (state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                && (state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK)
+                    || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.PODZOL)
+                    || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.MYCELIUM)
+                    || state.is(Blocks.MUD) || state.is(BlockTags.BASE_STONE_OVERWORLD)
                     || state.is(Blocks.CLAY));
     }
 
@@ -754,7 +760,9 @@ public final class VillagerJobsManager {
     }
 
     private static boolean isNaturalTreeSoil(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(Blocks.MYCELIUM)
+        return state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK)
+                || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.PODZOL)
+                || state.is(Blocks.ROOTED_DIRT) || state.is(Blocks.MYCELIUM)
                 || state.is(Blocks.MUD) || state.is(Blocks.CLAY);
     }
 
