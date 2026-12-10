@@ -8,6 +8,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -160,7 +161,7 @@ public final class VillageStockManager {
                 if (!level.hasChunkAt(pos)) continue;
                 BlockState state = level.getBlockState(pos);
                 if (!(state.getBlock() instanceof ChestBlock)
-                        || !state.hasProperty(ChestBlock.OPEN) || state.getValue(ChestBlock.OPEN)
+                        || !state.hasProperty(BlockStateProperties.OPEN) || state.getValue(BlockStateProperties.OPEN)
                         || !(level.getBlockEntity(pos) instanceof Container container)) continue;
 
                 int recordedForChest = village.storageChestInventory(pos).getOrDefault(itemId, 0);
