@@ -2031,6 +2031,11 @@ public final class VillageSystems {
         if (village != null) {
             Set<BlockPos> changedStorage = VillageStockManager.syncNearbyChests(
                     level, data, village, player.blockPosition());
+            for (BlockPos storagePos : snapshot.storagePositions) {
+                if (VillageStockManager.syncChest(level, data, village, storagePos)) {
+                    changedStorage.add(storagePos);
+                }
+            }
             if (!changedStorage.isEmpty()) {
                 for (ChestSnapshot other : openChests.values()) {
                     if (other == snapshot || !other.villageId.equals(snapshot.villageId)
