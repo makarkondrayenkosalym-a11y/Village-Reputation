@@ -622,6 +622,15 @@ public final class VillageSavedData extends SavedData {
             return entries.stream().limit(limit).toList();
         }
 
+        /** One item per line (registry ID|amount), for the paginated warehouse view. */
+        public String warehouseSummary() {
+            return stock.entrySet().stream()
+                    .filter(entry -> entry.getValue() > 0)
+                    .sorted(Map.Entry.comparingByKey())
+                    .map(entry -> entry.getKey() + "|" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
+
         public String stockSummary() {
             return "Хлеб: " + stock("minecraft:bread")
                     + ", пшеница: " + stock("minecraft:wheat")
