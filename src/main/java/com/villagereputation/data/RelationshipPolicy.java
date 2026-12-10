@@ -11,7 +11,13 @@ public final class RelationshipPolicy {
     public static final int FRIEND_THRESHOLD = 35;
 
     public static int clamp(int value) {
-        return Math.max(MINIMUM, Math.min(MAXIMUM, value));
+        return (int) Math.max(MINIMUM, Math.min(MAXIMUM, (long) value));
+    }
+
+    /** Applies a signed change safely even for extreme integer inputs. */
+    public static int applyChange(int current, int amount) {
+        long result = (long) clamp(current) + amount;
+        return (int) Math.max(MINIMUM, Math.min(MAXIMUM, result));
     }
 
     public static boolean shouldAvoid(int value) {
