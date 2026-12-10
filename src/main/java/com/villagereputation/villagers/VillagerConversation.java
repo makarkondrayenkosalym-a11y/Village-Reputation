@@ -548,7 +548,7 @@ public final class VillagerConversation {
         }
 
         ItemStack food = new ItemStack(item, amount);
-        if (!player.getInventory().add(food)) player.drop(food, false);
+        if (!player.getInventory().add(food) && !food.isEmpty()) player.drop(food, false);
         VillagerPersonality.remember(villager, player.getUUID(), 2);
         VillageSavedData.get(level).markChanged();
         villager.playSound(SoundEvents.VILLAGER_YES, 0.7F, 1.05F);
