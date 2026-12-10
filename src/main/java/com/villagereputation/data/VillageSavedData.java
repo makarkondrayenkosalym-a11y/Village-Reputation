@@ -939,6 +939,10 @@ public final class VillageSavedData extends SavedData {
             storageChestInventories.put(pos.immutable(), safeStorageItems(items));
         }
 
+        public boolean hasStorageChestAccountedInventory(BlockPos pos) {
+            return pos != null && storageChestAccountedInventories.containsKey(pos);
+        }
+
         public Map<String, Integer> storageChestAccountedInventory(BlockPos pos) {
             if (pos == null) return Map.of();
             return Map.copyOf(storageChestAccountedInventories.getOrDefault(pos, Map.of()));
