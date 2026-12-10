@@ -38,6 +38,16 @@ class VillageJobPolicyTest {
     }
 
     @Test
+    void minersAndForestersCannotBePulledIntoConversationDuringWork() {
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 2000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 11000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 12000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 2000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation("farmer", 2000));
+    }
+
+    @Test
     void workersReturnCargoWhenFullOrWhenTheirShiftEnds() {
         assertFalse(VillageJobPolicy.shouldDeliver(1, 10, true));
         assertTrue(VillageJobPolicy.shouldDeliver(7, 10, true));
