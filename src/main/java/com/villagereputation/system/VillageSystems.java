@@ -2925,6 +2925,7 @@ public final class VillageSystems {
             case "minecraft:coal" -> "угля";
             case "minecraft:wheat" -> "пшеницы";
             case "minecraft:potato" -> "картофеля";
+            case "minecraft:baked_potato" -> "печёного картофеля";
             case "minecraft:cobblestone" -> "булыжника";
             case "minecraft:gold_ingot" -> "золотых слитков";
             case "minecraft:gold_block" -> "золотых блоков";
