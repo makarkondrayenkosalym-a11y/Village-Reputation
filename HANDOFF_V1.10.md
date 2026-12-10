@@ -44,20 +44,20 @@
 
 ## Automated checks
 
-- GitHub Actions run **#336** (run ID `48594847277`) completed successfully on implementation commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`. The workflow completed `gradle --no-daemon clean build`, Java compilation, test compilation, JUnit and JAR packaging.
-- Earlier run #334 failed only during `compileTestJava`: the newly added house-cost test used JUnit assertions that were not statically imported. The imports were corrected in commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`; run #336 then passed.
-- CI artifact: `Village-Reputation-0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737` (artifact ID `16428277324`).
-- Verified JAR: `village_reputation-1.10.jar`; `META-INF/mods.toml` contains `version="1.10"`; SHA-256 `853d2eb0167ab443fdeaf601725889faf7f3afbd574a938801ba57f0c6b28b53`.
-- The later handoff-only documentation update does not modify Java source or build configuration; the binary corresponds to the source code successfully tested by run #336.
+- GitHub Actions PR run **#341** (run ID `48595422389`) completed successfully on implementation commit `51ce57373dfa232c8460c11ea018dab2889126d2`. It completed `gradle --no-daemon clean build`, Java compilation, test compilation, JUnit and JAR packaging.
+- An earlier attempt (#334/#335) failed during test compilation because the new house-cost tests lacked static JUnit assertion imports. The imports were added in commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`; the final PR build #341 passed with the additional final safety fixes.
+- CI artifact: `Village-Reputation-8b2d785e7c54cc3138542a017c5c73308de5cfd6` (artifact ID `16429511500`), from run #341.
+- Verified JAR: `village_reputation-1.10.jar`; `META-INF/mods.toml` contains `version="1.10"`; file size 346,751 bytes; SHA-256 `d7322e7f05e0537e32fca740d5ace613d1ced1b4b2bc9cd5b082d73134b13449`.
+- The current handoff-only documentation commit after implementation commit `51ce573...` does not change Java source or build configuration; the JAR corresponds to the exact source code tested by run #341.
 - No real Minecraft client/world test has yet been performed for the widened entrance, gradual felling, immediate stock credits or house material consumption.
-
+ 
 ## Known limitations and risks
 
-- A 3x3 tunnel segment requires safe, natural support under all three lanes. Uneven ground or unsafe blocks at the sides can make the worker reject a route; this needs in-game testing.
+- A 3×3 tunnel segment requires safe, natural support under all three lanes and all side lanes must remain in the entrance chunk. Uneven ground or unsafe blocks at the sides can make the worker reject a route; this needs in-game testing.
 - The mine remains one chunk, and no chunk is force-loaded. It is not a huge cavern with multiple branches.
 - The forest worker only harvests trees within the existing bounded tree collector (up to 48 connected logs). Oversized/partially unloaded/changed trees are skipped.
 - One log is cut per approximately one second, so a 40-log tree can take around 40 seconds of active shift time, plus travel and leaves.
-- Direct stock uses the existing per-item cap of 4096. If a resource reaches that cap, harvesting which would exceed the cap is paused/skipped rather than silently deleting or overflowing resources.
+- Direct stock uses the existing per-item cap of 4096. If a log drop cannot fit, that log is not destroyed until stock capacity becomes available. If optional leaf drops are capped after the trunk has been felled, the worker leaves those leaves for vanilla decay and finishes the trunk task.
 - The old cargo from previous versions may still require a marked chest; new stock credits do not.
 - House cost uses 20 wood of one of the two allowed oak item types, plus 20 combined stone/cobblestone. If the intended interpretation should be strictly 20 `minecraft:stone` blocks rather than cobblestone, revisit this rule with the user.
 - The current starter stock already includes 24 oak planks and 20 cobblestone, so a new village may already afford one house from its initial stock. This is consistent with the material gate, but is worth confirming as desired balance.
@@ -80,7 +80,7 @@ Test on a copy of a world, never the only save:
 ## Next steps
 
 - Keep PR #18 in draft/open state until the user explicitly authorizes merging.
-- The current 1.10 JAR has been built and verified from successful CI run #336; the checksum and artifact identity are recorded above.
+- The current 1.10 JAR has been built and verified from successful CI run #341; the checksum and artifact identity are recorded above.
 - Playtest the checklist on a copied world and fix any AI/pathfinding, geometry, stock-sync or placement issues discovered.
 - At the end of the next session, update this handoff with new HEAD, PR/CI status, artifacts, and remaining problems.
 
