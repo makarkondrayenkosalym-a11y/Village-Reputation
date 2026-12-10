@@ -5,6 +5,7 @@ import com.villagereputation.villagers.VillagerConversation;
 import com.villagereputation.villagers.VillagerIdentity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.phys.AABB;
@@ -46,8 +48,19 @@ public final class VillagerJobsManager {
     private static final String TARGET_KEY = "vr_job_target";
     private static final String APPROACH_KEY = "vr_job_approach";
     private static final int CARGO_SLOTS = 9;
-    private static final int MAX_TREE_LOGS = 32;
-    private static final int MAX_TREE_LEAVES = 36;
+    private static final int MAX_TREE_LOGS = 48;
+    // A few leaves are harvested for sapling/fruit drops; the rest decay naturally.
+    private static final int MAX_TREE_LEAF_SAMPLES = 8;
+    private static final int MINE_MIN_DEPTH = 4;
+    private static final int MINE_MAX_DEPTH = 7;
+    private static final int MINE_SITE_MIN_RADIUS = 18;
+    private static final int MINE_SITE_MAX_RADIUS = 42;
+    private static final int MINE_SEARCH_INTERVAL = 200;
+    private static final String MINE_ACTIVE_KEY = "vr_miner_active";
+    private static final String MINE_ROUTE_KEY = "vr_miner_route";
+    private static final String MINE_TARGET_KEY = "vr_miner_target";
+    private static final String MINE_INDEX_KEY = "vr_miner_index";
+    private static final String MINE_RETURNING_KEY = "vr_miner_returning";
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -59,6 +72,7 @@ public final class VillagerJobsManager {
     private record JobProfile(String title, VillagerProfession skinProfession,
                               net.minecraft.world.item.Item tool) {}
     private record WorkTarget(BlockPos block, BlockPos approach) {}
+    private record MinePlan(List<BlockPos> route, BlockPos target) {}
 
     /** Assign one or two of each role, only to loaded, adult, vanilla-unemployed residents. */
     public static void updateAssignments(ServerLevel level, VillageSavedData data,
@@ -133,6 +147,10 @@ public final class VillagerJobsManager {
         }
 
         SimpleContainer cargo = readCargo(villager);
+        if (VillageJobPolicy.MINER.equals(role)) {
+            tickMiner(level, data, village, villager, cargo, workTime);
+            return;
+        }
         if (workTime && VillageJobPolicy.FORESTER.equals(role)
                 && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
             tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
@@ -262,6 +280,346 @@ public final class VillagerJobsManager {
     private static String displayName(String role) {
         JobProfile profile = profile(role);
         return profile == null ? role : profile.title();
+    }
+
+    /**
+     * Miners create a shallow, stepped mine instead of teleporting through solid
+     * terrain. Each step is one block lower, has two blocks of headroom and keeps
+     * a solid natural floor. The route is stored on the villager so it survives
+     * chunk unloads and can always be retraced in reverse.
+     */
+    private static void tickMiner(ServerLevel level, VillageSavedData data,
+                                   VillageSavedData.Village village, Villager villager,
+                                   SimpleContainer cargo, boolean workTime) {
+        CompoundTag tag = villager.getPersistentData();
+        List<BlockPos> route = readMineRoute(tag);
+        if (tag.getBoolean(MINE_ACTIVE_KEY) && route.size() >= MINE_MIN_DEPTH + 1) {
+            if (!workTime || VillageJobPolicy.shouldDeliver(
+                    occupiedSlots(cargo), totalItems(cargo), true)) {
+                tag.putBoolean(MINE_RETURNING_KEY, true);
+            }
+
+            int index = Math.max(0, Math.min(route.size() - 1, tag.getInt(MINE_INDEX_KEY)));
+            if (tag.getBoolean(MINE_RETURNING_KEY)) {
+                if (index == 0 && atMineCell(villager, route.get(0))) {
+                    finishMineTrip(level, data, village, villager, cargo);
+                    return;
+                }
+                if (index == 0) {
+                    moveToMineCell(villager, route.get(0), 0.82D);
+                    return;
+                }
+
+                // Retrace the already-cleared steps. If a route cell became
+                // unavailable, try the next reachable step closer to the surface.
+                boolean moving = false;
+                for (int candidate = index - 1; candidate >= 0; candidate--) {
+                    BlockPos destination = route.get(candidate);
+                    if (!isWalkableMineCell(level, destination)) continue;
+                    var path = villager.getNavigation().createPath(destination, 0);
+                    if (path == null || !path.canReach()) continue;
+                    tag.putInt(MINE_INDEX_KEY, candidate);
+                    villager.getNavigation().moveTo(path, 0.82D);
+                    moving = true;
+                    break;
+                }
+                if (!moving) {
+                    // Do not discard the saved route or cargo when navigation
+                    // temporarily cannot find a path; retry on the next work tick.
+                    villager.getNavigation().stop();
+                }
+                return;
+            }
+
+            BlockPos current = route.get(index);
+            if (!atMineCell(villager, current)) {
+                moveToMineCell(villager, current, 0.78D);
+                return;
+            }
+
+            if (index < route.size() - 1) {
+                BlockPos next = route.get(index + 1);
+                if (!isSafeTunnelStep(level, next)) {
+                    tag.putBoolean(MINE_RETURNING_KEY, true);
+                    return;
+                }
+
+                // Clear the upper block first, then the lower block. This makes
+                // a one-block descending stair rather than a vertical pit.
+                BlockPos upper = next.above();
+                if (!level.getBlockState(upper).isAir()) {
+                    if (!digTunnelBlock(level, villager, upper, cargo)) {
+                        tag.putBoolean(MINE_RETURNING_KEY, true);
+                    } else {
+                        writeCargo(villager, cargo);
+                    }
+                    return;
+                }
+                if (!level.getBlockState(next).isAir()) {
+                    if (!digTunnelBlock(level, villager, next, cargo)) {
+                        tag.putBoolean(MINE_RETURNING_KEY, true);
+                    } else {
+                        writeCargo(villager, cargo);
+                    }
+                    return;
+                }
+                if (!isWalkableMineCell(level, next)) {
+                    tag.putBoolean(MINE_RETURNING_KEY, true);
+                    return;
+                }
+                tag.putInt(MINE_INDEX_KEY, index + 1);
+                villager.getNavigation().stop();
+                return;
+            }
+
+            // The end of the stairway is a small working face. Mine one stone
+            // or ore block, then return before another trip is started.
+            BlockPos target = tag.contains(MINE_TARGET_KEY)
+                    ? BlockPos.of(tag.getLong(MINE_TARGET_KEY)) : null;
+            if (target == null || !isMineable(level, target, level.getBlockState(target))
+                    || !mineBlock(level, villager, target, cargo)) {
+                tag.putBoolean(MINE_RETURNING_KEY, true);
+            } else {
+                writeCargo(villager, cargo);
+                tag.putBoolean(MINE_RETURNING_KEY, true);
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                        villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                        2, 0.2D, 0.2D, 0.2D, 0.01D);
+            }
+            return;
+        }
+
+        clearMineRoute(tag);
+        if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                occupiedSlots(cargo), totalItems(cargo), workTime)) {
+            deliverToVillageStorage(level, data, village, villager, cargo);
+            return;
+        }
+        if (!workTime || level.getGameTime() < tag.getLong("vr_job_next_search")) return;
+
+        MinePlan plan = findMinePlan(level, village, villager);
+        tag.putLong("vr_job_next_search", level.getGameTime() + MINE_SEARCH_INTERVAL);
+        if (plan == null) return;
+        saveMineRoute(tag, plan);
+        villager.getNavigation().stop();
+    }
+
+    private static MinePlan findMinePlan(ServerLevel level, VillageSavedData.Village village,
+                                         Villager villager) {
+        List<BlockPos> origins = new ArrayList<>();
+        BlockPos center = village.center();
+        for (int dx = -MINE_SITE_MAX_RADIUS; dx <= MINE_SITE_MAX_RADIUS; dx += 4) {
+            for (int dz = -MINE_SITE_MAX_RADIUS; dz <= MINE_SITE_MAX_RADIUS; dz += 4) {
+                int distanceSquared = dx * dx + dz * dz;
+                if (distanceSquared < MINE_SITE_MIN_RADIUS * MINE_SITE_MIN_RADIUS
+                        || distanceSquared > MINE_SITE_MAX_RADIUS * MINE_SITE_MAX_RADIUS) continue;
+                BlockPos column = center.offset(dx, 0, dz);
+                if (!level.hasChunkAt(column)) continue;
+                BlockPos surface = level.getHeightmapPos(
+                        Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+                if (!isSafeMineSurface(level, surface) || nearVillagePoi(level, surface, 8)) continue;
+                origins.add(surface.immutable());
+            }
+        }
+        origins.sort(Comparator.comparingDouble(pos -> villager.distanceToSqr(
+                pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D)));
+
+        int checked = 0;
+        for (BlockPos origin : origins) {
+            if (checked++ >= 18) break;
+            var approachPath = villager.getNavigation().createPath(origin, 0);
+            if (approachPath == null || !approachPath.canReach()) continue;
+
+            for (Direction direction : HORIZONTAL) {
+                for (int depth = MINE_MIN_DEPTH; depth <= MINE_MAX_DEPTH; depth++) {
+                    MinePlan plan = buildMinePlan(level, village, origin, direction, depth);
+                    if (plan != null) return plan;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static MinePlan buildMinePlan(ServerLevel level, VillageSavedData.Village village,
+                                          BlockPos origin, Direction direction, int depth) {
+        if (depth < MINE_MIN_DEPTH || depth > MINE_MAX_DEPTH
+                || !isSafeMineSurface(level, origin)) return null;
+        List<BlockPos> route = new ArrayList<>();
+        route.add(origin.immutable());
+        BlockPos cursor = origin;
+        int soilBlocks = 0;
+        int stoneBlocks = 0;
+        int emptySteps = 0;
+
+        for (int step = 1; step <= depth; step++) {
+            cursor = cursor.relative(direction).below();
+            if ((cursor.getX() >> 4) != (origin.getX() >> 4)
+                    || (cursor.getZ() >> 4) != (origin.getZ() >> 4)
+                    || !isSafeTunnelStep(level, cursor)
+                    || nearVillagePoi(level, cursor, 8)) return null;
+
+            BlockPos upper = cursor.above();
+            BlockState lowerState = level.getBlockState(cursor);
+            BlockState upperState = level.getBlockState(upper);
+            boolean lowerAir = lowerState.isAir();
+            boolean upperAir = upperState.isAir();
+            if (lowerAir && upperAir) emptySteps++;
+            if (emptySteps > 1) return null;
+
+            if (!lowerAir) {
+                if (isSoilBlock(lowerState)) soilBlocks++;
+                else if (isMineable(level, cursor, lowerState)) stoneBlocks++;
+                else return null;
+            }
+            if (!upperAir) {
+                if (isSoilBlock(upperState)) soilBlocks++;
+                else if (isMineable(level, upper, upperState)) stoneBlocks++;
+                else return null;
+            }
+            route.add(cursor.immutable());
+        }
+
+        BlockPos target = cursor.relative(direction);
+        if (soilBlocks < 2 || stoneBlocks < 1
+                || !level.hasChunkAt(target)
+                || !isMineable(level, target, level.getBlockState(target))
+                || !level.getFluidState(target).isEmpty()
+                || nearVillagePoi(level, target, 8)) return null;
+        if ((target.getX() >> 4) != (origin.getX() >> 4)
+                || (target.getZ() >> 4) != (origin.getZ() >> 4)) return null;
+        return new MinePlan(List.copyOf(route), target.immutable());
+    }
+
+    private static boolean isSafeMineSurface(ServerLevel level, BlockPos feet) {
+        BlockPos floor = feet.below();
+        BlockPos head = feet.above();
+        return level.hasChunkAt(feet) && level.hasChunkAt(floor) && level.hasChunkAt(head)
+                && level.getBlockState(feet).isAir()
+                && level.getBlockState(head).isAir()
+                && level.getFluidState(feet).isEmpty()
+                && level.getFluidState(head).isEmpty()
+                && isSafeNaturalFloor(level, floor)
+                && isHazardFree(level, feet);
+    }
+
+    private static boolean isSafeTunnelStep(ServerLevel level, BlockPos feet) {
+        BlockPos upper = feet.above();
+        BlockPos ceiling = upper.above();
+        BlockPos floor = feet.below();
+        if (!level.hasChunkAt(feet) || !level.hasChunkAt(upper)
+                || !level.hasChunkAt(ceiling) || !level.hasChunkAt(floor)) return false;
+        if (!isExcavatableOrAir(level, feet) || !isExcavatableOrAir(level, upper)
+                || !isSafeNaturalFloor(level, floor)) return false;
+        BlockState ceilingState = level.getBlockState(ceiling);
+        if (!level.getFluidState(ceiling).isEmpty() || level.getBlockEntity(ceiling) != null
+                || isGravityBlock(ceilingState)) return false;
+        return isHazardFree(level, feet);
+    }
+
+    private static boolean isExcavatableOrAir(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.isAir() || isSoilBlock(state) || isMineable(level, pos, state);
+    }
+
+    private static boolean isSoilBlock(BlockState state) {
+        return state.is(BlockTags.DIRT) || state.is(Blocks.CLAY);
+    }
+
+    private static boolean isSafeNaturalFloor(ServerLevel level, BlockPos floor) {
+        BlockState state = level.getBlockState(floor);
+        return level.getFluidState(floor).isEmpty() && level.getBlockEntity(floor) == null
+                && state.isFaceSturdy(level, floor, Direction.UP)
+                && (state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                    || state.is(Blocks.CLAY));
+    }
+
+    private static boolean isGravityBlock(BlockState state) {
+        return state.is(Blocks.SAND) || state.is(Blocks.RED_SAND) || state.is(Blocks.GRAVEL);
+    }
+
+    private static boolean isHazardFree(ServerLevel level, BlockPos center) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 2; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos) || !level.getFluidState(pos).isEmpty()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void saveMineRoute(CompoundTag tag, MinePlan plan) {
+        ListTag route = new ListTag();
+        for (BlockPos pos : plan.route()) route.add(net.minecraft.nbt.LongTag.valueOf(pos.asLong()));
+        tag.put(MINE_ROUTE_KEY, route);
+        tag.putLong(MINE_TARGET_KEY, plan.target().asLong());
+        tag.putInt(MINE_INDEX_KEY, 0);
+        tag.putBoolean(MINE_ACTIVE_KEY, true);
+        tag.putBoolean(MINE_RETURNING_KEY, false);
+        tag.remove(TARGET_KEY);
+        tag.remove(APPROACH_KEY);
+    }
+
+    private static List<BlockPos> readMineRoute(CompoundTag tag) {
+        List<BlockPos> route = new ArrayList<>();
+        if (!tag.contains(MINE_ROUTE_KEY, Tag.TAG_LIST)) return route;
+        ListTag values = tag.getList(MINE_ROUTE_KEY, Tag.TAG_LONG);
+        if (values.size() > MINE_MAX_DEPTH + 1) return route;
+        for (int i = 0; i < values.size(); i++) route.add(BlockPos.of(values.getLong(i)));
+        return route;
+    }
+
+    private static void clearMineRoute(CompoundTag tag) {
+        tag.remove(MINE_ACTIVE_KEY);
+        tag.remove(MINE_ROUTE_KEY);
+        tag.remove(MINE_TARGET_KEY);
+        tag.remove(MINE_INDEX_KEY);
+        tag.remove(MINE_RETURNING_KEY);
+    }
+
+    private static boolean atMineCell(Villager villager, BlockPos pos) {
+        return villager.blockPosition().equals(pos);
+    }
+
+    private static boolean isWalkableMineCell(ServerLevel level, BlockPos feet) {
+        return level.hasChunkAt(feet) && level.hasChunkAt(feet.above())
+                && level.hasChunkAt(feet.below())
+                && level.getBlockState(feet).isAir()
+                && level.getBlockState(feet.above()).isAir()
+                && level.getFluidState(feet).isEmpty()
+                && level.getFluidState(feet.above()).isEmpty()
+                && isSafeNaturalFloor(level, feet.below());
+    }
+
+    private static void moveToMineCell(Villager villager, BlockPos destination, double speed) {
+        if (!villager.getNavigation().isDone()) return;
+        var path = villager.getNavigation().createPath(destination, 0);
+        if (path != null && path.canReach()) villager.getNavigation().moveTo(path, speed);
+    }
+
+    private static boolean digTunnelBlock(ServerLevel level, Villager villager,
+                                          BlockPos pos, SimpleContainer cargo) {
+        BlockState state = level.getBlockState(pos);
+        if (state.isAir()) return true;
+        if (!isExcavatableOrAir(level, pos) || level.getBlockEntity(pos) != null
+                || !level.getFluidState(pos).isEmpty()) return false;
+        List<ItemStack> drops = Block.getDrops(state, level, pos,
+                level.getBlockEntity(pos), villager, villager.getMainHandItem());
+        if (!canFit(cargo, drops) || !level.destroyBlock(pos, false, villager)) return false;
+        addDrops(cargo, drops);
+        villager.swing(InteractionHand.MAIN_HAND);
+        level.levelEvent(2001, pos, Block.getId(state));
+        return true;
+    }
+
+    private static void finishMineTrip(ServerLevel level, VillageSavedData data,
+                                       VillageSavedData.Village village, Villager villager,
+                                       SimpleContainer cargo) {
+        clearMineRoute(villager.getPersistentData());
+        villager.getNavigation().stop();
+        writeCargo(villager, cargo);
+        if (!cargo.isEmpty()) deliverToVillageStorage(level, data, village, villager, cargo);
     }
 
     private static boolean isValidWorkTarget(ServerLevel level, VillageSavedData.Village village,
