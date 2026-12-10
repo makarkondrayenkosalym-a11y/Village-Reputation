@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 
 public final class VillageMenuScreen extends Screen {
@@ -37,8 +39,9 @@ public final class VillageMenuScreen extends Screen {
     public VillageMenuScreen(int selectedTab, int villagePage, int selectedResident) {
         super(Component.translatable("village_reputation.menu.title"));
         this.selectedTab = Math.max(0, Math.min(5, selectedTab));
-        int pageSize = selectedTab == 1 ? 10 : 6;
-        int entryCount = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
+        int pageSize = this.selectedTab == 1 ? 10 : this.selectedTab == 2 ? 12 : 6;
+        int entryCount = this.selectedTab == 1 ? residentEntryCount()
+                : this.selectedTab == 2 ? warehouseEntryCount() : villageEntryCount();
         int maxPage = Math.max(0, (entryCount - 1) / pageSize);
         this.villagePage = Math.max(0, Math.min(maxPage, villagePage));
         this.selectedResident = selectedResident;
@@ -80,20 +83,23 @@ public final class VillageMenuScreen extends Screen {
                     button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(1, villagePage)),
                     left + 22, top + 214, 132, 20, GOLD));
         }
-        if (selectedTab == 1 || selectedTab == 5) {
-            int entries = selectedTab == 1 ? residentEntryCount() : villageEntryCount();
-            int pageSize = selectedTab == 1 ? 10 : 6;
+        if (selectedTab == 1 || selectedTab == 2 || selectedTab == 5) {
+            int entries = selectedTab == 1 ? residentEntryCount()
+                    : selectedTab == 2 ? warehouseEntryCount() : villageEntryCount();
+            int pageSize = selectedTab == 1 ? 10 : selectedTab == 2 ? 12 : 6;
             int pages = Math.max(1, (entries + pageSize - 1) / pageSize);
             if (pages > 1) {
+                int pagerX = selectedTab == 2 ? left + 336 : left + 326;
+                int pagerY = selectedTab == 2 ? top + 214 : top + 84;
                 if (villagePage > 0) {
                     addRenderableWidget(stoneButton(Component.literal("‹"),
                             button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab, villagePage - 1)),
-                            left + 326, top + 84, 32, 18, GOLD));
+                            pagerX, pagerY, 28, 18, GOLD));
                 }
                 if (villagePage + 1 < pages) {
                     addRenderableWidget(stoneButton(Component.literal("›"),
                             button -> Minecraft.getInstance().setScreen(new VillageMenuScreen(selectedTab, villagePage + 1)),
-                            left + 361, top + 84, 32, 18, GOLD));
+                            pagerX + 32, pagerY, 28, 18, GOLD));
                 }
             }
         }
@@ -382,14 +388,50 @@ public final class VillageMenuScreen extends Screen {
     }
 
     private void renderEconomy(GuiGraphics graphics, int left, int top) {
-        drawCard(graphics, left + 12, top + 76, 316, 101);
+        drawCard(graphics, left + 12, top + 76, PANEL_WIDTH - 24, 152);
         drawMetric(graphics, left + 22, top + 87, "village_reputation.food", ClientVillageData.food, 0xFF75B96B);
         drawMetric(graphics, left + 174, top + 87, "village_reputation.wealth", ClientVillageData.wealth, 0xFFFFC45B);
         drawMetric(graphics, left + 22, top + 114, "village_reputation.safety", ClientVillageData.safety, 0xFF73A9D7);
         drawMetric(graphics, left + 174, top + 114, "village_reputation.wellbeing", ClientVillageData.wellbeing, 0xFFC28ADC);
-        graphics.drawString(font, Component.translatable("village_reputation.stock_header"),
-                left + 22, top + 143, GOLD);
-        drawLines(graphics, ClientVillageData.stockSummary, left + 22, top + 158, 1, 12);
+        graphics.drawString(font, "Склад деревни · реальные запасы", left + 22, top + 143, GOLD);
+
+        String summary = ClientVillageData.warehouseSummary;
+        if (summary == null || summary.isBlank()) {
+            graphics.drawString(font, "Пока нет сохранённых запасов.", left + 22, top + 161, MUTED);
+            return;
+        }
+        String[] entries = summary.split("\\n");
+        int start = villagePage * 12;
+        int shown = 0;
+        for (int index = start; index < entries.length && shown < 12; index++) {
+            String[] fields = entries[index].split("\\\\|", -1);
+            if (fields.length < 2) continue;
+            int amount;
+            try {
+                amount = Integer.parseInt(fields[1]);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (amount <= 0) continue;
+            ResourceLocation itemId = ResourceLocation.tryParse(fields[0]);
+            if (itemId == null) continue;
+            var item = BuiltInRegistries.ITEM.get(itemId);
+            String name = Component.translatable(item.getDescriptionId()).getString();
+            String suffix = " ×" + amount;
+            while (font.width(name + suffix) > 116 && name.length() > 3) {
+                name = name.substring(0, name.length() - 2) + "…";
+            }
+            int column = shown % 3;
+            int row = shown / 3;
+            graphics.drawString(font, name + suffix,
+                    left + 22 + column * 126, top + 160 + row * 14, TEXT);
+            shown++;
+        }
+        int pages = Math.max(1, (warehouseEntryCount() + 11) / 12);
+        if (pages > 1) {
+            graphics.drawString(font, "Страница " + (villagePage + 1) + "/" + pages,
+                    left + 22, top + 216, MUTED);
+        }
     }
 
     private void renderEvents(GuiGraphics graphics, int left, int top) {
@@ -401,6 +443,11 @@ public final class VillageMenuScreen extends Screen {
 
     private static int villageEntryCount() {
         String summary = ClientVillageData.visitedVillages;
+        return summary == null || summary.isBlank() ? 0 : summary.split("\\n").length;
+    }
+
+    private static int warehouseEntryCount() {
+        String summary = ClientVillageData.warehouseSummary;
         return summary == null || summary.isBlank() ? 0 : summary.split("\\n").length;
     }
 
