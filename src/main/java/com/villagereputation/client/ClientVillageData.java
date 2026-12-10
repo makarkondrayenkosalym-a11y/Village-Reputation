@@ -20,6 +20,7 @@ public final class ClientVillageData {
     public static String residentSummary = "";
     public static String reputationHistory = "";
     public static String stockSummary = "";
+    public static String warehouseSummary = "";
     public static String orderSummary = "";
     public static String visitedVillages = "";
     public static boolean guardsEnabled = true;
@@ -45,6 +46,7 @@ public final class ClientVillageData {
         residentSummary = packet.residentSummary();
         reputationHistory = packet.reputationHistory();
         stockSummary = packet.stockSummary();
+        warehouseSummary = packet.warehouseSummary();
         orderSummary = packet.orderSummary();
         visitedVillages = packet.visitedVillages();
         guardsEnabled = packet.guardsEnabled();
