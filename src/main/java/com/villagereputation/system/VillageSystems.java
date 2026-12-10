@@ -2427,6 +2427,7 @@ public final class VillageSystems {
         String residents = String.join("\n", village.residentSummaries(30));
         String history = String.join("\n", village.reputationHistory(player.getUUID(), 6));
         String stocks = village.stockSummary();
+        String warehouse = village.warehouseSummary();
         String orderSummary = "";
         CompoundTag orderTag = player.getPersistentData();
         if (village.id().equals(orderTag.getString("vr_order_village"))
@@ -2469,7 +2470,7 @@ public final class VillageSystems {
         NetworkHandler.sendToPlayer(player, new VillageSyncPacket(true, village.id(),
                 village.getReputation(player.getUUID()), village.population(), guardCount, village.mayorName(),
                 village.relationshipCount(), village.familyLinkCount(), village.food(), village.wealth(),
-                village.safety(), village.wellbeing(), data.villageRadius(), news, residents, history, stocks,
+                village.safety(), village.wellbeing(), data.villageRadius(), news, residents, history, stocks, warehouse,
                 orderSummary, visitedVillages,
                 data.guardsEnabled(), data.eventsEnabled(), data.restorationEnabled(), data.hudEnabled()));
     }
