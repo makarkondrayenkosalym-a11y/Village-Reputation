@@ -23,8 +23,13 @@ class VillageGrowthPolicyTest {
     }
 
     @Test
-    void guardCountIsCappedForVeryLargePopulations() {
+    void guardCountUsesDefaultAndConfiguredCaps() {
         assertEquals(8, VillageGrowthPolicy.desiredGuards(100));
+        assertEquals(12, VillageGrowthPolicy.desiredGuards(48, 16));
+        assertEquals(16, VillageGrowthPolicy.desiredGuards(100, 16));
+        assertEquals(0, VillageGrowthPolicy.desiredGuards(100, 0));
+        assertEquals(0, VillageGrowthPolicy.desiredGuards(-1, 16));
+        assertEquals(8, VillageGrowthPolicy.desiredGuards(Integer.MAX_VALUE));
     }
 
     @Test

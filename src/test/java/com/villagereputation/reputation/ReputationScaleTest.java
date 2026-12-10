@@ -20,6 +20,15 @@ class ReputationScaleTest {
     }
 
     @Test
+    void signedReputationChangesClampSafelyWithoutIntegerOverflow() {
+        assertEquals(100, ReputationScale.applyChange(50, Integer.MAX_VALUE));
+        assertEquals(0, ReputationScale.applyChange(50, Integer.MIN_VALUE));
+        assertEquals(5, ReputationScale.applyChange(-20, 5));
+        assertEquals(95, ReputationScale.applyChange(105, -5));
+        assertEquals(50, ReputationScale.applyChange(50, 0));
+    }
+
+    @Test
     void neutralStartingReputationKeepsNormalPrices() {
         assertEquals(1.00D, ReputationScale.priceMultiplier(50), 0.00001D);
     }

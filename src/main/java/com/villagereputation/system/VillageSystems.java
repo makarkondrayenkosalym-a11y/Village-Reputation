@@ -65,10 +65,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -83,6 +86,7 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -96,6 +100,10 @@ public final class VillageSystems {
     private static final int EXPEL_GRACE_TICKS = ExpulsionPolicy.GRACE_TICKS;
     // Keep guard path requests local: long, repeatedly recalculated cross-chunk paths are fragile and expensive.
     private static final double MAX_GUARD_CHASE_DISTANCE_SQR = 64.0D * 64.0D;
+    // A guard may be up to 64 blocks from a player who is up to 48 blocks
+    // from the village center. Count the whole 112-block pursuit envelope so
+    // ensureGuards does not spawn duplicates while existing guards respond.
+    private static final double GUARD_TRACK_RADIUS = 120.0D;
     private static final long GUARD_PATH_REFRESH_TICKS = 20L;
     private static final long ZOMBIE_ALARM_COOLDOWN_TICKS = 20L * 60L * 5L;
     private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
@@ -151,8 +159,46 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
-        if (event.getEntity() instanceof GuardEntity) return;
-        if (event.getEntity() instanceof Villager villager) {
+        Entity joined = event.getEntity();
+        VillageSavedData data = VillageSavedData.get(level);
+        String dimension = level.dimension().location().toString();
+        long now = level.getServer().overworld().getGameTime();
+
+        // A cancelled/expired event may have targeted an entity in an unloaded chunk.
+        // Consume its saved marker when that exact UUID is loaded again; never load chunks ourselves.
+        String deferredAction = data.takeEventEntityCleanup(joined.getUUID(), dimension, now);
+        if (!deferredAction.isEmpty()) {
+            if ("release_cat".equals(deferredAction) && joined instanceof net.minecraft.world.entity.animal.Cat cat) {
+                cat.setOwnerUUID(null);
+                cat.setTame(false);
+                cat.setOrderedToSit(false);
+            } else if ("discard".equals(deferredAction)) {
+                if (joined instanceof Villager temporaryResident) {
+                    VillageSavedData.Village registered = data.villageForVillager(temporaryResident);
+                    if (registered != null) {
+                        data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                                temporaryResident.getUUID(), registered.id());
+                    } else {
+                        data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                                temporaryResident.getUUID(),
+                                temporaryResident.getPersistentData().getString("vr_village_id"));
+                    }
+                }
+                joined.discard();
+            }
+            data.markChanged();
+            return;
+        }
+
+        if (joined instanceof net.minecraft.world.entity.monster.Pillager pillager) {
+            String raidId = pillager.getPersistentData().getString("vr_raid_event_id");
+            if (!raidId.isBlank() && data.hasEventRaidCleanup(raidId, dimension, now)) {
+                pillager.discard();
+                return;
+            }
+        }
+        if (joined instanceof GuardEntity) return;
+        if (joined instanceof Villager villager) {
             // Remove the old prototype behaviour that turned ordinary residents into guards.
             if (villager.getPersistentData().contains("vr_guard_role")) {
                 villager.getPersistentData().remove("vr_guard_role");
@@ -175,6 +221,29 @@ public final class VillageSystems {
         }
     }
 
+    @SubscribeEvent
+    public void onChunkLoad(ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        ChunkPos chunk = event.getChunk().getPos();
+        VillageSavedData data = VillageSavedData.get(level);
+        long now = level.getServer().overworld().getGameTime();
+        List<VillageSavedData.PendingEventBlockCleanup> cleanups =
+                data.takeEventBlockCleanupsForChunk(
+                        level.dimension().location().toString(), chunk.x, chunk.z, now);
+        for (VillageSavedData.PendingEventBlockCleanup cleanup : cleanups) {
+            if (!level.hasChunkAt(cleanup.pos())) continue;
+            BlockState state = level.getBlockState(cleanup.pos());
+            if ("extinguish_campfire".equals(cleanup.action())
+                    && state.getBlock() instanceof CampfireBlock
+                    && state.hasProperty(CampfireBlock.LIT)
+                    && state.getValue(CampfireBlock.LIT)) {
+                level.setBlock(cleanup.pos(),
+                        state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+            }
+        }
+        if (!cleanups.isEmpty()) data.markChanged();
+    }
+
     private void ensureGuards(ServerLevel level, VillageSavedData data, VillageSavedData.Village village) {
         if (!data.guardsEnabled()) return;
         String checkKey = level.dimension().location() + ":" + village.id();
@@ -184,10 +253,10 @@ public final class VillageSystems {
         guardCheckTicks.put(checkKey, now);
 
         int population = village.population();
-        int desired = Math.min(VillageGrowthPolicy.desiredGuards(population),
-                ModConfig.GUARD_LIMIT.get());
+        int desired = VillageGrowthPolicy.desiredGuards(population, ModConfig.GUARD_LIMIT.get());
 
-        AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
+        AABB villageArea = new AABB(village.center()).inflate(
+                GUARD_TRACK_RADIUS, GUARD_TRACK_RADIUS, GUARD_TRACK_RADIUS);
         int existing = level.getEntitiesOfClass(GuardEntity.class, villageArea,
                 guard -> guard.isAlive()
                         && village.id().equals(guard.getPersistentData().getString("vr_village_id"))).size();
@@ -794,7 +863,8 @@ public final class VillageSystems {
         double distance = guard.distanceToSqr(target);
         if (role.equals("archer") && distance > 25.0D && guard.hasLineOfSight(target)) {
             ItemStack arrows = guard.getOffhandItem();
-            if ((!arrows.is(Items.ARROW) || arrows.isEmpty()) && village.consumeStock("minecraft:arrow", 8)) {
+            if ((!arrows.is(Items.ARROW) || arrows.isEmpty())
+                    && VillageStockManager.consume(level, data, village, "minecraft:arrow", 8)) {
                 data.markChanged();
                 guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
                 arrows = guard.getOffhandItem();
@@ -1556,19 +1626,67 @@ public final class VillageSystems {
         if (village == null) return;
 
         BlockPos pos = event.getPos().immutable();
-        if (village.removeStorageChest(pos)) {
-            player.displayClientMessage(Component.literal("§eСундук убран из складов деревни."), true);
-            data.markChanged();
-        } else if (village.addStorageChest(pos)) {
-            player.displayClientMessage(Component.literal(
-                    "§aСундук назначен складом деревни. Работники будут приносить сюда добычу."), true);
+        List<BlockPos> chestParts = villageChestParts(level, pos);
+        boolean alreadyMarked = chestParts.stream().anyMatch(village.storageChests()::contains);
+        if (alreadyMarked) {
+            for (BlockPos chestPos : chestParts) village.removeStorageChest(chestPos);
+            player.displayClientMessage(Component.literal("§eСундук убран из складов деревни. Его содержимое больше не учитывается в общих запасах."), true);
             data.markChanged();
         } else {
-            player.displayClientMessage(Component.literal(
-                    "§cВ деревне уже назначено 8 складских сундуков."), true);
+            long missing = chestParts.stream().filter(chestPos ->
+                    !village.storageChests().contains(chestPos)).count();
+            if (village.storageChests().size() + missing > 8) {
+                player.displayClientMessage(Component.literal(
+                        "§cВ деревне уже назначено 8 складских сундуков."), true);
+            } else {
+                List<BlockPos> added = new ArrayList<>();
+                boolean success = true;
+                for (BlockPos chestPos : chestParts) {
+                    if (village.storageChests().contains(chestPos)) continue;
+                    if (!VillageStockManager.registerChest(level, data, village, chestPos)) {
+                        success = false;
+                        break;
+                    }
+                    added.add(chestPos);
+                }
+                if (!success) {
+                    for (BlockPos chestPos : added) village.removeStorageChest(chestPos);
+                    data.markChanged();
+                    player.displayClientMessage(Component.literal("§cНе удалось зарегистрировать этот сундук."), true);
+                } else {
+                    player.displayClientMessage(Component.literal(
+                            "§aСундук назначен складом деревни. Его содержимое добавлено в общие запасы; работники смогут приносить сюда добычу."), true);
+                    data.markChanged();
+                }
+            }
         }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
+    }
+
+    private static List<BlockPos> villageChestParts(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ChestBlock)
+                || !state.hasProperty(ChestBlock.TYPE)
+                || state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) {
+            return List.of(pos.immutable());
+        }
+        Direction facing = state.getValue(ChestBlock.FACING);
+        ChestType type = state.getValue(ChestBlock.TYPE);
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighborPos = pos.relative(direction);
+            if (!level.hasChunkAt(neighborPos)) continue;
+            BlockState neighbor = level.getBlockState(neighborPos);
+            if (neighbor.getBlock() instanceof ChestBlock
+                    && neighbor.hasProperty(ChestBlock.TYPE)
+                    && neighbor.hasProperty(ChestBlock.FACING)
+                    && neighbor.getValue(ChestBlock.FACING) == facing
+                    && neighbor.getValue(ChestBlock.TYPE) != ChestType.SINGLE
+                    && neighbor.getValue(ChestBlock.TYPE) != type) {
+                return List.of(pos.immutable(), neighborPos.immutable());
+            }
+        }
+        return List.of(pos.immutable());
     }
 
     @SubscribeEvent
@@ -1742,9 +1860,16 @@ public final class VillageSystems {
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
         if (village == null) return;
 
-        if (event.getContainer() instanceof ChestMenu chestMenu
-                && nearVillageAnchor(level, player.blockPosition(), 12)) {
-            openChests.put(player.getUUID(), new ChestSnapshot(village.id(), countItems(chestMenu.getContainer())));
+        if (event.getContainer() instanceof ChestMenu chestMenu) {
+            Set<BlockPos> storagePositions = VillageStockManager.nearbyStoragePositions(
+                    village, player.blockPosition(), 12);
+            // Follow an actual marked warehouse even when it is away from the village POI ring.
+            if (nearVillageAnchor(level, player.blockPosition(), 12) || !storagePositions.isEmpty()) {
+                VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+                openChests.put(player.getUUID(),
+                        new ChestSnapshot(chestMenu, village.id(),
+                                countItems(chestMenu.getContainer()), storagePositions));
+            }
         }
 
         if (event.getContainer() instanceof MerchantMenu merchantMenu) {
@@ -1762,6 +1887,7 @@ public final class VillageSystems {
                 openChests.remove(player.getUUID());
             }
             restoreTradePrices(player.getUUID());
+            buildingBursts.remove(player.getUUID());
             String playerKeySuffix = ":" + player.getUUID();
             dispositionCooldowns.keySet().removeIf(key -> key.endsWith(playerKeySuffix));
         }
@@ -1882,8 +2008,10 @@ public final class VillageSystems {
     }
 
     private void handleChestClose(ServerPlayer player, ChestMenu menu) {
-        ChestSnapshot snapshot = openChests.remove(player.getUUID());
-        if (snapshot == null) return;
+        ChestSnapshot snapshot = openChests.get(player.getUUID());
+        // Ignore a delayed close callback from a previous chest window.
+        if (snapshot == null || snapshot.menu != menu) return;
+        openChests.remove(player.getUUID());
 
         Map<String, Integer> after = countItems(menu.getContainer());
         int removed = 0;
@@ -1897,12 +2025,23 @@ public final class VillageSystems {
             if (entry.getKey().equals("minecraft:bread")) bread += difference;
             if (isValuable(entry.getKey())) valuables += difference;
         }
-        if (removed == 0) return;
-
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.getVillage(snapshot.villageId);
-        if (village == null) return;
+        if (village != null) {
+            for (BlockPos storagePos : snapshot.storagePositions) {
+                VillageStockManager.syncChest(level, data, village, storagePos);
+            }
+            VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+            // Refresh only another menu backed by the exact same Container instance.
+            // Nearby marked chests are not evidence that two unrelated chest windows match.
+            for (ChestSnapshot other : openChests.values()) {
+                if (other == snapshot || !other.villageId.equals(snapshot.villageId)
+                        || other.menu.getContainer() != snapshot.menu.getContainer()) continue;
+                other.items = countItems(other.menu.getContainer());
+            }
+        }
+        if (removed == 0 || village == null) return;
 
         int penalty = valuables > 0
                 ? Math.min(30, 14 + valuables * 2)
@@ -2234,6 +2373,7 @@ public final class VillageSystems {
             if (village != null) {
                 if (villagerKilled) {
                     Villager deceased = (Villager) victim;
+                    if (village.releaseHouseBuildBuilder(deceased.getUUID())) data.markChanged();
                     VillagerJobsManager.dropCargoOnDeath(level, deceased);
                     level.sendParticles(ParticleTypes.SOUL, deceased.getX(), deceased.getY() + 0.6D,
                             deceased.getZ(), 8, 0.35D, 0.35D, 0.35D, 0.015D);
@@ -2255,7 +2395,12 @@ public final class VillageSystems {
                     data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID(),
                             deceased.getPersistentData().getString("vr_village_id"));
                     village.adjustEconomy(0, -1, -4, -3);
-                    data.addNews(village, "Житель деревни погиб; жители скорбят");
+                    String deceasedName = VillagerIdentity.name(deceased);
+                    boolean minerDied = VillageJobPolicy.MINER.equals(
+                            deceased.getPersistentData().getString("vr_job_role"));
+                    data.addNews(village, minerDied
+                            ? "Шахтёр " + deceasedName + " погиб во время работы; деревня скорбит"
+                            : deceasedName + " погиб; жители деревни скорбят");
                     notifyVillagersOfLoss(level, village, deceased);
                 } else if (guardKilled) {
                     village.adjustEconomy(0, -2, -8, -5);
@@ -2356,33 +2501,54 @@ public final class VillageSystems {
     }
 
     private void notifyVillagersOfLoss(ServerLevel level, VillageSavedData.Village village, Villager deceased) {
-        List<Villager> mourners = level.getEntitiesOfClass(Villager.class,
-                deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
+        // A miner can die far below ground, dozens of blocks from the village.
+        // Mourning is therefore announced to the settlement, not only to entities
+        // standing beside the death position.
+        BlockPos villageCenter = village.center();
+        AABB villageArea = new AABB(villageCenter).inflate(56.0D, 20.0D, 56.0D);
+        List<Villager> mourners = level.getEntitiesOfClass(Villager.class, villageArea,
                 resident -> resident.isAlive() && resident != deceased && !resident.isBaby()
                         && village.containsResident(resident.getUUID()));
-        mourners.sort(Comparator.comparingDouble(deceased::distanceToSqr));
-        for (int i = 0; i < Math.min(5, mourners.size()); i++) {
+        if (mourners.size() < 5) {
+            List<Villager> nearbyMourners = level.getEntitiesOfClass(Villager.class,
+                    deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
+                    resident -> resident.isAlive() && resident != deceased && !resident.isBaby()
+                            && village.containsResident(resident.getUUID()));
+            for (Villager resident : nearbyMourners) {
+                if (!mourners.contains(resident)) mourners.add(resident);
+            }
+        }
+        mourners.sort(Comparator.comparingDouble((Villager resident) ->
+                resident.distanceToSqr(villageCenter.getX() + 0.5D,
+                        villageCenter.getY() + 0.5D, villageCenter.getZ() + 0.5D)));
+        for (int i = 0; i < Math.min(8, mourners.size()); i++) {
             Villager mourner = mourners.get(i);
             mourner.getPersistentData().putLong("vr_mourning_until", level.getGameTime() + 20L * 60L * 3L);
-            mourner.getPersistentData().putLong("vr_mourning_next_effect", level.getGameTime() + 600L);
+            mourner.getPersistentData().putLong("vr_mourning_next_effect", level.getGameTime() + 100L);
             mourner.getPersistentData().putString("vr_mourning_village", village.id());
-            mourner.getLookControl().setLookAt(deceased, 8.0F, 20.0F);
+            mourner.getLookControl().setLookAt(villageCenter.getX() + 0.5D,
+                    villageCenter.getY() + 1.0D, villageCenter.getZ() + 0.5D, 8.0F, 20.0F);
             mourner.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.72F + level.random.nextFloat() * 0.12F);
             level.sendParticles(ParticleTypes.SOUL, mourner.getX(), mourner.getY() + 1.0D,
                     mourner.getZ(), 2, 0.18D, 0.25D, 0.18D, 0.005D);
         }
 
+        String deceasedName = VillagerIdentity.name(deceased);
+        boolean minerDied = VillageJobPolicy.MINER.equals(
+                deceased.getPersistentData().getString("vr_job_role"));
+        String announcement = minerDied
+                ? "§c§lТрагедия в деревне! Шахтёр " + deceasedName
+                    + " погиб в шахте. Жители собрались скорбеть."
+                : "§c§lТрагедия в деревне! " + deceasedName
+                    + " погиб. Жители собрались скорбеть.";
+        level.playSound(null, villageCenter, SoundEvents.VILLAGER_NO, net.minecraft.sounds.SoundSource.NEUTRAL,
+                1.0F, 0.8F);
+        level.sendParticles(ParticleTypes.SOUL, villageCenter.getX() + 0.5D,
+                villageCenter.getY() + 1.0D, villageCenter.getZ() + 0.5D,
+                18, 3.0D, 1.0D, 3.0D, 0.02D);
         for (ServerPlayer player : level.players()) {
-            if (player.blockPosition().distSqr(deceased.blockPosition()) > 24L * 24L) continue;
-            int reputation = village.getReputation(player.getUUID());
-            int spoken = 0;
-            for (Villager mourner : mourners) {
-                if (mourner.distanceToSqr(player) > 18.0D * 18.0D) continue;
-                String phrase = VillagerDialogue.pick(level.random, reputation, "mourning");
-                if (phrase == null) continue;
-                player.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(mourner) + ": «" + phrase + "»"));
-                mourner.getLookControl().setLookAt(player, 8.0F, 20.0F);
-                if (++spoken >= 2) break;
+            if (player.blockPosition().distSqr(villageCenter) <= 128L * 128L) {
+                player.displayClientMessage(Component.literal(announcement), false);
             }
         }
     }
@@ -3656,7 +3822,8 @@ public final class VillageSystems {
         int breadCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:bread");
         int processedLoaves = Math.min(breadCapacity,
                 VillageEconomyPolicy.breadFromWheat(village.stock("minecraft:wheat")));
-        if (processedLoaves > 0 && village.consumeStock("minecraft:wheat", processedLoaves * 3)) {
+        if (processedLoaves > 0 && VillageStockManager.consume(
+                level, data, village, "minecraft:wheat", processedLoaves * 3)) {
             int breadBeforeProcessing = village.stock("minecraft:bread");
             village.addStock("minecraft:bread", processedLoaves);
             edibleProduction += Math.max(0, village.stock("minecraft:bread") - breadBeforeProcessing);
@@ -3668,9 +3835,11 @@ public final class VillageSystems {
                 VillageEconomyPolicy.booksFromMaterials(
                         village.stock("minecraft:paper"), village.stock("minecraft:leather")));
         if (processedBooks > 0) {
-            boolean paperRemoved = village.consumeStock("minecraft:paper", processedBooks * 3);
+            boolean paperRemoved = VillageStockManager.consume(
+                    level, data, village, "minecraft:paper", processedBooks * 3);
             boolean leatherRemoved = paperRemoved
-                    && village.consumeStock("minecraft:leather", processedBooks);
+                    && VillageStockManager.consume(level, data, village,
+                            "minecraft:leather", processedBooks);
             if (paperRemoved && leatherRemoved) {
                 village.addStock("minecraft:book", processedBooks);
             } else if (paperRemoved) {
@@ -3688,7 +3857,8 @@ public final class VillageSystems {
                 "minecraft:mutton", "minecraft:rabbit"
         };
         for (String itemId : foodItems) {
-            while (consumed < required && village.consumeStock(itemId, 1)) consumed++;
+            while (consumed < required
+                    && VillageStockManager.consume(level, data, village, itemId, 1)) consumed++;
             if (consumed >= required) break;
         }
 
@@ -3703,11 +3873,16 @@ public final class VillageSystems {
     }
 
     private static final class ChestSnapshot {
+        private final ChestMenu menu;
         private final String villageId;
-        private final Map<String, Integer> items;
-        private ChestSnapshot(String villageId, Map<String, Integer> items) {
+        private final Set<BlockPos> storagePositions;
+        private Map<String, Integer> items;
+        private ChestSnapshot(ChestMenu menu, String villageId, Map<String, Integer> items,
+                              Set<BlockPos> storagePositions) {
+            this.menu = menu;
             this.villageId = villageId;
-            this.items = items;
+            this.items = new HashMap<>(items);
+            this.storagePositions = Set.copyOf(storagePositions);
         }
     }
 

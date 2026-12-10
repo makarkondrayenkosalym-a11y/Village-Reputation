@@ -20,8 +20,14 @@ public final class VillageGrowthPolicy {
      * The result is capped to avoid runaway entity counts in very large towns.
      */
     public static int desiredGuards(int population) {
-        if (population <= 0) return 0;
-        return Math.min(MAX_GUARDS, (population + 3) / 4);
+        return desiredGuards(population, MAX_GUARDS);
+    }
+
+    /** Uses the configured cap while retaining the default cap for old callers. */
+    public static int desiredGuards(int population, int configuredLimit) {
+        if (population <= 0 || configuredLimit <= 0) return 0;
+        int required = (int) Math.min(Integer.MAX_VALUE, ((long) population + 3L) / 4L);
+        return Math.min(required, configuredLimit);
     }
 
     private VillageGrowthPolicy() {}

@@ -33,6 +33,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.event.TickEvent;
@@ -134,14 +135,27 @@ public final class VillageEventManager {
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || !(event.getLevel() instanceof ServerLevel level)
                 || !"fire".equals(player.getPersistentData().getString("vr_event_type"))) return;
-        BlockPos target = BlockPos.of(player.getPersistentData().getLong("vr_event_fire_pos"));
+        var tag = player.getPersistentData();
+        String expectedDimension = tag.getString("vr_event_dimension");
+        if (!expectedDimension.isBlank()
+                && !expectedDimension.equals(level.dimension().location().toString())) return;
+        if (player.getServer() == null
+                || player.getServer().overworld().getGameTime() > tag.getLong("vr_event_expiry")) {
+            cleanupUnfinishedEvent(player, tag);
+            clearActive(tag);
+            player.sendSystemMessage(Component.literal("§7Срок события истёк."));
+            return;
+        }
+        BlockPos target = BlockPos.of(tag.getLong("vr_event_fire_pos"));
         if (!target.equals(event.getPos()) || !player.getItemInHand(event.getHand()).is(Items.WATER_BUCKET)) return;
         var state = level.getBlockState(target);
         if (!state.hasProperty(CampfireBlock.LIT) || !state.getValue(CampfireBlock.LIT)) return;
-        level.setBlock(target, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+        if (!level.setBlock(target, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL)) return;
         if (!player.getAbilities().instabuild) {
             player.getItemInHand(event.getHand()).shrink(1);
-            if (!player.getInventory().add(new ItemStack(Items.BUCKET))) player.drop(new ItemStack(Items.BUCKET), false);
+            if (!player.getInventory().add(new ItemStack(Items.BUCKET))) {
+                player.drop(new ItemStack(Items.BUCKET), false);
+            }
         }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -167,7 +181,7 @@ public final class VillageEventManager {
 
     private static int choose(ServerPlayer player, String id, boolean accept) {
         var tag = player.getPersistentData();
-        if (!id.equals(tag.getString(PENDING)) || player.serverLevel().getGameTime()
+        if (!id.equals(tag.getString(PENDING)) || player.getServer().overworld().getGameTime()
                 > tag.getLong("vr_event_pending_until")) {
             clearPending(tag);
             player.sendSystemMessage(Component.literal("§7Это предложение уже недействительно."));
@@ -395,7 +409,8 @@ public final class VillageEventManager {
             tag.putString("vr_event_item", "seeds"); tag.putInt("vr_event_amount", 5);
         } else if ("golem".equals(type)) {
             IronGolem golem = level.getEntitiesOfClass(IronGolem.class,
-                    new AABB(village.center()).inflate(56.0D, 20.0D, 56.0D), IronGolem::isAlive)
+                    new AABB(village.center()).inflate(56.0D, 20.0D, 56.0D),
+                    candidate -> candidate.isAlive() && candidate.getHealth() < candidate.getMaxHealth())
                     .stream().min(Comparator.comparingDouble(g -> g.distanceToSqr(village.center().getX(),
                             village.center().getY(), village.center().getZ()))).orElse(null);
             if (golem == null) return false;
@@ -458,7 +473,10 @@ public final class VillageEventManager {
             if (pos == null) return false;
             BlockPos fire = pos;
             if (!level.getBlockState(fire).isAir()) return false;
-            level.setBlock(fire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true), Block.UPDATE_ALL);
+            if (!level.setBlock(fire,
+                    Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true), Block.UPDATE_ALL)) {
+                return false;
+            }
             tag.putLong("vr_event_fire_pos", fire.asLong());
         } else if ("raid".equals(type)) {
             int spawned = 0;
@@ -703,55 +721,73 @@ public final class VillageEventManager {
         }
         if ("golem".equals(type)) {
             Entity golemEntity = tag.hasUUID("vr_event_target") ? level.getEntity(tag.getUUID("vr_event_target")) : null;
-            if (!(golemEntity instanceof IronGolem)) {
-                player.sendSystemMessage(Component.literal("§cГолем для ремонта больше не найден. Предметы не потрачены."));
+            if (!(golemEntity instanceof IronGolem golem) || !golem.isAlive()
+                    || golem.getHealth() >= golem.getMaxHealth()) {
+                player.sendSystemMessage(Component.literal(
+                        "§cПовреждённый голем больше не найден или уже полностью восстановлен. Предметы не потрачены."));
                 return 0;
             }
         }
+        List<BlockPos> farmPlots = new ArrayList<>();
         if ("farm".equals(type)) {
-            int availableFarmland = 0;
             BlockPos center = village.center();
-            for (int x = -10; x <= 10 && availableFarmland < 5; x++) {
-                for (int z = -10; z <= 10 && availableFarmland < 5; z++) {
-                    for (int y = -3; y <= 3 && availableFarmland < 5; y++) {
+            BlockState wheat = Blocks.WHEAT.defaultBlockState();
+            for (int x = -10; x <= 10 && farmPlots.size() < 5; x++) {
+                for (int z = -10; z <= 10 && farmPlots.size() < 5; z++) {
+                    for (int y = -3; y <= 3 && farmPlots.size() < 5; y++) {
                         BlockPos farmland = center.offset(x, y, z);
-                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
-                                && level.getBlockState(farmland.above()).isAir()) availableFarmland++;
+                        BlockPos cropPos = farmland.above();
+                        if (!level.hasChunkAt(farmland) || !level.hasChunkAt(cropPos)
+                                || !level.getBlockState(farmland).is(Blocks.FARMLAND)
+                                || !level.getBlockState(cropPos).isAir()
+                                || !wheat.canSurvive(level, cropPos)) continue;
+                        farmPlots.add(cropPos.immutable());
                     }
                 }
             }
-            if (availableFarmland < 5) {
+            if (farmPlots.size() < 5) {
                 player.sendSystemMessage(Component.literal("§cРядом с деревней нет пяти свободных грядок. Семена не потрачены."));
                 return 0;
             }
         }
-        removeItems(player, item, amount);
+        // Farm seeds are removed only after every planned crop block has been placed.
+        if (!"farm".equals(type)) removeItems(player, item, amount);
         if ("traveler".equals(type)) {
             tag.putInt("vr_event_stage", 1);
             player.sendSystemMessage(Component.literal("§aПутник благодарит за еду. Теперь проводи его в деревню."));
             return 1;
         }
         if ("farm".equals(type)) {
-            BlockPos center = village.center();
-            int planted = 0;
-            for (int x = -10; x <= 10 && planted < 5; x++) {
-                for (int z = -10; z <= 10 && planted < 5; z++) {
-                    for (int y = -3; y <= 3 && planted < 5; y++) {
-                        BlockPos farmland = center.offset(x, y, z);
-                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
-                                && level.getBlockState(farmland.above()).isAir()) {
-                            level.setBlock(farmland.above(), Blocks.WHEAT.defaultBlockState(), Block.UPDATE_ALL);
-                            planted++;
+            BlockState wheat = Blocks.WHEAT.defaultBlockState();
+            List<BlockPos> planted = new ArrayList<>();
+            for (BlockPos cropPos : farmPlots) {
+                if (!level.hasChunkAt(cropPos) || !level.getBlockState(cropPos).isAir()
+                        || !wheat.canSurvive(level, cropPos)
+                        || !level.setBlock(cropPos, wheat, Block.UPDATE_ALL)) {
+                    // Roll back the partial planting; no seeds have been consumed yet.
+                    for (BlockPos rollback : planted) {
+                        if (level.hasChunkAt(rollback) && level.getBlockState(rollback).is(Blocks.WHEAT)) {
+                            level.setBlock(rollback, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                         }
                     }
+                    player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Семена не потрачены."));
+                    return 0;
                 }
+                planted.add(cropPos);
             }
-            if (planted < 5) {
-                player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Проверь свободную землю."));
+            if (planted.size() != 5) {
+                for (BlockPos rollback : planted) {
+                    if (level.hasChunkAt(rollback) && level.getBlockState(rollback).is(Blocks.WHEAT)) {
+                        level.setBlock(rollback, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                    }
+                }
+                player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Семена не потрачены."));
                 return 0;
             }
+            removeItems(player, item, amount);
+            // The seeds are now planted in the village's farmland; do not also
+            // credit them back into the warehouse.
             village.adjustEconomy(4, 1, 0, 3);
-            village.addStock("minecraft:wheat_seeds", amount);
         } else if ("food".equals(type)) {
             village.adjustEconomy(5, 0, 0, 3);
             village.addStock("minecraft:bread", amount);
@@ -809,6 +845,7 @@ public final class VillageEventManager {
         var tag = player.getPersistentData();
         VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
         if (village == null) {
+            cleanupUnfinishedEvent(player, tag);
             clearActive(tag);
             return;
         }
@@ -859,34 +896,90 @@ public final class VillageEventManager {
     }
 
     private static void cleanupUnfinishedEvent(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
+        if (player == null || player.getServer() == null) return;
+        ServerLevel referenceLevel = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(referenceLevel);
         ServerLevel level = resolveEventLevel(player, tag);
-        if (level == null) return;
+        String dimension = tag.getString("vr_event_dimension");
+        if (dimension.isBlank()) {
+            dimension = level != null ? level.dimension().location().toString()
+                    : referenceLevel.dimension().location().toString();
+        }
+        long now = player.getServer().overworld().getGameTime();
+        long entityExpiry = now + 20L * 24000L * 30L;
+        long raidExpiry = now + 20L * 24000L * 14L;
+        long blockExpiry = now + 20L * 24000L * 7L;
         String type = tag.getString("vr_event_type");
+
         if ("fire".equals(type) && tag.contains("vr_event_fire_pos")) {
             BlockPos fire = BlockPos.of(tag.getLong("vr_event_fire_pos"));
-            var state = level.getBlockState(fire);
-            if (state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT)) {
-                level.setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+            if (level != null && level.hasChunkAt(fire)) {
+                var state = level.getBlockState(fire);
+                if (state.getBlock() instanceof CampfireBlock
+                        && state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT)) {
+                    level.setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+                }
+            } else {
+                data.queueEventBlockCleanup(fire, dimension, "extinguish_campfire", blockExpiry);
             }
         }
+
         if (List.of("lost_villager", "traveler", "missing_trader", "caravan").contains(type)
                 && tag.hasUUID("vr_event_target")) {
-            Entity target = level.getEntity(tag.getUUID("vr_event_target"));
-            if (target != null && target.isAlive()) target.discard();
+            UUID targetId = tag.getUUID("vr_event_target");
+            Entity target = level == null ? null : level.getEntity(targetId);
+            if (target != null && target.isAlive()) {
+                discardTemporaryEventTarget(level, data, target);
+            } else {
+                data.queueEventEntityCleanup(targetId, dimension, "discard", entityExpiry);
+            }
         }
+
         if ("raid".equals(type)) {
             String eventId = tag.getString(ACTIVE);
-            VillageSavedData.Village village = VillageSavedData.get(level)
-                    .getVillage(tag.getString("vr_event_village"));
-            if (village != null) {
+            VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
+            if (level != null && village != null) {
                 AABB area = new AABB(village.center()).inflate(128.0D, 40.0D, 128.0D);
                 for (Pillager pillager : level.getEntitiesOfClass(Pillager.class, area,
                         candidate -> eventId.equals(candidate.getPersistentData().getString("vr_raid_event_id")))) {
                     pillager.discard();
                 }
             }
+            // Pillagers in unloaded chunks are removed when they join again.
+            data.queueEventRaidCleanup(eventId, dimension, raidExpiry);
         }
-        releaseCatIfNeeded(level, tag);
+
+        if ("cat".equals(type) && tag.hasUUID("vr_event_target")) {
+            UUID catId = tag.getUUID("vr_event_target");
+            Entity target = level == null ? null : level.getEntity(catId);
+            if (target instanceof Cat cat) {
+                releaseCat(cat);
+            } else {
+                data.queueEventEntityCleanup(catId, dimension, "release_cat", entityExpiry);
+            }
+        }
+        data.markChanged();
+    }
+
+    private static void discardTemporaryEventTarget(ServerLevel level, VillageSavedData data, Entity target) {
+        if (target instanceof Villager temporaryResident) {
+            VillageSavedData.Village registeredVillage = data.villageForVillager(temporaryResident);
+            if (registeredVillage != null) {
+                data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                        temporaryResident.getUUID(), registeredVillage.id());
+            } else {
+                data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                        temporaryResident.getUUID(),
+                        temporaryResident.getPersistentData().getString("vr_village_id"));
+            }
+        }
+        target.discard();
+    }
+
+    private static void releaseCat(Cat cat) {
+        cat.setOwnerUUID(null);
+        cat.setTame(false);
+        cat.setOrderedToSit(false);
     }
 
     private static ServerLevel resolveEventLevel(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
@@ -902,11 +995,7 @@ public final class VillageEventManager {
     private static void releaseCatIfNeeded(ServerLevel level, net.minecraft.nbt.CompoundTag tag) {
         if (!"cat".equals(tag.getString("vr_event_type")) || !tag.hasUUID("vr_event_target")) return;
         Entity entity = level.getEntity(tag.getUUID("vr_event_target"));
-        if (entity instanceof Cat cat) {
-            cat.setOwnerUUID(null);
-            cat.setTame(false);
-            cat.setOrderedToSit(false);
-        }
+        if (entity instanceof Cat cat) releaseCat(cat);
     }
 
     private static void clearPending(net.minecraft.nbt.CompoundTag tag) {

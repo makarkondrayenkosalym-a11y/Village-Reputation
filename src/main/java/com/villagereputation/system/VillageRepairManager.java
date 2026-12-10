@@ -56,10 +56,24 @@ public final class VillageRepairManager {
                 data.markChanged();
                 continue;
             }
+            BlockState restoredState = block.defaultBlockState();
+            if (!restoredState.canSurvive(level, entry.pos)) {
+                // A fence/torch without support would immediately pop back off.
+                // Discard the impossible repair rather than spending materials.
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
 
-            if (!village.consumeStock(entry.blockId, 1)
+            boolean paidFromStock = VillageStockManager.consume(level, data, village, entry.blockId, 1);
+            if (!paidFromStock
                     && !withdrawFromNearbyContainer(level, data, village, entry.pos, entry.blockId)) continue;
-            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+            if (!level.setBlock(entry.pos, restoredState, Block.UPDATE_ALL)) {
+                // Preserve the material as shared stock if world placement was cancelled.
+                village.addStock(entry.blockId, 1);
+                data.markChanged();
+                continue;
+            }
             village.removeRepair(entry);
             data.markChanged();
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D,
@@ -106,12 +120,13 @@ public final class VillageRepairManager {
             clearBuilderTarget(builder);
             return false;
         }
-        if (village.stock(entry.blockId) <= 0
-                && !hasItemInMarkedStorage(level, village, entry.blockId)) {
+        BlockState restoredState = block.defaultBlockState();
+        if (!restoredState.canSurvive(level, entry.pos)) {
+            village.removeRepair(entry);
+            data.markChanged();
             clearBuilderTarget(builder);
             return false;
         }
-
         builder.getPersistentData().putBoolean("vr_job_repair_active", true);
         builder.getPersistentData().putLong("vr_job_repair_target", entry.pos.asLong());
         double distance = builder.distanceToSqr(entry.pos.getX() + 0.5D,
@@ -129,15 +144,18 @@ public final class VillageRepairManager {
             return true;
         }
 
-        boolean withdrawnFromChest = withdrawFromMarkedStorage(level, village, entry.blockId);
-        if (withdrawnFromChest) {
-            // Physical chest contents and the village's mirrored stock counter stay in sync.
-            village.consumeStock(entry.blockId, 1);
-        } else if (!village.consumeStock(entry.blockId, 1)) {
+        if (!VillageStockManager.consume(level, data, village, entry.blockId, 1)) {
             clearBuilderTarget(builder);
             return false;
         }
-        level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+        if (!level.setBlock(entry.pos, restoredState, Block.UPDATE_ALL)) {
+            // If a placement hook rejects the block after the item was withdrawn,
+            // move that item into the shared stock instead of losing it.
+            village.addStock(entry.blockId, 1);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
         village.removeRepair(entry);
         data.markChanged();
         clearBuilderTarget(builder);
@@ -145,46 +163,6 @@ public final class VillageRepairManager {
                 entry.pos.getY() + 0.7D, entry.pos.getZ() + 0.5D,
                 3, 0.3D, 0.2D, 0.3D, 0.01D);
         return true;
-    }
-
-    private static boolean hasItemInMarkedStorage(ServerLevel level,
-                                                   VillageSavedData.Village village, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-        for (BlockPos chestPos : village.storageChests()) {
-            if (!level.hasChunkAt(chestPos)
-                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
-                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-            for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                ItemStack stack = container.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean withdrawFromMarkedStorage(ServerLevel level,
-                                                      VillageSavedData.Village village, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-        for (BlockPos chestPos : village.storageChests()) {
-            if (!level.hasChunkAt(chestPos)
-                    || !(level.getBlockState(chestPos).getBlock() instanceof net.minecraft.world.level.block.ChestBlock)
-                    || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-            for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                ItemStack stack = container.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) {
-                    stack.shrink(1);
-                    container.setChanged();
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static void clearBuilderTarget(Villager builder) {
@@ -204,6 +182,8 @@ public final class VillageRepairManager {
             for (int y = -4; y <= 4; y++) {
                 for (int z = -8; z <= 8; z++) {
                     BlockPos chestPos = repairPos.offset(x, y, z);
+                    // Marked warehouses are consumed through the shared stock ledger above.
+                    if (village.storageChests().contains(chestPos)) continue;
                     if (!level.hasChunkAt(chestPos)
                             || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
                     if (data.findNearest(level.dimension(), chestPos, data.villageRadius()) != village

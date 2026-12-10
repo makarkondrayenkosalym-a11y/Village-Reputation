@@ -17,6 +17,9 @@ public final class VillageJobPolicy {
     public static final int MINER_MAX_BLOCKS_PER_TRIP = 8;
     public static final int MINER_TORCH_INTERVAL = 4;
     public static final int MINER_MAX_ORE_VEIN_BLOCKS = 8;
+    public static final int MINER_ENTRANCE_WIDTH = 3;
+    public static final int MINER_ENTRANCE_HEIGHT = 3;
+    public static final int FORESTER_CHOP_INTERVAL_TICKS = 20;
     public static final int MINER_MIN_SOIL_BLOCKS = 2;
     public static final int MINER_MIN_STONE_BLOCKS = 1;
     public static final int MINER_MAX_EMPTY_STEPS = 1;

@@ -3,6 +3,7 @@ package com.villagereputation.data;
 import com.villagereputation.config.ModConfig;
 import com.villagereputation.system.VillageEconomyPolicy;
 import com.villagereputation.system.VillageJobPolicy;
+import com.villagereputation.reputation.ReputationScale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -23,6 +24,9 @@ import java.util.*;
 public final class VillageSavedData extends SavedData {
     private static final String DATA_NAME = "village_reputation";
     private final Map<String, Village> villages = new LinkedHashMap<>();
+    private final Map<String, PendingEventEntityCleanup> pendingEventEntityCleanups = new LinkedHashMap<>();
+    private final Map<String, PendingEventRaidCleanup> pendingEventRaidCleanups = new LinkedHashMap<>();
+    private final Map<String, PendingEventBlockCleanup> pendingEventBlockCleanups = new LinkedHashMap<>();
     private boolean guardsEnabled = true;
     private boolean eventsEnabled = true;
     private boolean restorationEnabled = true;
@@ -43,6 +47,101 @@ public final class VillageSavedData extends SavedData {
 
     public Collection<Village> villages() {
         return Collections.unmodifiableCollection(villages.values());
+    }
+
+    public record PendingEventEntityCleanup(UUID entityId, String dimension, String action,
+                                            long expiresAt) {}
+    public record PendingEventRaidCleanup(String eventId, String dimension, long expiresAt) {}
+    public record PendingEventBlockCleanup(BlockPos pos, String dimension, String action,
+                                           long expiresAt) {}
+
+    private static String cleanupKey(String dimension, String id) {
+        return (dimension == null ? "" : dimension) + "|" + (id == null ? "" : id);
+    }
+
+    public void queueEventEntityCleanup(UUID entityId, String dimension, String action, long expiresAt) {
+        if (entityId == null || dimension == null || dimension.isBlank()
+                || action == null || action.isBlank()) return;
+        String key = cleanupKey(dimension, entityId.toString());
+        pendingEventEntityCleanups.put(key,
+                new PendingEventEntityCleanup(entityId, dimension, action, expiresAt));
+        while (pendingEventEntityCleanups.size() > 2048) {
+            pendingEventEntityCleanups.remove(pendingEventEntityCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Takes an exact UUID cleanup marker once; old markers expire without loading their chunks. */
+    public String takeEventEntityCleanup(UUID entityId, String dimension, long now) {
+        if (entityId == null || dimension == null) return "";
+        String key = cleanupKey(dimension, entityId.toString());
+        PendingEventEntityCleanup cleanup = pendingEventEntityCleanups.get(key);
+        if (cleanup == null) return "";
+        pendingEventEntityCleanups.remove(key);
+        setDirty();
+        return cleanup.expiresAt() > 0L && now > cleanup.expiresAt() ? "" : cleanup.action();
+    }
+
+    public void queueEventRaidCleanup(String eventId, String dimension, long expiresAt) {
+        if (eventId == null || eventId.isBlank() || dimension == null || dimension.isBlank()) return;
+        String key = cleanupKey(dimension, eventId);
+        pendingEventRaidCleanups.put(key, new PendingEventRaidCleanup(eventId, dimension, expiresAt));
+        while (pendingEventRaidCleanups.size() > 512) {
+            pendingEventRaidCleanups.remove(pendingEventRaidCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Raid markers remain active until expiry because several pillagers may load at different times. */
+    public boolean hasEventRaidCleanup(String eventId, String dimension, long now) {
+        if (eventId == null || eventId.isBlank() || dimension == null) return false;
+        String key = cleanupKey(dimension, eventId);
+        PendingEventRaidCleanup cleanup = pendingEventRaidCleanups.get(key);
+        if (cleanup == null) return false;
+        if (cleanup.expiresAt() > 0L && now > cleanup.expiresAt()) {
+            pendingEventRaidCleanups.remove(key);
+            setDirty();
+            return false;
+        }
+        return true;
+    }
+
+    public void queueEventBlockCleanup(BlockPos pos, String dimension, String action, long expiresAt) {
+        if (pos == null || dimension == null || dimension.isBlank()
+                || action == null || action.isBlank()) return;
+        String key = cleanupKey(dimension, Long.toString(pos.asLong()));
+        pendingEventBlockCleanups.put(key,
+                new PendingEventBlockCleanup(pos.immutable(), dimension, action, expiresAt));
+        while (pendingEventBlockCleanups.size() > 512) {
+            pendingEventBlockCleanups.remove(pendingEventBlockCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Returns and removes matching chunk markers, dropping expired markers as well. */
+    public List<PendingEventBlockCleanup> takeEventBlockCleanupsForChunk(
+            String dimension, int chunkX, int chunkZ, long now) {
+        if (dimension == null) return List.of();
+        List<PendingEventBlockCleanup> result = new ArrayList<>();
+        var iterator = pendingEventBlockCleanups.entrySet().iterator();
+        boolean changed = false;
+        while (iterator.hasNext()) {
+            PendingEventBlockCleanup cleanup = iterator.next().getValue();
+            boolean expired = cleanup.expiresAt() > 0L && now > cleanup.expiresAt();
+            boolean inChunk = dimension.equals(cleanup.dimension())
+                    && (cleanup.pos().getX() >> 4) == chunkX
+                    && (cleanup.pos().getZ() >> 4) == chunkZ;
+            if (expired) {
+                iterator.remove();
+                changed = true;
+            } else if (inChunk) {
+                result.add(cleanup);
+                iterator.remove();
+                changed = true;
+            }
+        }
+        if (changed) setDirty();
+        return List.copyOf(result);
     }
 
     /**
@@ -215,7 +314,7 @@ public final class VillageSavedData extends SavedData {
         if (village == null || amount == 0) return village == null ? 50 : village.getReputation(playerId);
         ReputationEntry entry = village.reputation.computeIfAbsent(playerId, ignored -> new ReputationEntry());
         int previousScore = entry.score;
-        entry.score = clamp(entry.score + amount, 0, 100);
+        entry.score = ReputationScale.applyChange(entry.score, amount);
         village.addReputationHistory(playerId, entry.score - previousScore, gameTime);
         if (amount < 0) {
             entry.lastCrimeTick = gameTime;
@@ -296,6 +395,38 @@ public final class VillageSavedData extends SavedData {
         ListTag villageList = new ListTag();
         for (Village village : villages.values()) villageList.add(village.save());
         tag.put("villages", villageList);
+
+        ListTag entityCleanupTag = new ListTag();
+        for (PendingEventEntityCleanup cleanup : pendingEventEntityCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("entity", cleanup.entityId());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putString("action", cleanup.action());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            entityCleanupTag.add(entry);
+        }
+        tag.put("pendingEventEntityCleanups", entityCleanupTag);
+
+        ListTag raidCleanupTag = new ListTag();
+        for (PendingEventRaidCleanup cleanup : pendingEventRaidCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("event", cleanup.eventId());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            raidCleanupTag.add(entry);
+        }
+        tag.put("pendingEventRaidCleanups", raidCleanupTag);
+
+        ListTag blockCleanupTag = new ListTag();
+        for (PendingEventBlockCleanup cleanup : pendingEventBlockCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putLong("pos", cleanup.pos().asLong());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putString("action", cleanup.action());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            blockCleanupTag.add(entry);
+        }
+        tag.put("pendingEventBlockCleanups", blockCleanupTag);
         return tag;
     }
 
@@ -310,6 +441,41 @@ public final class VillageSavedData extends SavedData {
         for (int i = 0; i < villageList.size(); i++) {
             Village village = Village.load(villageList.getCompound(i));
             data.villages.put(village.id, village);
+        }
+
+        ListTag entityCleanupTag = tag.getList("pendingEventEntityCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < entityCleanupTag.size() && data.pendingEventEntityCleanups.size() < 2048; i++) {
+            CompoundTag entry = entityCleanupTag.getCompound(i);
+            if (!entry.hasUUID("entity")) continue;
+            String dimension = entry.getString("dimension");
+            String action = entry.getString("action");
+            if (dimension.isBlank() || action.isBlank()) continue;
+            PendingEventEntityCleanup cleanup = new PendingEventEntityCleanup(
+                    entry.getUUID("entity"), dimension, action, entry.getLong("expiresAt"));
+            data.pendingEventEntityCleanups.put(cleanupKey(dimension, cleanup.entityId().toString()), cleanup);
+        }
+
+        ListTag raidCleanupTag = tag.getList("pendingEventRaidCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < raidCleanupTag.size() && data.pendingEventRaidCleanups.size() < 512; i++) {
+            CompoundTag entry = raidCleanupTag.getCompound(i);
+            String eventId = entry.getString("event");
+            String dimension = entry.getString("dimension");
+            if (eventId.isBlank() || dimension.isBlank()) continue;
+            PendingEventRaidCleanup cleanup = new PendingEventRaidCleanup(
+                    eventId, dimension, entry.getLong("expiresAt"));
+            data.pendingEventRaidCleanups.put(cleanupKey(dimension, eventId), cleanup);
+        }
+
+        ListTag blockCleanupTag = tag.getList("pendingEventBlockCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < blockCleanupTag.size() && data.pendingEventBlockCleanups.size() < 512; i++) {
+            CompoundTag entry = blockCleanupTag.getCompound(i);
+            String dimension = entry.getString("dimension");
+            String action = entry.getString("action");
+            if (dimension.isBlank() || action.isBlank()) continue;
+            BlockPos pos = BlockPos.of(entry.getLong("pos"));
+            PendingEventBlockCleanup cleanup = new PendingEventBlockCleanup(
+                    pos, dimension, action, entry.getLong("expiresAt"));
+            data.pendingEventBlockCleanups.put(cleanupKey(dimension, Long.toString(pos.asLong())), cleanup);
         }
         return data;
     }
@@ -328,6 +494,8 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, Integer> residentAges = new LinkedHashMap<>();
         private final Map<UUID, String> jobAssignments = new LinkedHashMap<>();
         private final List<BlockPos> storageChests = new ArrayList<>();
+        private final Map<BlockPos, Map<String, Integer>> storageChestInventories = new LinkedHashMap<>();
+        private final Map<BlockPos, Map<String, Integer>> storageChestAccountedInventories = new LinkedHashMap<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
@@ -353,6 +521,15 @@ public final class VillageSavedData extends SavedData {
         private String mayorName = "";
         private final List<BlockPos> expandedBuildings = new ArrayList<>();
         private final Set<String> expandedBuildingTemplates = new LinkedHashSet<>();
+        private String houseBuildTemplate = "";
+        private long houseBuildOrigin;
+        private long houseBuildCenter;
+        private int houseBuildIndex;
+        private UUID houseBuildBuilder;
+        private String houseBuildWoodItem = "";
+        private int houseBuildStoneAmount;
+        private int houseBuildCobblestoneAmount;
+        private long houseBuildRetryTick;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -507,6 +684,52 @@ public final class VillageSavedData extends SavedData {
         public void setNextRareEventTick(long tick) { nextRareEventTick = tick; }
         public long nextExpansionTick() { return nextExpansionTick; }
         public void setNextExpansionTick(long tick) { nextExpansionTick = tick; }
+        public boolean hasHouseBuild() { return houseBuildTemplate != null && !houseBuildTemplate.isBlank(); }
+        public String houseBuildTemplate() { return houseBuildTemplate == null ? "" : houseBuildTemplate; }
+        public BlockPos houseBuildOrigin() { return BlockPos.of(houseBuildOrigin); }
+        public BlockPos houseBuildCenter() { return BlockPos.of(houseBuildCenter); }
+        public int houseBuildIndex() { return Math.max(0, houseBuildIndex); }
+        public UUID houseBuildBuilder() { return houseBuildBuilder; }
+        public String houseBuildWoodItem() { return houseBuildWoodItem == null ? "" : houseBuildWoodItem; }
+        public int houseBuildStoneAmount() { return Math.max(0, houseBuildStoneAmount); }
+        public int houseBuildCobblestoneAmount() { return Math.max(0, houseBuildCobblestoneAmount); }
+        public long houseBuildRetryTick() { return Math.max(0L, houseBuildRetryTick); }
+        public void setHouseBuildRetryTick(long tick) { houseBuildRetryTick = Math.max(0L, tick); }
+
+        public void startHouseBuild(String template, BlockPos origin, BlockPos center, UUID builder,
+                                    VillageEconomyPolicy.HouseMaterialCost cost) {
+            if (template == null || template.isBlank() || origin == null || center == null
+                    || builder == null || cost == null) return;
+            houseBuildTemplate = template;
+            houseBuildOrigin = origin.asLong();
+            houseBuildCenter = center.asLong();
+            houseBuildIndex = 0;
+            houseBuildBuilder = builder;
+            houseBuildWoodItem = cost.woodItemId();
+            houseBuildStoneAmount = cost.stoneAmount();
+            houseBuildCobblestoneAmount = cost.cobblestoneAmount();
+            houseBuildRetryTick = 0L;
+        }
+
+        public void setHouseBuildBuilder(UUID builder) { houseBuildBuilder = builder; }
+        public void setHouseBuildIndex(int index) { houseBuildIndex = Math.max(0, index); }
+        public boolean releaseHouseBuildBuilder(UUID builder) {
+            if (builder == null || !builder.equals(houseBuildBuilder)) return false;
+            houseBuildBuilder = null;
+            return true;
+        }
+        public void clearHouseBuild() {
+            houseBuildTemplate = "";
+            houseBuildOrigin = 0L;
+            houseBuildCenter = 0L;
+            houseBuildIndex = 0;
+            houseBuildBuilder = null;
+            houseBuildWoodItem = "";
+            houseBuildStoneAmount = 0;
+            houseBuildCobblestoneAmount = 0;
+            houseBuildRetryTick = 0L;
+        }
+
         public int expandedBuildingCount() { return expandedBuildings.size(); }
         public boolean hasExpandedBuildingNear(BlockPos pos, int radius) {
             double limit = (double) radius * radius;
@@ -670,6 +893,19 @@ public final class VillageSavedData extends SavedData {
             stock.put(itemId, VillageEconomyPolicy.addToStock(current, amount));
         }
 
+        /** Removes up to the requested amount; used when a physical storage source disappears. */
+        public int removeStock(String itemId, int amount) {
+            if (itemId == null || itemId.isBlank() || amount <= 0) return 0;
+            int current = Math.max(0, stock.getOrDefault(itemId, 0));
+            int removed = Math.min(current, amount);
+            if (removed > 0) {
+                int remaining = current - removed;
+                if (remaining == 0) stock.remove(itemId);
+                else stock.put(itemId, remaining);
+            }
+            return removed;
+        }
+
         public boolean consumeStock(String itemId, int amount) {
             int current = stock.getOrDefault(itemId, 0);
             if (amount <= 0 || current < amount) return false;
@@ -678,6 +914,78 @@ public final class VillageSavedData extends SavedData {
         }
 
         public int stock(String itemId) { return stock.getOrDefault(itemId, 0); }
+        public Map<String, Integer> stockItems() { return Map.copyOf(stock); }
+
+        /** True if every currently registered physical chest has a saved inventory baseline. */
+        public boolean storageChestLedgerReady() {
+            for (BlockPos pos : storageChests) {
+                if (!storageChestInventories.containsKey(pos)
+                        || !storageChestAccountedInventories.containsKey(pos)) return false;
+            }
+            return true;
+        }
+
+        public boolean hasStorageChestInventory(BlockPos pos) {
+            return pos != null && storageChestInventories.containsKey(pos);
+        }
+
+        public Map<String, Integer> storageChestInventory(BlockPos pos) {
+            if (pos == null) return Map.of();
+            return Map.copyOf(storageChestInventories.getOrDefault(pos, Map.of()));
+        }
+
+        public void setStorageChestInventory(BlockPos pos, Map<String, Integer> items) {
+            if (pos == null || !storageChests.contains(pos)) return;
+            storageChestInventories.put(pos.immutable(), safeStorageItems(items));
+        }
+
+        public boolean hasStorageChestAccountedInventory(BlockPos pos) {
+            return pos != null && storageChestAccountedInventories.containsKey(pos);
+        }
+
+        public Map<String, Integer> storageChestAccountedInventory(BlockPos pos) {
+            if (pos == null) return Map.of();
+            return Map.copyOf(storageChestAccountedInventories.getOrDefault(pos, Map.of()));
+        }
+
+        public void setStorageChestAccountedInventory(BlockPos pos, Map<String, Integer> items) {
+            if (pos == null || !storageChests.contains(pos)) return;
+            storageChestAccountedInventories.put(pos.immutable(), safeStorageItems(items));
+        }
+
+        public void adjustStorageChestAccountedInventory(BlockPos pos, String itemId, int delta) {
+            if (pos == null || itemId == null || itemId.isBlank() || delta == 0
+                    || !storageChests.contains(pos)) return;
+            Map<String, Integer> inventory = storageChestAccountedInventories.computeIfAbsent(
+                    pos.immutable(), ignored -> new LinkedHashMap<>());
+            int current = Math.max(0, inventory.getOrDefault(itemId, 0));
+            int next = Math.max(0, current + delta);
+            if (next == 0) inventory.remove(itemId);
+            else inventory.put(itemId, next);
+        }
+
+        private static Map<String, Integer> safeStorageItems(Map<String, Integer> items) {
+            Map<String, Integer> safe = new LinkedHashMap<>();
+            if (items != null) {
+                for (Map.Entry<String, Integer> entry : items.entrySet()) {
+                    String id = entry.getKey();
+                    Integer amount = entry.getValue();
+                    if (id == null || id.isBlank() || amount == null || amount <= 0) continue;
+                    safe.put(id, Math.min(64 * 64, amount));
+                }
+            }
+            return safe;
+        }
+
+        public int trackedStorageStock(String itemId) {
+            if (itemId == null || itemId.isBlank()) return 0;
+            long total = 0L;
+            for (Map<String, Integer> inventory : storageChestAccountedInventories.values()) {
+                total += inventory.getOrDefault(itemId, 0);
+                if (total >= Integer.MAX_VALUE) return Integer.MAX_VALUE;
+            }
+            return (int) total;
+        }
 
         public String jobFor(UUID residentId) {
             return residentId == null ? "" : jobAssignments.getOrDefault(residentId, "");
@@ -705,7 +1013,13 @@ public final class VillageSavedData extends SavedData {
         }
 
         public boolean removeStorageChest(BlockPos pos) {
-            return pos != null && storageChests.remove(pos);
+            if (pos == null || !storageChests.remove(pos)) return false;
+            storageChestInventories.remove(pos);
+            Map<String, Integer> accountedInventory = storageChestAccountedInventories.remove(pos);
+            if (accountedInventory != null) {
+                accountedInventory.forEach(this::removeStock);
+            }
+            return true;
         }
 
         public List<BlockPos> storageChests() {
@@ -724,7 +1038,8 @@ public final class VillageSavedData extends SavedData {
             String a = first.toString();
             String b = second.toString();
             String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
-            relationships.put(key, RelationshipPolicy.clamp(relationships.getOrDefault(key, 0) + amount));
+            relationships.put(key, RelationshipPolicy.applyChange(
+                    relationships.getOrDefault(key, 0), amount));
         }
 
         public int getRelationship(UUID first, UUID second) {
@@ -775,6 +1090,15 @@ public final class VillageSavedData extends SavedData {
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
             tag.putLong("nextExpansionTick", nextExpansionTick);
+            tag.putString("houseBuildTemplate", houseBuildTemplate == null ? "" : houseBuildTemplate);
+            tag.putLong("houseBuildOrigin", houseBuildOrigin);
+            tag.putLong("houseBuildCenter", houseBuildCenter);
+            tag.putInt("houseBuildIndex", houseBuildIndex);
+            if (houseBuildBuilder != null) tag.putUUID("houseBuildBuilder", houseBuildBuilder);
+            tag.putString("houseBuildWoodItem", houseBuildWoodItem == null ? "" : houseBuildWoodItem);
+            tag.putInt("houseBuildStoneAmount", houseBuildStoneAmount);
+            tag.putInt("houseBuildCobblestoneAmount", houseBuildCobblestoneAmount);
+            tag.putLong("houseBuildRetryTick", houseBuildRetryTick);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag buildingPermitsTag = new ListTag();
@@ -896,6 +1220,40 @@ public final class VillageSavedData extends SavedData {
             ListTag storageTag = new ListTag();
             for (BlockPos storage : storageChests) storageTag.add(LongTag.valueOf(storage.asLong()));
             tag.put("jobStorageChests", storageTag);
+
+            ListTag chestInventoryTag = new ListTag();
+            for (Map.Entry<BlockPos, Map<String, Integer>> chestEntry : storageChestInventories.entrySet()) {
+                CompoundTag chest = new CompoundTag();
+                chest.putLong("pos", chestEntry.getKey().asLong());
+                ListTag itemTag = new ListTag();
+                for (Map.Entry<String, Integer> itemEntry : chestEntry.getValue().entrySet()) {
+                    if (itemEntry.getValue() <= 0) continue;
+                    CompoundTag item = new CompoundTag();
+                    item.putString("id", itemEntry.getKey());
+                    item.putInt("count", itemEntry.getValue());
+                    itemTag.add(item);
+                }
+                chest.put("items", itemTag);
+                chestInventoryTag.add(chest);
+            }
+            tag.put("jobStorageChestInventories", chestInventoryTag);
+
+            ListTag accountedChestTag = new ListTag();
+            for (Map.Entry<BlockPos, Map<String, Integer>> chestEntry : storageChestAccountedInventories.entrySet()) {
+                CompoundTag chest = new CompoundTag();
+                chest.putLong("pos", chestEntry.getKey().asLong());
+                ListTag itemTag = new ListTag();
+                for (Map.Entry<String, Integer> itemEntry : chestEntry.getValue().entrySet()) {
+                    if (itemEntry.getValue() <= 0) continue;
+                    CompoundTag item = new CompoundTag();
+                    item.putString("id", itemEntry.getKey());
+                    item.putInt("count", itemEntry.getValue());
+                    itemTag.add(item);
+                }
+                chest.put("items", itemTag);
+                accountedChestTag.add(chest);
+            }
+            tag.put("jobStorageChestAccountedInventories", accountedChestTag);
             return tag;
         }
 
@@ -923,6 +1281,15 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextRareEventTick") : -1L;
             village.nextExpansionTick = tag.contains("nextExpansionTick")
                     ? tag.getLong("nextExpansionTick") : -1L;
+            village.houseBuildTemplate = tag.getString("houseBuildTemplate");
+            village.houseBuildOrigin = tag.getLong("houseBuildOrigin");
+            village.houseBuildCenter = tag.getLong("houseBuildCenter");
+            village.houseBuildIndex = Math.max(0, tag.getInt("houseBuildIndex"));
+            if (tag.hasUUID("houseBuildBuilder")) village.houseBuildBuilder = tag.getUUID("houseBuildBuilder");
+            village.houseBuildWoodItem = tag.getString("houseBuildWoodItem");
+            village.houseBuildStoneAmount = Math.max(0, tag.getInt("houseBuildStoneAmount"));
+            village.houseBuildCobblestoneAmount = Math.max(0, tag.getInt("houseBuildCobblestoneAmount"));
+            village.houseBuildRetryTick = Math.max(0L, tag.getLong("houseBuildRetryTick"));
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
             ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);
@@ -1008,12 +1375,16 @@ public final class VillageSavedData extends SavedData {
                 if (!value.hasUUID("player")) continue;
                 TradeUsage usage = new TradeUsage();
                 usage.day = value.getLong("day");
-                usage.count = value.getInt("count");
+                usage.count = Math.max(0, Math.min(5, value.getInt("count")));
                 village.tradeUsage.put(value.getUUID("player"), usage);
             }
 
             CompoundTag stockTag = tag.getCompound("stock");
-            for (String key : stockTag.getAllKeys()) village.stock.put(key, Math.max(0, stockTag.getInt(key)));
+            for (String key : stockTag.getAllKeys()) {
+                int amount = Math.max(0, Math.min(VillageEconomyPolicy.MAX_STOCK_PER_ITEM,
+                        stockTag.getInt(key)));
+                if (amount > 0) village.stock.put(key, amount);
+            }
 
             ListTag relationshipTag = tag.getList("relationships", Tag.TAG_COMPOUND);
             for (int i = 0; i < relationshipTag.size(); i++) {
@@ -1044,6 +1415,37 @@ public final class VillageSavedData extends SavedData {
             for (int i = 0; i < storageTag.size() && village.storageChests.size() < 8; i++) {
                 BlockPos storage = BlockPos.of(((LongTag) storageTag.get(i)).getAsLong());
                 if (!village.storageChests.contains(storage)) village.storageChests.add(storage);
+            }
+            ListTag chestInventoryTag = tag.getList("jobStorageChestInventories", Tag.TAG_COMPOUND);
+            for (int i = 0; i < chestInventoryTag.size(); i++) {
+                CompoundTag chest = chestInventoryTag.getCompound(i);
+                BlockPos pos = BlockPos.of(chest.getLong("pos"));
+                if (!village.storageChests.contains(pos)) continue;
+                ListTag itemTag = chest.getList("items", Tag.TAG_COMPOUND);
+                Map<String, Integer> inventory = new LinkedHashMap<>();
+                for (int j = 0; j < itemTag.size(); j++) {
+                    CompoundTag item = itemTag.getCompound(j);
+                    String id = item.getString("id");
+                    int count = item.getInt("count");
+                    if (!id.isBlank() && count > 0) inventory.put(id, Math.min(4096, count));
+                }
+                village.storageChestInventories.put(pos, inventory);
+            }
+
+            ListTag accountedChestTag = tag.getList("jobStorageChestAccountedInventories", Tag.TAG_COMPOUND);
+            for (int i = 0; i < accountedChestTag.size(); i++) {
+                CompoundTag chest = accountedChestTag.getCompound(i);
+                BlockPos pos = BlockPos.of(chest.getLong("pos"));
+                if (!village.storageChests.contains(pos)) continue;
+                ListTag itemTag = chest.getList("items", Tag.TAG_COMPOUND);
+                Map<String, Integer> inventory = new LinkedHashMap<>();
+                for (int j = 0; j < itemTag.size(); j++) {
+                    CompoundTag item = itemTag.getCompound(j);
+                    String id = item.getString("id");
+                    int count = item.getInt("count");
+                    if (!id.isBlank() && count > 0) inventory.put(id, Math.min(4096, count));
+                }
+                village.storageChestAccountedInventories.put(pos, inventory);
             }
             return village;
         }

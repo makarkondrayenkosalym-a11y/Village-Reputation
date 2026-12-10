@@ -118,7 +118,7 @@ public final class VillageTradeManager {
         // If a later reservation fails, only already-removed items are returned.
         for (String itemId : cargo.getAllKeys()) {
             int amount = cargo.getInt(itemId);
-            if (!source.consumeStock(itemId, amount)) {
+            if (!VillageStockManager.consume(level, data, source, itemId, amount)) {
                 returnCargoToSource(level, data, trader, "Караван не смог отправиться: груз вернули на склад");
                 trader.discard();
                 return;
@@ -200,20 +200,46 @@ public final class VillageTradeManager {
                                      WanderingTrader trader, VillageSavedData.Village destination) {
         CompoundTag tag = trader.getPersistentData();
         CompoundTag cargo = tag.getCompound(CARGO_KEY);
+        String sourceId = tag.getString("vr_trade_source_village");
+        VillageSavedData.Village source = data.getVillage(sourceId);
         List<String> delivered = new ArrayList<>();
+        List<String> returned = new ArrayList<>();
         for (String itemId : cargo.getAllKeys()) {
             int amount = cargo.getInt(itemId);
             if (amount <= 0) continue;
+
+            int before = destination.stock(itemId);
             destination.addStock(itemId, amount);
-            delivered.add(displayName(itemId) + " ×" + amount);
+            int accepted = Math.max(0, destination.stock(itemId) - before);
+            if (accepted > 0) delivered.add(displayName(itemId) + " ×" + accepted);
+
+            int overflow = amount - accepted;
+            if (overflow > 0 && source != null
+                    && source.dimension().equals(level.dimension().location().toString())) {
+                int sourceBefore = source.stock(itemId);
+                source.addStock(itemId, overflow);
+                int returnedToSource = Math.max(0, source.stock(itemId) - sourceBefore);
+                if (returnedToSource > 0) {
+                    returned.add(displayName(itemId) + " ×" + returnedToSource);
+                }
+                overflow -= returnedToSource;
+            }
+            if (overflow > 0) {
+                ResourceLocation itemIdResource = ResourceLocation.tryParse(itemId);
+                Item item = itemIdResource == null ? Items.AIR : BuiltInRegistries.ITEM.get(itemIdResource);
+                if (item != Items.AIR) {
+                    level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
+                            trader.getZ(), new ItemStack(item, overflow)));
+                }
+            }
         }
 
-        String sourceId = tag.getString("vr_trade_source_village");
-        VillageSavedData.Village source = data.getVillage(sourceId);
-        String cargoText = String.join(", ", delivered);
+        String cargoText = delivered.isEmpty() ? "нет свободного места" : String.join(", ", delivered);
         data.addNews(destination, "Караван прибыл и доставил товары: " + cargoText);
         if (source != null) {
-            data.addNews(source, "Караван успешно доставил груз в соседнее поселение");
+            data.addNews(source, returned.isEmpty()
+                    ? "Караван успешно доставил груз в соседнее поселение"
+                    : "Из-за заполненного склада часть груза вернулась: " + String.join(", ", returned));
             clearActiveRoute(source, trader);
         }
         data.markChanged();
@@ -231,26 +257,40 @@ public final class VillageTradeManager {
         CompoundTag cargo = tag.getCompound(CARGO_KEY);
         VillageSavedData.Village source = data.getVillage(tag.getString("vr_trade_source_village"));
         if (source != null && source.dimension().equals(level.dimension().location().toString())) {
+            CompoundTag overflow = new CompoundTag();
             for (String itemId : cargo.getAllKeys()) {
                 int amount = cargo.getInt(itemId);
-                if (amount > 0) source.addStock(itemId, amount);
+                if (amount <= 0) continue;
+                int before = source.stock(itemId);
+                source.addStock(itemId, amount);
+                int accepted = Math.max(0, source.stock(itemId) - before);
+                if (amount > accepted) overflow.putInt(itemId, amount - accepted);
             }
-            data.addNews(source, message);
+            if (!overflow.isEmpty()) {
+                dropCargoAtTrader(level, trader, overflow);
+                data.addNews(source, message + "; часть груза пришлось оставить рядом с караваном");
+            } else {
+                data.addNews(source, message);
+            }
             clearActiveRoute(source, trader);
             data.markChanged();
         } else {
             // If the source record is missing, preserve the cargo as dropped items.
-            for (String itemId : cargo.getAllKeys()) {
-                ResourceLocation id = ResourceLocation.tryParse(itemId);
-                if (id == null) continue;
-                Item item = BuiltInRegistries.ITEM.get(id);
-                int amount = cargo.getInt(itemId);
-                if (item == Items.AIR || amount <= 0) continue;
-                level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
-                        trader.getZ(), new ItemStack(item, amount)));
-            }
+            dropCargoAtTrader(level, trader, cargo);
         }
         clearCargo(tag);
+    }
+
+    private static void dropCargoAtTrader(ServerLevel level, WanderingTrader trader, CompoundTag cargo) {
+        for (String itemId : cargo.getAllKeys()) {
+            ResourceLocation id = ResourceLocation.tryParse(itemId);
+            if (id == null) continue;
+            Item item = BuiltInRegistries.ITEM.get(id);
+            int amount = cargo.getInt(itemId);
+            if (item == Items.AIR || amount <= 0) continue;
+            level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
+                    trader.getZ(), new ItemStack(item, amount)));
+        }
     }
 
     private static void clearActiveRoute(VillageSavedData.Village source, WanderingTrader trader) {

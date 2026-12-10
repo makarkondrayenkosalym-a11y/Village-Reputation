@@ -15,6 +15,14 @@ class RelationshipPolicyTest {
     }
 
     @Test
+    void signedRelationshipChangesCannotOverflow() {
+        assertEquals(100, RelationshipPolicy.applyChange(0, Integer.MAX_VALUE));
+        assertEquals(-100, RelationshipPolicy.applyChange(0, Integer.MIN_VALUE));
+        assertEquals(-95, RelationshipPolicy.applyChange(-100, 5));
+        assertEquals(95, RelationshipPolicy.applyChange(100, -5));
+    }
+
+    @Test
     void unknownRelationshipsRemainNeutralInsteadOfBeingTreatedAsHostility() {
         assertEquals(0, RelationshipPolicy.clamp(0));
         assertFalse(RelationshipPolicy.shouldAvoid(0));

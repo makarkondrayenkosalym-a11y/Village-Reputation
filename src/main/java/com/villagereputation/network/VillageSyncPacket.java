@@ -42,11 +42,11 @@ public final class VillageSyncPacket {
                              boolean guardsEnabled, boolean eventsEnabled,
                              boolean restorationEnabled, boolean hudEnabled) {
         this.hasVillage = hasVillage;
-        this.villageId = villageId;
-        this.reputation = reputation;
+        this.villageId = safeText(villageId, 64);
+        this.reputation = Math.max(0, Math.min(100, reputation));
         this.population = population;
         this.guardCount = guardCount;
-        this.mayorName = mayorName == null ? "" : mayorName;
+        this.mayorName = safeText(mayorName, 64);
         this.relationships = relationships;
         this.familyLinks = familyLinks;
         this.food = food;
@@ -54,17 +54,36 @@ public final class VillageSyncPacket {
         this.safety = safety;
         this.wellbeing = wellbeing;
         this.villageRadius = villageRadius;
-        this.latestNews = latestNews;
-        this.residentSummary = residentSummary;
-        this.reputationHistory = reputationHistory;
-        this.stockSummary = stockSummary;
-        this.warehouseSummary = warehouseSummary == null ? "" : warehouseSummary;
-        this.orderSummary = orderSummary;
-        this.visitedVillages = visitedVillages == null ? "" : visitedVillages;
+        this.latestNews = safeText(latestNews, 512);
+        this.residentSummary = safeText(residentSummary, 8192);
+        this.reputationHistory = safeText(reputationHistory, 512);
+        this.stockSummary = safeText(stockSummary, 256);
+        // Keep whole item rows intact so the client-side 12-item pager remains valid.
+        // Registry IDs are ASCII, and the 30,000-char cap stays below the packet's UTF limit.
+        this.warehouseSummary = safeLineSummary(warehouseSummary, 30000);
+        this.orderSummary = safeText(orderSummary, 1024);
+        this.visitedVillages = safeLineSummary(visitedVillages, 8192);
         this.guardsEnabled = guardsEnabled;
         this.eventsEnabled = eventsEnabled;
         this.restorationEnabled = restorationEnabled;
         this.hudEnabled = hudEnabled;
+    }
+
+    private static String safeText(String value, int maxLength) {
+        if (value == null || value.isEmpty()) return "";
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+
+    private static String safeLineSummary(String value, int maxLength) {
+        if (value == null || value.isBlank()) return "";
+        StringBuilder result = new StringBuilder(Math.min(value.length(), maxLength));
+        for (String line : value.split("\\n")) {
+            int extra = line.length() + (result.length() == 0 ? 0 : 1);
+            if (result.length() + extra > maxLength) break;
+            if (result.length() > 0) result.append('\n');
+            result.append(line);
+        }
+        return result.toString();
     }
 
     public static VillageSyncPacket empty(int villageRadius, boolean guards, boolean events,

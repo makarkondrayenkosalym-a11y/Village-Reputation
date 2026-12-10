@@ -1,13 +1,29 @@
 package com.villagereputation.system;
 
 import com.villagereputation.data.VillageSavedData;
+import com.villagereputation.villagers.VillagerIdentity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.PoiTypeTags;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -17,10 +33,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 import net.minecraft.world.phys.AABB;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Gradually extends established villages with the original vanilla village buildings.
@@ -30,6 +52,8 @@ public final class VillageExpansionManager {
     private static final int MAX_ADDITIONAL_BUILDINGS = 14;
     private static final long EXPANSION_INTERVAL = 6_000L;
     private static final int PLACEMENT_ATTEMPTS = 40;
+    private static final int HOUSE_CHANCE_DENOMINATOR = 5;
+    private static final int HOUSE_BLOCKS_PER_TICK = 8;
 
     private static final List<String> PLAINS = List.of(
             "plains_small_house_1", "plains_small_house_2", "plains_small_house_3",
@@ -109,6 +133,9 @@ public final class VillageExpansionManager {
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
         data.markChanged();
 
+        if (village.hasHouseBuild()) return false;
+        if (level.random.nextInt(HOUSE_CHANCE_DENOMINATOR) == 0
+                && tryStartHouseConstruction(level, data, village)) return true;
         if (!placeOneBuilding(level, data, village, false)) return false;
 
         data.addNews(village, "Деревня расширилась: жители построили новое здание");
@@ -125,7 +152,7 @@ public final class VillageExpansionManager {
                                               VillageSavedData.Village village) {
         if (village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS + 4) return false;
         if (!placeOneBuilding(level, data, village, true)) return false;
-        data.addNews(village, "Мэр одобрил строительство нового дома за счёт игрока");
+        data.addNews(village, "Мэр одобрил строительство дома за счёт общих ресурсов деревни");
         village.adjustEconomy(2, 4, 1, 3);
         data.markChanged();
         return true;
@@ -134,9 +161,16 @@ public final class VillageExpansionManager {
     private static boolean placeOneBuilding(ServerLevel level, VillageSavedData data,
                                             VillageSavedData.Village village, boolean housesOnly) {
         String biome = villageStyle(level, village.center());
-        List<String> choices = templatesFor(biome);
+        List<String> choices = new java.util.ArrayList<>(templatesFor(biome));
         if (housesOnly) {
             choices = choices.stream().filter(VillageExpansionManager::isHouseTemplate).toList();
+        } else {
+            // New homes are always built gradually by an assigned builder.
+            choices = choices.stream().filter(name -> !isHouseTemplate(name)).toList();
+        }
+        // House templates are unavailable until the village can pay the exact material cost.
+        if (!canAffordHouse(village)) {
+            choices = choices.stream().filter(name -> !isHouseTemplate(name)).toList();
         }
         if (choices.isEmpty()) return false;
 
@@ -195,7 +229,12 @@ public final class VillageExpansionManager {
                     .setKnownShape(false)
                     .setFinalizeEntities(true);
 
+            VillageEconomyPolicy.HouseMaterialCost houseCost = isHouseTemplate(name)
+                    ? houseMaterialCost(village) : null;
+            if (isHouseTemplate(name) && houseCost == null) continue;
+            if (houseCost != null && !consumeHouseMaterials(level, data, village, houseCost)) continue;
             if (!template.placeInWorld(level, origin, origin, settings, level.random, Block.UPDATE_ALL)) {
+                if (houseCost != null) refundHouseMaterials(data, village, houseCost);
                 continue;
             }
 
@@ -204,6 +243,343 @@ public final class VillageExpansionManager {
             return true;
         }
         return false;
+    }
+
+
+    private static VillageEconomyPolicy.HouseMaterialCost houseMaterialCost(
+            VillageSavedData.Village village) {
+        Map<String, Integer> planks = new HashMap<>();
+        Map<String, Integer> logs = new HashMap<>();
+        for (Map.Entry<String, Integer> entry : village.stockItems().entrySet()) {
+            if (entry.getValue() < VillageEconomyPolicy.HOUSE_WOOD_COST) continue;
+            ResourceLocation itemId = ResourceLocation.tryParse(entry.getKey());
+            if (itemId == null) continue;
+            var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(itemId);
+            if (item == Items.AIR) continue;
+            ItemStack stack = new ItemStack(item);
+            if (stack.is(ItemTags.PLANKS)) planks.put(entry.getKey(), entry.getValue());
+            else if (stack.is(ItemTags.LOGS)) logs.put(entry.getKey(), entry.getValue());
+        }
+        return VillageEconomyPolicy.houseMaterialCost(planks, logs,
+                village.stock("minecraft:stone"), village.stock("minecraft:cobblestone"));
+    }
+
+    private static boolean canAffordHouse(VillageSavedData.Village village) {
+        return houseMaterialCost(village) != null;
+    }
+
+    /**
+     * Starts one randomly chosen vanilla home as a saved village-level job.
+     * A builder then places the structure in small batches instead of instantly.
+     */
+    private static boolean tryStartHouseConstruction(ServerLevel level, VillageSavedData data,
+                                                      VillageSavedData.Village village) {
+        if (village.hasHouseBuild() || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
+        VillageEconomyPolicy.HouseMaterialCost cost = houseMaterialCost(village);
+        if (cost == null) return false;
+
+        Villager builder = level.getEntitiesOfClass(Villager.class,
+                        new AABB(village.center()).inflate(80.0D, 24.0D, 80.0D),
+                        resident -> resident.isAlive() && !resident.isBaby()
+                                && village.containsResident(resident.getUUID())
+                                && VillageJobPolicy.BUILDER.equals(village.jobFor(resident.getUUID())))
+                .stream().min(Comparator.comparingDouble(resident ->
+                        resident.distanceToSqr(village.center().getX() + 0.5D,
+                                village.center().getY() + 0.5D,
+                                village.center().getZ() + 0.5D))).orElse(null);
+        if (builder == null) return false;
+
+        String biome = villageStyle(level, village.center());
+        List<String> houseChoices = templatesFor(biome).stream()
+                .filter(VillageExpansionManager::isHouseTemplate)
+                .filter(name -> !village.hasExpandedBuildingTemplate(name))
+                .toList();
+        if (houseChoices.isEmpty()) {
+            houseChoices = templatesFor(biome).stream()
+                    .filter(VillageExpansionManager::isHouseTemplate).toList();
+        }
+        if (houseChoices.isEmpty()) return false;
+
+        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
+            String name = houseChoices.get(level.random.nextInt(houseChoices.size()));
+            ResourceLocation id = new ResourceLocation("minecraft",
+                    "village/" + biome + "/houses/" + name);
+            Optional<StructureTemplate> optional = level.getStructureManager().get(id);
+            if (optional.isEmpty()) continue;
+            StructureTemplate template = optional.get();
+            Vec3i size = template.getSize();
+            if (size.getX() < 4 || size.getZ() < 4 || size.getX() > 25
+                    || size.getZ() > 25 || size.getY() < 3 || size.getY() > 20) continue;
+
+            double angle = level.random.nextDouble() * Math.PI * 2.0D;
+            int distance = 34 + level.random.nextInt(29);
+            int targetX = village.center().getX() + (int) Math.round(Math.cos(angle) * distance);
+            int targetZ = village.center().getZ() + (int) Math.round(Math.sin(angle) * distance);
+            BlockPos column = new BlockPos(targetX, village.center().getY(), targetZ);
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            int baseY = surface.getY();
+            BlockPos origin = new BlockPos(targetX - size.getX() / 2, baseY,
+                    targetZ - size.getZ() / 2);
+            BlockPos buildingCenter = origin.offset(size.getX() / 2, 0, size.getZ() / 2);
+            if (village.hasExpandedBuildingNear(buildingCenter, 22)
+                    || !isAreaClear(level, origin, size, baseY)) continue;
+
+            int poiRadius = Math.max(8, Math.max(size.getX(), size.getZ()) / 2 + 3);
+            boolean nearExistingVillagePoi = level.getPoiManager()
+                    .getInRange(holder -> holder.is(PoiTypeTags.VILLAGE), buildingCenter,
+                            poiRadius, PoiManager.Occupancy.ANY)
+                    .findAny().isPresent();
+            if (nearExistingVillagePoi) continue;
+
+            AABB bounds = new AABB(origin.getX(), baseY, origin.getZ(),
+                    origin.getX() + size.getX(), baseY + size.getY(), origin.getZ() + size.getZ());
+            if (!level.getEntitiesOfClass(LivingEntity.class, bounds.inflate(2.0D),
+                    LivingEntity::isAlive).isEmpty()) continue;
+
+            BlockPos approach = origin.offset(size.getX() / 2, 0, size.getZ() + 2);
+            if (!level.hasChunkAt(approach)) continue;
+            var path = builder.getNavigation().createPath(approach, 0);
+            if (path == null || !path.canReach()) continue;
+            if (!consumeHouseMaterials(level, data, village, cost)) return false;
+
+            village.startHouseBuild(id.toString(), origin, buildingCenter, builder.getUUID(), cost);
+            data.addNews(village, "Строители начали возводить новый дом; координаты: "
+                    + buildingCenter.getX() + " " + buildingCenter.getY() + " " + buildingCenter.getZ());
+            data.markChanged();
+            builder.getLookControl().setLookAt(buildingCenter.getX() + 0.5D,
+                    buildingCenter.getY() + 1.0D, buildingCenter.getZ() + 0.5D, 10.0F, 20.0F);
+            return true;
+        }
+        return false;
+    }
+
+    /** Called by the assigned builder every work tick. Returns true while a house job is active. */
+    public static boolean processHouseBuild(ServerLevel level, VillageSavedData data,
+                                            VillageSavedData.Village village, Villager builder,
+                                            boolean workTime) {
+        if (level == null || data == null || village == null || builder == null
+                || !village.hasHouseBuild()) return false;
+        if (level.getGameTime() < village.houseBuildRetryTick()) return true;
+        UUID assignedBuilder = village.houseBuildBuilder();
+        if (assignedBuilder == null || level.getEntity(assignedBuilder) == null) {
+            // The previous builder may have died or unloaded with its chunk.
+            // Let the first loaded builder claim the persistent job again.
+            village.setHouseBuildBuilder(builder.getUUID());
+            data.markChanged();
+        } else if (!assignedBuilder.equals(builder.getUUID())) {
+            return false;
+        }
+
+        ResourceLocation templateId = ResourceLocation.tryParse(village.houseBuildTemplate());
+        StructureTemplate template = templateId == null ? null
+                : level.getStructureManager().get(templateId).orElse(null);
+        if (template == null) {
+            finishUnusableHouseBuild(data, village, "Шаблон дома не найден");
+            return false;
+        }
+        List<StructureBlockInfo> blocks = readHouseBlocks(level, template);
+        if (blocks.isEmpty()) {
+            finishUnusableHouseBuild(data, village, "Шаблон дома пуст или повреждён");
+            return false;
+        }
+
+        BlockPos origin = village.houseBuildOrigin();
+        BlockPos center = village.houseBuildCenter();
+        Vec3i size = template.getSize();
+        BlockPos approach = origin.offset(size.getX() / 2, 0, size.getZ() + 2);
+        if (builder.blockPosition().distSqr(approach) > 16.0D) {
+            if (builder.getNavigation().isDone()) {
+                var path = builder.getNavigation().createPath(approach, 0);
+                if (path != null && path.canReach()) {
+                    builder.getNavigation().moveTo(path, 0.82D);
+                } else {
+                    // A temporarily unreachable site does not destroy a saved project or
+                    // return its already-reserved resources. Another builder can retry later.
+                    village.setHouseBuildBuilder(null);
+                    village.setHouseBuildRetryTick(level.getGameTime() + 1200L);
+                    data.addNews(village, "Строитель пока не смог добраться до участка; стройка приостановлена и будет повторена позже");
+                    data.markChanged();
+                    return true;
+                }
+            }
+            return true;
+        }
+        if (!workTime) return true;
+
+        int index = Math.min(village.houseBuildIndex(), blocks.size());
+        int placed = 0;
+        while (index < blocks.size() && placed < HOUSE_BLOCKS_PER_TICK) {
+            StructureBlockInfo info = blocks.get(index);
+            index++;
+            if (info.state().isAir()) continue;
+            BlockPos target = origin.offset(info.pos());
+            if (!level.hasChunkAt(target)) {
+                index--;
+                break;
+            }
+            BlockState current = level.getBlockState(target);
+            if (current.equals(info.state())) continue;
+            if (!current.isAir() && !current.canBeReplaced()) {
+                // Never overwrite a player block placed after the construction site was approved.
+                index--;
+                break;
+            }
+            if (!level.setBlock(target, info.state(), Block.UPDATE_ALL)) {
+                index--;
+                break;
+            }
+            if (info.nbt() != null) {
+                BlockEntity blockEntity = level.getBlockEntity(target);
+                if (blockEntity != null) {
+                    CompoundTag blockTag = info.nbt().copy();
+                    blockTag.putInt("x", target.getX());
+                    blockTag.putInt("y", target.getY());
+                    blockTag.putInt("z", target.getZ());
+                    blockEntity.load(blockTag);
+                    blockEntity.setChanged();
+                }
+            }
+            placed++;
+        }
+        village.setHouseBuildIndex(index);
+        if (placed > 0) {
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                    builder.getX(), builder.getY() + 1.0D, builder.getZ(),
+                    1, 0.15D, 0.2D, 0.15D, 0.005D);
+        }
+        data.markChanged();
+
+        if (index >= blocks.size()) {
+            String templateName = templateId.getPath().substring(templateId.getPath().lastIndexOf('/') + 1);
+            village.recordExpandedBuilding(center, templateName);
+            extendPath(level, village.center(), center);
+            village.clearHouseBuild();
+            village.adjustEconomy(2, 2, 0, 4);
+            data.addNews(village, "Новый дом построен: " + templateName.replace('_', ' ')
+                    + "; координаты: " + center.getX() + " " + center.getY() + " " + center.getZ());
+            data.markChanged();
+            celebrateNewHouse(level, village, center, templateName);
+        }
+        return true;
+    }
+
+    private static List<StructureBlockInfo> readHouseBlocks(ServerLevel level, StructureTemplate template) {
+        CompoundTag saved = template.save(new CompoundTag());
+        ListTag palette = saved.getList("palette", Tag.TAG_COMPOUND);
+        if (palette.isEmpty()) {
+            ListTag palettes = saved.getList("palettes", Tag.TAG_LIST);
+            if (!palettes.isEmpty()) palette = palettes.getList(0);
+        }
+        ListTag blockTags = saved.getList("blocks", Tag.TAG_COMPOUND);
+        if (palette.isEmpty() || blockTags.isEmpty()) return List.of();
+
+        List<StructureBlockInfo> result = new ArrayList<>(blockTags.size());
+        var blockLookup = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+        for (int i = 0; i < blockTags.size(); i++) {
+            CompoundTag blockTag = blockTags.getCompound(i);
+            ListTag pos = blockTag.getList("pos", Tag.TAG_INT);
+            int stateIndex = blockTag.getInt("state");
+            if (pos.size() < 3 || stateIndex < 0 || stateIndex >= palette.size()) continue;
+            BlockPos local = new BlockPos(pos.getInt(0), pos.getInt(1), pos.getInt(2));
+            BlockState state = NbtUtils.readBlockState(blockLookup, palette.getCompound(stateIndex));
+            CompoundTag blockEntityNbt = blockTag.contains("nbt", Tag.TAG_COMPOUND)
+                    ? blockTag.getCompound("nbt").copy() : null;
+            result.add(new StructureBlockInfo(local, state, blockEntityNbt));
+        }
+        result.sort(Comparator.comparingInt((StructureBlockInfo block) -> block.pos().getY())
+                .thenComparingInt(block -> block.pos().getX())
+                .thenComparingInt(block -> block.pos().getZ()));
+        return result;
+    }
+
+    private static void finishUnusableHouseBuild(VillageSavedData data,
+                                                  VillageSavedData.Village village,
+                                                  String reason) {
+        int progress = village.houseBuildIndex();
+        if (progress <= 0) {
+            VillageEconomyPolicy.HouseMaterialCost cost = new VillageEconomyPolicy.HouseMaterialCost(
+                    village.houseBuildWoodItem(), village.houseBuildStoneAmount(),
+                    village.houseBuildCobblestoneAmount());
+            refundHouseMaterials(data, village, cost);
+            data.addNews(village, reason + "; строительство отменено, материалы возвращены");
+        } else {
+            // Some template blocks are already in the world. Do not duplicate the paid
+            // resources by refunding them while leaving a partial structure behind.
+            String template = village.houseBuildTemplate();
+            String templateName = template.substring(template.lastIndexOf('/') + 1);
+            BlockPos center = village.houseBuildCenter();
+            village.recordExpandedBuilding(center, templateName + "_unfinished");
+            data.addNews(village, reason + "; частично построенный дом оставлен на месте, материалы не возвращены");
+        }
+        village.clearHouseBuild();
+        data.markChanged();
+    }
+
+    private static void celebrateNewHouse(ServerLevel level, VillageSavedData.Village village,
+                                          BlockPos center, String templateName) {
+        level.playSound(null, center, SoundEvents.VILLAGER_CELEBRATE, SoundSource.NEUTRAL, 1.2F, 1.0F);
+        level.sendParticles(ParticleTypes.FIREWORK, center.getX() + 0.5D,
+                center.getY() + 2.0D, center.getZ() + 0.5D, 18, 2.0D, 2.0D, 2.0D, 0.02D);
+        level.sendParticles(ParticleTypes.HEART, center.getX() + 0.5D,
+                center.getY() + 1.0D, center.getZ() + 0.5D, 14, 2.0D, 1.0D, 2.0D, 0.02D);
+
+        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
+                new AABB(center).inflate(64.0D, 24.0D, 64.0D),
+                resident -> resident.isAlive() && village.containsResident(resident.getUUID()));
+        for (Villager resident : residents) {
+            resident.getLookControl().setLookAt(center.getX() + 0.5D,
+                    center.getY() + 1.0D, center.getZ() + 0.5D, 10.0F, 20.0F);
+            resident.playSound(SoundEvents.VILLAGER_CELEBRATE, 0.5F, 0.9F + level.random.nextFloat() * 0.2F);
+        }
+
+        String announcement = "§a§l🏠 В ДЕРЕВНЕ НОВЫЙ ДОМ! §f"
+                + templateName.replace('_', ' ') + " · координаты: "
+                + center.getX() + " " + center.getY() + " " + center.getZ()
+                + " · жители празднуют!";
+        BlockPos villageCenter = village.center();
+        for (ServerPlayer player : level.players()) {
+            if (player.blockPosition().distSqr(villageCenter) <= 128L * 128L
+                    || player.blockPosition().distSqr(center) <= 64L * 64L) {
+                player.displayClientMessage(Component.literal(announcement), false);
+            }
+        }
+    }
+
+    private static boolean consumeHouseMaterials(ServerLevel level, VillageSavedData data,
+                                                 VillageSavedData.Village village,
+                                                 VillageEconomyPolicy.HouseMaterialCost cost) {
+        if (cost == null || !VillageStockManager.consume(level, data, village,
+                cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST)) return false;
+        if (cost.cobblestoneAmount() > 0
+                && !VillageStockManager.consume(level, data, village,
+                        "minecraft:cobblestone", cost.cobblestoneAmount())) {
+            village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+            return false;
+        }
+        if (cost.stoneAmount() > 0
+                && !VillageStockManager.consume(level, data, village,
+                        "minecraft:stone", cost.stoneAmount())) {
+            if (cost.cobblestoneAmount() > 0) {
+                village.addStock("minecraft:cobblestone", cost.cobblestoneAmount());
+            }
+            village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+            return false;
+        }
+        data.markChanged();
+        return true;
+    }
+
+    private static void refundHouseMaterials(VillageSavedData data,
+                                             VillageSavedData.Village village,
+                                             VillageEconomyPolicy.HouseMaterialCost cost) {
+        if (cost == null) return;
+        village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+        if (cost.stoneAmount() > 0) village.addStock("minecraft:stone", cost.stoneAmount());
+        if (cost.cobblestoneAmount() > 0) {
+            village.addStock("minecraft:cobblestone", cost.cobblestoneAmount());
+        }
+        data.markChanged();
     }
 
     private static boolean isAreaClear(ServerLevel level, BlockPos origin, Vec3i size, int baseY) {

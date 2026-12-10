@@ -77,6 +77,9 @@ class VillageJobPolicyTest {
         assertFalse(VillageJobPolicy.shouldEndMineTrip(7));
         assertTrue(VillageJobPolicy.shouldEndMineTrip(8));
         assertEquals(35, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
+        assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_WIDTH);
+        assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_HEIGHT);
+        assertEquals(20L, VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);
     }
 
     @Test

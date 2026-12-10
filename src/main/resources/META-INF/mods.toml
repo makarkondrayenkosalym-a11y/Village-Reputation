@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="village_reputation"
-version="1.9"
+version="1.11"
 displayName="Village Reputation"
 authors="Village Reputation Team"
 description='''A living village expansion with autonomous village events, player-resident conversations, persistent social memories, reputation, guards and economy.'''

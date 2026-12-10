@@ -2,7 +2,7 @@ package com.villagereputation.system;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class VillageEconomyPolicyTest {
     @Test
@@ -81,6 +81,64 @@ class VillageEconomyPolicyTest {
         assertEquals(100, VillageEconomyPolicy.addToStock(90, 10));
         assertEquals(4096, VillageEconomyPolicy.addToStock(4090, 20));
         assertEquals(12, VillageEconomyPolicy.addToStock(12, -5));
+    }
+
+    @Test
+    void housesAcceptAnySinglePlankOrLogTypeAndTwentyStoneUnits() {
+        assertNotNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:spruce_planks", 20), java.util.Map.of(), 0, 20));
+        assertNotNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of(), java.util.Map.of("minecraft:birch_log", 20), 20, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:oak_planks", 10, "minecraft:spruce_planks", 10),
+                java.util.Map.of(), 20, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:oak_planks", 20), java.util.Map.of(), 19, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of(), java.util.Map.of("minecraft:oak_log", 19), 20, 0));
+    }
+
+    @Test
+    void houseCostPrefersPlanksAndAllowsStoneAndCobblestoneTogether() {
+        assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
+                "minecraft:birch_planks", 10, 10),
+                VillageEconomyPolicy.houseMaterialCost(
+                        java.util.Map.of("minecraft:birch_planks", 20),
+                        java.util.Map.of("minecraft:oak_log", 30), 10, 10));
+        assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
+                "minecraft:oak_log", 0, 20),
+                VillageEconomyPolicy.houseMaterialCost(
+                        java.util.Map.of(), java.util.Map.of("minecraft:oak_log", 20), 10, 20));
+    }
+
+    @Test
+    void virtualAndPhysicalStorageStockIsSeparatedBeforeSpending() {
+        assertEquals(6, VillageEconomyPolicy.virtualStockAvailable(10, 4));
+        assertEquals(0, VillageEconomyPolicy.virtualStockAvailable(5, 9));
+        assertEquals(0, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 5));
+        assertEquals(2, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 8));
+        assertEquals(3, VillageEconomyPolicy.storageWithdrawalRequired(10, 20, 3));
+        assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(4, 2, 5));
+        assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(10, 10, 0));
+    }
+
+    @Test
+    void storageCapTracksOnlyThePhysicalQuantityActuallyCredited() {
+        assertEquals(6, VillageEconomyPolicy.acceptedStorageDeposit(4090, 20));
+        assertEquals(0, VillageEconomyPolicy.acceptedStorageDeposit(4096, 20));
+        assertEquals(20, VillageEconomyPolicy.acceptedStorageDeposit(100, 20));
+        assertEquals(6, VillageEconomyPolicy.accountedStorageLoss(6, 20));
+        assertEquals(0, VillageEconomyPolicy.accountedStorageLoss(0, 20));
+        assertEquals(1, VillageEconomyPolicy.accountedStorageLoss(2, 1));
+    }
+
+    @Test
+    void chestInventoryChangesUpdateAggregateStockWithoutNegativeCounts() {
+        assertEquals(15, VillageEconomyPolicy.stockAfterStorageDelta(10, 5, 10));
+        assertEquals(7, VillageEconomyPolicy.stockAfterStorageDelta(10, 8, 5));
+        assertEquals(0, VillageEconomyPolicy.stockAfterStorageDelta(2, 8, 0));
+        assertEquals(4096, VillageEconomyPolicy.stockAfterStorageDelta(4094, 0, 10));
+        assertEquals(12, VillageEconomyPolicy.stockAfterStorageDelta(12, -5, 0));
     }
 
     @Test
