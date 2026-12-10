@@ -44,4 +44,24 @@ class VillageJobPolicyTest {
         assertTrue(VillageJobPolicy.shouldDeliver(2, 64, true));
         assertTrue(VillageJobPolicy.shouldDeliver(1, 1, false));
     }
+
+    @Test
+    void minerNeedsARealSafeShallowRouteThroughSoilIntoStone() {
+        assertFalse(VillageJobPolicy.isValidMinePlan(3, 5, 3, 0));
+        assertFalse(VillageJobPolicy.isValidMinePlan(4, 1, 3, 0));
+        assertFalse(VillageJobPolicy.isValidMinePlan(5, 3, 0, 0));
+        assertFalse(VillageJobPolicy.isValidMinePlan(6, 3, 2, 2));
+        assertFalse(VillageJobPolicy.isValidMinePlan(8, 3, 2, 0));
+        assertTrue(VillageJobPolicy.isValidMinePlan(5, 3, 1, 1));
+        assertTrue(VillageJobPolicy.isValidMinePlan(7, 5, 4, 0));
+    }
+
+    @Test
+    void foresterOnlyFellsBoundedWholeTrees() {
+        assertFalse(VillageJobPolicy.isHarvestableTree(0));
+        assertFalse(VillageJobPolicy.isHarvestableTree(1));
+        assertTrue(VillageJobPolicy.isHarvestableTree(2));
+        assertTrue(VillageJobPolicy.isHarvestableTree(48));
+        assertFalse(VillageJobPolicy.isHarvestableTree(49));
+    }
 }
