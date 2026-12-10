@@ -222,6 +222,8 @@ public final class VillageRepairManager {
             for (int y = -4; y <= 4; y++) {
                 for (int z = -8; z <= 8; z++) {
                     BlockPos chestPos = repairPos.offset(x, y, z);
+                    // Marked warehouses are consumed through the shared stock ledger above.
+                    if (village.storageChests().contains(chestPos)) continue;
                     if (!level.hasChunkAt(chestPos)
                             || !(level.getBlockEntity(chestPos) instanceof Container container)) continue;
                     if (data.findNearest(level.dimension(), chestPos, data.villageRadius()) != village

@@ -53,6 +53,18 @@ public final class VillageStockManager {
         data.markChanged();
     }
 
+    /** Returns the registered chest positions near a player/container location. */
+    public static Set<BlockPos> nearbyStoragePositions(VillageSavedData.Village village,
+                                                         BlockPos center, int radius) {
+        Set<BlockPos> positions = new LinkedHashSet<>();
+        if (village == null || center == null || radius < 0) return positions;
+        long radiusSquared = (long) radius * radius;
+        for (BlockPos pos : village.storageChests()) {
+            if (pos.distSqr(center) <= radiusSquared) positions.add(pos.immutable());
+        }
+        return positions;
+    }
+
     /** Synchronizes marked chests near an opened/closed container. */
     public static Set<BlockPos> syncNearbyChests(ServerLevel level, VillageSavedData data,
                                                   VillageSavedData.Village village, BlockPos center) {
@@ -170,16 +182,20 @@ public final class VillageStockManager {
         if (remaining > 0) return false;
 
         Set<BlockPos> changedChests = new LinkedHashSet<>();
+        List<SlotRemoval> applied = new ArrayList<>();
         for (SlotRemoval removal : plan) {
             ItemStack current = removal.container().getItem(removal.slot());
-            if (current.isEmpty() || current.getCount() < removal.amount()
-                    || current != removal.container().getItem(removal.slot())) {
-                // All server-side stock actions are synchronous; this is a defensive guard.
+            if (current.isEmpty() || current.getCount() < removal.amount()) {
+                for (SlotRemoval rollback : applied) {
+                    rollback.container().setItem(rollback.slot(), rollback.originalStack().copy());
+                    rollback.container().setChanged();
+                }
                 return false;
             }
             current.shrink(removal.amount());
             removal.container().setChanged();
             changedChests.add(removal.chestPos());
+            applied.add(removal);
         }
 
         if (!village.consumeStock(itemId, amount)) {
