@@ -5,16 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ReputationScaleTest {
     @Test
-    void approvedTierAnchorsAreExact() {
-        assertEquals(2.50D, ReputationScale.priceMultiplier(0), 0.00001D);
+    void reputationMilestonesHaveExpectedTradePrices() {
+        assertEquals(3.00D, ReputationScale.priceMultiplier(0), 0.00001D);
         assertEquals(2.50D, ReputationScale.priceMultiplier(10), 0.00001D);
-        assertEquals(2.00D, ReputationScale.priceMultiplier(25), 0.00001D);
-        assertEquals(1.05D, ReputationScale.priceMultiplier(49), 0.00001D);
+        assertEquals(2.00D, ReputationScale.priceMultiplier(20), 0.00001D);
+        assertEquals(1.50D, ReputationScale.priceMultiplier(30), 0.00001D);
+        assertEquals(1.20D, ReputationScale.priceMultiplier(40), 0.00001D);
         assertEquals(1.00D, ReputationScale.priceMultiplier(50), 0.00001D);
-        assertEquals(1.00D, ReputationScale.priceMultiplier(74), 0.00001D);
-        assertEquals(0.80D, ReputationScale.priceMultiplier(89), 0.00001D);
-        assertEquals(0.60D, ReputationScale.priceMultiplier(99), 0.00001D);
-        assertEquals(0.10D, ReputationScale.priceMultiplier(100), 0.00001D);
+        assertEquals(0.95D, ReputationScale.priceMultiplier(60), 0.00001D);
+        assertEquals(0.85D, ReputationScale.priceMultiplier(70), 0.00001D);
+        assertEquals(0.70D, ReputationScale.priceMultiplier(80), 0.00001D);
+        assertEquals(0.55D, ReputationScale.priceMultiplier(90), 0.00001D);
+        assertEquals(0.25D, ReputationScale.priceMultiplier(100), 0.00001D);
     }
 
     @Test
@@ -24,8 +26,8 @@ class ReputationScaleTest {
 
     @Test
     void valuesOutsideRangeAreClamped() {
-        assertEquals(2.50D, ReputationScale.priceMultiplier(-100), 0.00001D);
-        assertEquals(0.10D, ReputationScale.priceMultiplier(500), 0.00001D);
+        assertEquals(3.00D, ReputationScale.priceMultiplier(-100), 0.00001D);
+        assertEquals(0.25D, ReputationScale.priceMultiplier(500), 0.00001D);
     }
 
     @Test
