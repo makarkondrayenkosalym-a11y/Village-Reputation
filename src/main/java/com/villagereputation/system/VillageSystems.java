@@ -96,6 +96,10 @@ public final class VillageSystems {
     private static final int EXPEL_GRACE_TICKS = ExpulsionPolicy.GRACE_TICKS;
     // Keep guard path requests local: long, repeatedly recalculated cross-chunk paths are fragile and expensive.
     private static final double MAX_GUARD_CHASE_DISTANCE_SQR = 64.0D * 64.0D;
+    // A guard may be up to 64 blocks from a player who is up to 48 blocks
+    // from the village center. Count the whole 112-block pursuit envelope so
+    // ensureGuards does not spawn duplicates while existing guards respond.
+    private static final double GUARD_TRACK_RADIUS = 120.0D;
     private static final long GUARD_PATH_REFRESH_TICKS = 20L;
     private static final long ZOMBIE_ALARM_COOLDOWN_TICKS = 20L * 60L * 5L;
     private static final long ZOMBIE_RESPONSE_TICKS = 20L * 60L;
@@ -186,7 +190,8 @@ public final class VillageSystems {
         int population = village.population();
         int desired = VillageGrowthPolicy.desiredGuards(population, ModConfig.GUARD_LIMIT.get());
 
-        AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
+        AABB villageArea = new AABB(village.center()).inflate(
+                GUARD_TRACK_RADIUS, GUARD_TRACK_RADIUS, GUARD_TRACK_RADIUS);
         int existing = level.getEntitiesOfClass(GuardEntity.class, villageArea,
                 guard -> guard.isAlive()
                         && village.id().equals(guard.getPersistentData().getString("vr_village_id"))).size();
