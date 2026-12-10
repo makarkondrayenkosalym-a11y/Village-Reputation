@@ -84,24 +84,31 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
-    void housesRequireTwentyOfOneOakWoodTypeAndTwentyStoneUnits() {
-        assertTrue(VillageEconomyPolicy.canBuildHouse(20, 0, 0, 20));
-        assertTrue(VillageEconomyPolicy.canBuildHouse(0, 20, 20, 0));
-        assertTrue(VillageEconomyPolicy.canBuildHouse(25, 30, 10, 10));
-        assertFalse(VillageEconomyPolicy.canBuildHouse(19, 19, 20, 0));
-        assertFalse(VillageEconomyPolicy.canBuildHouse(20, 0, 19, 0));
-        assertFalse(VillageEconomyPolicy.canBuildHouse(-20, 0, 20, 0));
+    void housesAcceptAnySinglePlankOrLogTypeAndTwentyStoneUnits() {
+        assertNotNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:spruce_planks", 20), java.util.Map.of(), 0, 20));
+        assertNotNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of(), java.util.Map.of("minecraft:birch_log", 20), 20, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:oak_planks", 10, "minecraft:spruce_planks", 10),
+                java.util.Map.of(), 20, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of("minecraft:oak_planks", 20), java.util.Map.of(), 19, 0));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(
+                java.util.Map.of(), java.util.Map.of("minecraft:oak_log", 19), 20, 0));
     }
 
     @Test
-    void houseCostChoosesPlanksFirstAndAllowsStoneAndCobblestoneTogether() {
+    void houseCostPrefersPlanksAndAllowsStoneAndCobblestoneTogether() {
         assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
-                "minecraft:oak_planks", 10, 10),
-                VillageEconomyPolicy.houseMaterialCost(20, 20, 10, 10));
+                "minecraft:birch_planks", 10, 10),
+                VillageEconomyPolicy.houseMaterialCost(
+                        java.util.Map.of("minecraft:birch_planks", 20),
+                        java.util.Map.of("minecraft:oak_log", 30), 10, 10));
         assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
                 "minecraft:oak_log", 0, 20),
-                VillageEconomyPolicy.houseMaterialCost(0, 20, 10, 20));
-        assertNull(VillageEconomyPolicy.houseMaterialCost(19, 100, 19, 0));
+                VillageEconomyPolicy.houseMaterialCost(
+                        java.util.Map.of(), java.util.Map.of("minecraft:oak_log", 20), 10, 20));
     }
 
     @Test

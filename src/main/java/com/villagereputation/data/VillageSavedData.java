@@ -353,6 +353,14 @@ public final class VillageSavedData extends SavedData {
         private String mayorName = "";
         private final List<BlockPos> expandedBuildings = new ArrayList<>();
         private final Set<String> expandedBuildingTemplates = new LinkedHashSet<>();
+        private String houseBuildTemplate = "";
+        private long houseBuildOrigin;
+        private long houseBuildCenter;
+        private int houseBuildIndex;
+        private UUID houseBuildBuilder;
+        private String houseBuildWoodItem = "";
+        private int houseBuildStoneAmount;
+        private int houseBuildCobblestoneAmount;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -507,6 +515,48 @@ public final class VillageSavedData extends SavedData {
         public void setNextRareEventTick(long tick) { nextRareEventTick = tick; }
         public long nextExpansionTick() { return nextExpansionTick; }
         public void setNextExpansionTick(long tick) { nextExpansionTick = tick; }
+        public boolean hasHouseBuild() { return houseBuildTemplate != null && !houseBuildTemplate.isBlank(); }
+        public String houseBuildTemplate() { return houseBuildTemplate == null ? "" : houseBuildTemplate; }
+        public BlockPos houseBuildOrigin() { return BlockPos.of(houseBuildOrigin); }
+        public BlockPos houseBuildCenter() { return BlockPos.of(houseBuildCenter); }
+        public int houseBuildIndex() { return Math.max(0, houseBuildIndex); }
+        public UUID houseBuildBuilder() { return houseBuildBuilder; }
+        public String houseBuildWoodItem() { return houseBuildWoodItem == null ? "" : houseBuildWoodItem; }
+        public int houseBuildStoneAmount() { return Math.max(0, houseBuildStoneAmount); }
+        public int houseBuildCobblestoneAmount() { return Math.max(0, houseBuildCobblestoneAmount); }
+
+        public void startHouseBuild(String template, BlockPos origin, BlockPos center, UUID builder,
+                                    VillageEconomyPolicy.HouseMaterialCost cost) {
+            if (template == null || template.isBlank() || origin == null || center == null
+                    || builder == null || cost == null) return;
+            houseBuildTemplate = template;
+            houseBuildOrigin = origin.asLong();
+            houseBuildCenter = center.asLong();
+            houseBuildIndex = 0;
+            houseBuildBuilder = builder;
+            houseBuildWoodItem = cost.woodItemId();
+            houseBuildStoneAmount = cost.stoneAmount();
+            houseBuildCobblestoneAmount = cost.cobblestoneAmount();
+        }
+
+        public void setHouseBuildBuilder(UUID builder) { houseBuildBuilder = builder; }
+        public void setHouseBuildIndex(int index) { houseBuildIndex = Math.max(0, index); }
+        public boolean releaseHouseBuildBuilder(UUID builder) {
+            if (builder == null || !builder.equals(houseBuildBuilder)) return false;
+            houseBuildBuilder = null;
+            return true;
+        }
+        public void clearHouseBuild() {
+            houseBuildTemplate = "";
+            houseBuildOrigin = 0L;
+            houseBuildCenter = 0L;
+            houseBuildIndex = 0;
+            houseBuildBuilder = null;
+            houseBuildWoodItem = "";
+            houseBuildStoneAmount = 0;
+            houseBuildCobblestoneAmount = 0;
+        }
+
         public int expandedBuildingCount() { return expandedBuildings.size(); }
         public boolean hasExpandedBuildingNear(BlockPos pos, int radius) {
             double limit = (double) radius * radius;
@@ -678,6 +728,7 @@ public final class VillageSavedData extends SavedData {
         }
 
         public int stock(String itemId) { return stock.getOrDefault(itemId, 0); }
+        public Map<String, Integer> stockItems() { return Map.copyOf(stock); }
 
         public String jobFor(UUID residentId) {
             return residentId == null ? "" : jobAssignments.getOrDefault(residentId, "");
@@ -775,6 +826,14 @@ public final class VillageSavedData extends SavedData {
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
             tag.putLong("nextExpansionTick", nextExpansionTick);
+            tag.putString("houseBuildTemplate", houseBuildTemplate == null ? "" : houseBuildTemplate);
+            tag.putLong("houseBuildOrigin", houseBuildOrigin);
+            tag.putLong("houseBuildCenter", houseBuildCenter);
+            tag.putInt("houseBuildIndex", houseBuildIndex);
+            if (houseBuildBuilder != null) tag.putUUID("houseBuildBuilder", houseBuildBuilder);
+            tag.putString("houseBuildWoodItem", houseBuildWoodItem == null ? "" : houseBuildWoodItem);
+            tag.putInt("houseBuildStoneAmount", houseBuildStoneAmount);
+            tag.putInt("houseBuildCobblestoneAmount", houseBuildCobblestoneAmount);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag buildingPermitsTag = new ListTag();
@@ -923,6 +982,14 @@ public final class VillageSavedData extends SavedData {
                     ? tag.getLong("nextRareEventTick") : -1L;
             village.nextExpansionTick = tag.contains("nextExpansionTick")
                     ? tag.getLong("nextExpansionTick") : -1L;
+            village.houseBuildTemplate = tag.getString("houseBuildTemplate");
+            village.houseBuildOrigin = tag.getLong("houseBuildOrigin");
+            village.houseBuildCenter = tag.getLong("houseBuildCenter");
+            village.houseBuildIndex = Math.max(0, tag.getInt("houseBuildIndex"));
+            if (tag.hasUUID("houseBuildBuilder")) village.houseBuildBuilder = tag.getUUID("houseBuildBuilder");
+            village.houseBuildWoodItem = tag.getString("houseBuildWoodItem");
+            village.houseBuildStoneAmount = Math.max(0, tag.getInt("houseBuildStoneAmount"));
+            village.houseBuildCobblestoneAmount = Math.max(0, tag.getInt("houseBuildCobblestoneAmount"));
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
             ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);

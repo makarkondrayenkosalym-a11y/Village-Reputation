@@ -1,5 +1,7 @@
 package com.villagereputation.system;
 
+import java.util.Map;
+
 /**
  * Pure rules for village food production and stock limits.
  * One food unit represents a shared ration for approximately four residents.
@@ -13,25 +15,31 @@ public final class VillageEconomyPolicy {
     public record HouseMaterialCost(String woodItemId, int stoneAmount, int cobblestoneAmount) {}
 
     /**
-     * A house needs twenty of one wood type (oak planks OR oak logs) and twenty
-     * stone units. Stone and cobblestone may be combined; planks and logs may not.
+     * A house needs twenty items of one available plank type OR one log type, plus
+     * twenty combined stone/cobblestone. The caller passes only tag-validated wood.
      */
-    public static HouseMaterialCost houseMaterialCost(int oakPlanks, int oakLogs,
+    public static HouseMaterialCost houseMaterialCost(Map<String, Integer> plankStocks,
+                                                       Map<String, Integer> logStocks,
                                                        int stone, int cobblestone) {
         int safeStone = Math.max(0, stone);
         int safeCobblestone = Math.max(0, cobblestone);
         if ((long) safeStone + safeCobblestone < HOUSE_STONE_COST) return null;
-        String woodItem = Math.max(0, oakPlanks) >= HOUSE_WOOD_COST
-                ? "minecraft:oak_planks"
-                : Math.max(0, oakLogs) >= HOUSE_WOOD_COST ? "minecraft:oak_log" : null;
+        String woodItem = firstAffordableWood(plankStocks);
+        if (woodItem == null) woodItem = firstAffordableWood(logStocks);
         if (woodItem == null) return null;
         int cobblestoneUsed = Math.min(HOUSE_STONE_COST, safeCobblestone);
         return new HouseMaterialCost(woodItem, HOUSE_STONE_COST - cobblestoneUsed,
                 cobblestoneUsed);
     }
 
-    public static boolean canBuildHouse(int oakPlanks, int oakLogs, int stone, int cobblestone) {
-        return houseMaterialCost(oakPlanks, oakLogs, stone, cobblestone) != null;
+    private static String firstAffordableWood(Map<String, Integer> stocks) {
+        if (stocks == null) return null;
+        return stocks.entrySet().stream()
+                .filter(entry -> entry.getKey() != null && !entry.getKey().isBlank()
+                        && entry.getValue() != null && entry.getValue() >= HOUSE_WOOD_COST)
+                .sorted(Map.Entry.comparingByKey())
+                .map(Map.Entry::getKey)
+                .findFirst().orElse(null);
     }
 
     public static int dailyFoodRequired(int population) {

@@ -2255,7 +2255,12 @@ public final class VillageSystems {
                     data.unregisterVillager(level.dimension(), victim.blockPosition(), victim.getUUID(),
                             deceased.getPersistentData().getString("vr_village_id"));
                     village.adjustEconomy(0, -1, -4, -3);
-                    data.addNews(village, "Житель деревни погиб; жители скорбят");
+                    String deceasedName = VillagerIdentity.name(deceased);
+                    boolean minerDied = VillageJobPolicy.MINER.equals(
+                            deceased.getPersistentData().getString("vr_job_role"));
+                    data.addNews(village, minerDied
+                            ? "Шахтёр " + deceasedName + " погиб во время работы; деревня скорбит"
+                            : deceasedName + " погиб; жители деревни скорбят");
                     notifyVillagersOfLoss(level, village, deceased);
                 } else if (guardKilled) {
                     village.adjustEconomy(0, -2, -8, -5);
@@ -2356,33 +2361,54 @@ public final class VillageSystems {
     }
 
     private void notifyVillagersOfLoss(ServerLevel level, VillageSavedData.Village village, Villager deceased) {
-        List<Villager> mourners = level.getEntitiesOfClass(Villager.class,
-                deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
+        // A miner can die far below ground, dozens of blocks from the village.
+        // Mourning is therefore announced to the settlement, not only to entities
+        // standing beside the death position.
+        BlockPos villageCenter = village.center();
+        AABB villageArea = new AABB(villageCenter).inflate(56.0D, 20.0D, 56.0D);
+        List<Villager> mourners = level.getEntitiesOfClass(Villager.class, villageArea,
                 resident -> resident.isAlive() && resident != deceased && !resident.isBaby()
                         && village.containsResident(resident.getUUID()));
-        mourners.sort(Comparator.comparingDouble(deceased::distanceToSqr));
-        for (int i = 0; i < Math.min(5, mourners.size()); i++) {
+        if (mourners.size() < 5) {
+            List<Villager> nearbyMourners = level.getEntitiesOfClass(Villager.class,
+                    deceased.getBoundingBox().inflate(22.0D, 8.0D, 22.0D),
+                    resident -> resident.isAlive() && resident != deceased && !resident.isBaby()
+                            && village.containsResident(resident.getUUID()));
+            for (Villager resident : nearbyMourners) {
+                if (!mourners.contains(resident)) mourners.add(resident);
+            }
+        }
+        mourners.sort(Comparator.comparingDouble((Villager resident) ->
+                resident.distanceToSqr(villageCenter.getX() + 0.5D,
+                        villageCenter.getY() + 0.5D, villageCenter.getZ() + 0.5D)));
+        for (int i = 0; i < Math.min(8, mourners.size()); i++) {
             Villager mourner = mourners.get(i);
             mourner.getPersistentData().putLong("vr_mourning_until", level.getGameTime() + 20L * 60L * 3L);
-            mourner.getPersistentData().putLong("vr_mourning_next_effect", level.getGameTime() + 600L);
+            mourner.getPersistentData().putLong("vr_mourning_next_effect", level.getGameTime() + 100L);
             mourner.getPersistentData().putString("vr_mourning_village", village.id());
-            mourner.getLookControl().setLookAt(deceased, 8.0F, 20.0F);
+            mourner.getLookControl().setLookAt(villageCenter.getX() + 0.5D,
+                    villageCenter.getY() + 1.0D, villageCenter.getZ() + 0.5D, 8.0F, 20.0F);
             mourner.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.72F + level.random.nextFloat() * 0.12F);
             level.sendParticles(ParticleTypes.SOUL, mourner.getX(), mourner.getY() + 1.0D,
                     mourner.getZ(), 2, 0.18D, 0.25D, 0.18D, 0.005D);
         }
 
+        String deceasedName = VillagerIdentity.name(deceased);
+        boolean minerDied = VillageJobPolicy.MINER.equals(
+                deceased.getPersistentData().getString("vr_job_role"));
+        String announcement = minerDied
+                ? "§c§lТрагедия в деревне! Шахтёр " + deceasedName
+                    + " погиб в шахте. Жители собрались скорбеть."
+                : "§c§lТрагедия в деревне! " + deceasedName
+                    + " погиб. Жители собрались скорбеть.";
+        level.playSound(null, villageCenter, SoundEvents.VILLAGER_NO, net.minecraft.sounds.SoundSource.NEUTRAL,
+                1.0F, 0.8F);
+        level.sendParticles(ParticleTypes.SOUL, villageCenter.getX() + 0.5D,
+                villageCenter.getY() + 1.0D, villageCenter.getZ() + 0.5D,
+                18, 3.0D, 1.0D, 3.0D, 0.02D);
         for (ServerPlayer player : level.players()) {
-            if (player.blockPosition().distSqr(deceased.blockPosition()) > 24L * 24L) continue;
-            int reputation = village.getReputation(player.getUUID());
-            int spoken = 0;
-            for (Villager mourner : mourners) {
-                if (mourner.distanceToSqr(player) > 18.0D * 18.0D) continue;
-                String phrase = VillagerDialogue.pick(level.random, reputation, "mourning");
-                if (phrase == null) continue;
-                player.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(mourner) + ": «" + phrase + "»"));
-                mourner.getLookControl().setLookAt(player, 8.0F, 20.0F);
-                if (++spoken >= 2) break;
+            if (player.blockPosition().distSqr(villageCenter) <= 128L * 128L) {
+                player.displayClientMessage(Component.literal(announcement), false);
             }
         }
     }

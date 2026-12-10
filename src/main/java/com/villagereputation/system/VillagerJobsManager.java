@@ -59,6 +59,7 @@ public final class VillagerJobsManager {
     private static final int MINE_MAX_DEPTH = VillageJobPolicy.MINER_MAX_DEPTH;
     private static final int MINE_SITE_MAX_RADIUS = VillageJobPolicy.MINER_SITE_MAX_RADIUS;
     private static final int MINE_SEARCH_INTERVAL = 200;
+    private static final long MINE_REPLAN_COOLDOWN_TICKS = 24_000L;
     private static final String MINE_ACTIVE_KEY = "vr_miner_active";
     private static final String MINE_ROUTE_KEY = "vr_miner_route";
     private static final String MINE_TARGET_KEY = "vr_miner_target";
@@ -663,10 +664,18 @@ public final class VillagerJobsManager {
                 villager.getNavigation().stop();
                 active = true;
             } else {
+                // A depleted/unsafe mine is retired. Without this cooldown the worker
+                // immediately opens a fresh shaft every few seconds and scars the terrain.
+                boolean retiringMine = routeReady || tag.contains(MINE_TARGET_KEY)
+                        || tag.getBoolean(MINE_EXHAUSTED_KEY);
                 clearMineRoute(tag);
-                if (level.getGameTime() < tag.getLong("vr_job_next_search")) return;
+                long now = level.getGameTime();
+                if (retiringMine) {
+                    tag.putLong("vr_job_next_search", now + MINE_REPLAN_COOLDOWN_TICKS);
+                }
+                if (now < tag.getLong("vr_job_next_search")) return;
                 MinePlan plan = findMinePlan(level, village, villager);
-                tag.putLong("vr_job_next_search", level.getGameTime() + MINE_SEARCH_INTERVAL);
+                tag.putLong("vr_job_next_search", now + MINE_SEARCH_INTERVAL);
                 if (plan == null) return;
                 saveMineRoute(tag, plan);
                 villager.getNavigation().stop();
