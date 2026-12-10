@@ -134,14 +134,27 @@ public final class VillageEventManager {
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || !(event.getLevel() instanceof ServerLevel level)
                 || !"fire".equals(player.getPersistentData().getString("vr_event_type"))) return;
-        BlockPos target = BlockPos.of(player.getPersistentData().getLong("vr_event_fire_pos"));
+        var tag = player.getPersistentData();
+        String expectedDimension = tag.getString("vr_event_dimension");
+        if (!expectedDimension.isBlank()
+                && !expectedDimension.equals(level.dimension().location().toString())) return;
+        if (player.getServer() == null
+                || player.getServer().overworld().getGameTime() > tag.getLong("vr_event_expiry")) {
+            cleanupUnfinishedEvent(player, tag);
+            clearActive(tag);
+            player.sendSystemMessage(Component.literal("§7Срок события истёк."));
+            return;
+        }
+        BlockPos target = BlockPos.of(tag.getLong("vr_event_fire_pos"));
         if (!target.equals(event.getPos()) || !player.getItemInHand(event.getHand()).is(Items.WATER_BUCKET)) return;
         var state = level.getBlockState(target);
         if (!state.hasProperty(CampfireBlock.LIT) || !state.getValue(CampfireBlock.LIT)) return;
-        level.setBlock(target, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+        if (!level.setBlock(target, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL)) return;
         if (!player.getAbilities().instabuild) {
             player.getItemInHand(event.getHand()).shrink(1);
-            if (!player.getInventory().add(new ItemStack(Items.BUCKET))) player.drop(new ItemStack(Items.BUCKET), false);
+            if (!player.getInventory().add(new ItemStack(Items.BUCKET))) {
+                player.drop(new ItemStack(Items.BUCKET), false);
+            }
         }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
