@@ -72,6 +72,7 @@ public final class VillagerJobsManager {
     private static final String FORESTER_LOGS_KEY = "vr_forester_tree_logs";
     private static final String FORESTER_LOG_INDEX_KEY = "vr_forester_tree_index";
     private static final String FORESTER_ROOT_KEY = "vr_forester_tree_root";
+    private static final String FORESTER_SAPLING_KEY = "vr_forester_tree_sapling";
     private static final String FORESTER_NEXT_CHOP_KEY = "vr_forester_next_chop";
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
@@ -261,11 +262,12 @@ public final class VillagerJobsManager {
             if (plantOneSaplingFromStock(level, data, village, villager)) return;
         }
 
+        // The saved tree-felling job pauses outside the resident's scheduled shift.
+        if (!workTime) return;
         if (tag.getBoolean(FORESTER_FELLING_KEY)) {
             tickForesterFelling(level, data, village, villager);
             return;
         }
-        if (!workTime) return;
 
         BlockPos target = tag.contains(TARGET_KEY) ? BlockPos.of(tag.getLong(TARGET_KEY)) : null;
         BlockPos approach = tag.contains(APPROACH_KEY) ? BlockPos.of(tag.getLong(APPROACH_KEY)) : null;
@@ -324,6 +326,9 @@ public final class VillagerJobsManager {
         for (BlockPos log : logs) savedLogs.add(LongTag.valueOf(log.asLong()));
         tag.put(FORESTER_LOGS_KEY, savedLogs);
         tag.putLong(FORESTER_ROOT_KEY, root.asLong());
+        Item sapling = saplingForLog(level.getBlockState(root));
+        var saplingId = BuiltInRegistries.ITEM.getKey(sapling);
+        tag.putString(FORESTER_SAPLING_KEY, saplingId == null ? "" : saplingId.toString());
         tag.putInt(FORESTER_LOG_INDEX_KEY, 0);
         tag.putLong(FORESTER_NEXT_CHOP_KEY, level.getGameTime());
         tag.putBoolean(FORESTER_FELLING_KEY, true);
@@ -384,9 +389,9 @@ public final class VillagerJobsManager {
         if (level.destroyBlock(pos, false, villager)) {
             addDropsToVillageStock(data, village, drops);
             level.levelEvent(2001, pos, Block.getId(state));
-            level.sendParticles(ParticleTypes.BLOCK,
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                     pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D,
-                    5, 0.18D, 0.18D, 0.18D, 0.05D);
+                    2, 0.12D, 0.12D, 0.12D, 0.01D);
             villager.swing(InteractionHand.MAIN_HAND);
         }
         tag.putInt(FORESTER_LOG_INDEX_KEY, index + 1);
@@ -409,9 +414,11 @@ public final class VillagerJobsManager {
         }
 
         boolean hasSapling = allDrops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
-        Item bonusSapling = !leaves.isEmpty() && !hasSapling && level.random.nextInt(3) == 0
-                ? saplingForLog(logs.isEmpty() ? Blocks.OAK_LOG.defaultBlockState()
-                        : level.getBlockState(root)) : Items.AIR;
+        String savedSaplingId = villager.getPersistentData().getString(FORESTER_SAPLING_KEY);
+        Item savedSapling = savedSaplingId.isBlank() ? Items.AIR
+                : BuiltInRegistries.ITEM.get(new net.minecraft.resources.ResourceLocation(savedSaplingId));
+        Item bonusSapling = !leaves.isEmpty() && !hasSapling && savedSapling != Items.AIR
+                && level.random.nextInt(3) == 0 ? savedSapling : Items.AIR;
         if (bonusSapling != Items.AIR) allDrops.add(new ItemStack(bonusSapling));
         if (!canStoreDrops(village, allDrops)) return false;
 
@@ -444,6 +451,7 @@ public final class VillagerJobsManager {
         tag.remove(FORESTER_LOGS_KEY);
         tag.remove(FORESTER_LOG_INDEX_KEY);
         tag.remove(FORESTER_ROOT_KEY);
+        tag.remove(FORESTER_SAPLING_KEY);
         tag.remove(FORESTER_NEXT_CHOP_KEY);
     }
 
