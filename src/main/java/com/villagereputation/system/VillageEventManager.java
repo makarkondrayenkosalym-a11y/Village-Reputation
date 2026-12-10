@@ -408,7 +408,8 @@ public final class VillageEventManager {
             tag.putString("vr_event_item", "seeds"); tag.putInt("vr_event_amount", 5);
         } else if ("golem".equals(type)) {
             IronGolem golem = level.getEntitiesOfClass(IronGolem.class,
-                    new AABB(village.center()).inflate(56.0D, 20.0D, 56.0D), IronGolem::isAlive)
+                    new AABB(village.center()).inflate(56.0D, 20.0D, 56.0D),
+                    candidate -> candidate.isAlive() && candidate.getHealth() < candidate.getMaxHealth())
                     .stream().min(Comparator.comparingDouble(g -> g.distanceToSqr(village.center().getX(),
                             village.center().getY(), village.center().getZ()))).orElse(null);
             if (golem == null) return false;
@@ -719,8 +720,10 @@ public final class VillageEventManager {
         }
         if ("golem".equals(type)) {
             Entity golemEntity = tag.hasUUID("vr_event_target") ? level.getEntity(tag.getUUID("vr_event_target")) : null;
-            if (!(golemEntity instanceof IronGolem)) {
-                player.sendSystemMessage(Component.literal("§cГолем для ремонта больше не найден. Предметы не потрачены."));
+            if (!(golemEntity instanceof IronGolem golem) || !golem.isAlive()
+                    || golem.getHealth() >= golem.getMaxHealth()) {
+                player.sendSystemMessage(Component.literal(
+                        "§cПовреждённый голем больше не найден или уже полностью восстановлен. Предметы не потрачены."));
                 return 0;
             }
         }
@@ -781,8 +784,9 @@ public final class VillageEventManager {
                 return 0;
             }
             removeItems(player, item, amount);
+            // The seeds are now planted in the village's farmland; do not also
+            // credit them back into the warehouse.
             village.adjustEconomy(4, 1, 0, 3);
-            village.addStock("minecraft:wheat_seeds", amount);
         } else if ("food".equals(type)) {
             village.adjustEconomy(5, 0, 0, 3);
             village.addStock("minecraft:bread", amount);
