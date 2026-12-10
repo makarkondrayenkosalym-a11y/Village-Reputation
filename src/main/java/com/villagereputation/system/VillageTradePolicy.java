@@ -21,5 +21,9 @@ public final class VillageTradePolicy {
         return Math.max(0, Math.min(limit, Math.min(surplus, Math.min(deficit, balancingAmount))));
     }
 
+    public static boolean hasActiveCaravan(String caravanId) {
+        return caravanId != null && !caravanId.isBlank();
+    }
+
     private VillageTradePolicy() {}
 }
