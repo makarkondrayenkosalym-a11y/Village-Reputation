@@ -48,6 +48,13 @@ class VillageTradePolicyTest {
     }
 
     @Test
+    void activeCaravanBlocksAnotherDispatchUntilItsEntityResolvesTheRoute() {
+        assertEquals(true, VillageTradePolicy.hasActiveCaravan("trader-uuid"));
+        assertEquals(false, VillageTradePolicy.hasActiveCaravan(""));
+        assertEquals(false, VillageTradePolicy.hasActiveCaravan(null));
+    }
+
+    @Test
     void invalidNegativeInputsCannotCreateTransfers() {
         assertEquals(0, VillageTradePolicy.transferAmount(-5, 0, 0, 10, 4));
         assertEquals(0, VillageTradePolicy.transferAmount(10, -5, 20, 10, 4));
