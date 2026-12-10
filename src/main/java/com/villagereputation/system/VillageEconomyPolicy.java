@@ -117,6 +117,18 @@ public final class VillageEconomyPolicy {
         return Math.max(0, requested - virtual);
     }
 
+    /** Quantity of a physical deposit that fits into the aggregate stock cap. */
+    public static int acceptedStorageDeposit(int currentStock, int physicalAdded) {
+        int safeCurrent = Math.max(0, Math.min(MAX_STOCK_PER_ITEM, currentStock));
+        int safeAdded = Math.max(0, physicalAdded);
+        return addToStock(safeCurrent, safeAdded) - safeCurrent;
+    }
+
+    /** Only the already-accounted portion of a physical loss may reduce aggregate stock. */
+    public static int accountedStorageLoss(int countedPhysicalStock, int physicalRemoved) {
+        return Math.min(Math.max(0, countedPhysicalStock), Math.max(0, physicalRemoved));
+    }
+
     /** Applies a physical chest inventory delta to the aggregate stock counter. */
     public static int stockAfterStorageDelta(int currentStock, int previousChestCount, int currentChestCount) {
         int current = Math.max(0, Math.min(MAX_STOCK_PER_ITEM, currentStock));

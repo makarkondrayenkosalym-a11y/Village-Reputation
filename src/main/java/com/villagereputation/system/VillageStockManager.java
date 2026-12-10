@@ -157,13 +157,15 @@ public final class VillageStockManager {
             int after = current.getOrDefault(itemId, 0);
             int delta = after - before;
             if (delta > 0) {
-                int stockBefore = village.stock(itemId);
-                village.addStock(itemId, delta);
-                int accepted = Math.max(0, village.stock(itemId) - stockBefore);
-                if (accepted > 0) accounted.merge(itemId, accepted, Integer::sum);
+                int accepted = VillageEconomyPolicy.acceptedStorageDeposit(village.stock(itemId), delta);
+                if (accepted > 0) {
+                    village.addStock(itemId, accepted);
+                    accounted.merge(itemId, accepted, Integer::sum);
+                }
                 changed = true;
             } else if (delta < 0) {
-                int countedLoss = Math.min(accounted.getOrDefault(itemId, 0), -delta);
+                int countedLoss = VillageEconomyPolicy.accountedStorageLoss(
+                        accounted.getOrDefault(itemId, 0), -delta);
                 if (countedLoss > 0) {
                     village.removeStock(itemId, countedLoss);
                     int remaining = accounted.getOrDefault(itemId, 0) - countedLoss;

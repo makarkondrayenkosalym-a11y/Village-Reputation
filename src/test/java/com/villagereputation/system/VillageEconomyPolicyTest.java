@@ -123,6 +123,16 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void storageCapTracksOnlyThePhysicalQuantityActuallyCredited() {
+        assertEquals(6, VillageEconomyPolicy.acceptedStorageDeposit(4090, 20));
+        assertEquals(0, VillageEconomyPolicy.acceptedStorageDeposit(4096, 20));
+        assertEquals(20, VillageEconomyPolicy.acceptedStorageDeposit(100, 20));
+        assertEquals(6, VillageEconomyPolicy.accountedStorageLoss(6, 20));
+        assertEquals(0, VillageEconomyPolicy.accountedStorageLoss(0, 20));
+        assertEquals(2, VillageEconomyPolicy.accountedStorageLoss(2, 1));
+    }
+
+    @Test
     void chestInventoryChangesUpdateAggregateStockWithoutNegativeCounts() {
         assertEquals(15, VillageEconomyPolicy.stockAfterStorageDelta(10, 5, 10));
         assertEquals(7, VillageEconomyPolicy.stockAfterStorageDelta(10, 8, 5));
