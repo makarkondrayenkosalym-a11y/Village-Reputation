@@ -72,7 +72,7 @@ public final class VillageRepairManager {
     public static boolean processForBuilder(ServerLevel level, VillageSavedData data,
                                              VillageSavedData.Village village, Villager builder) {
         if (level == null || data == null || village == null || builder == null
-                || !builder.isAlive() || village.repairs().isEmpty()) {
+                || !builder.isAlive() || !data.restorationEnabled() || village.repairs().isEmpty()) {
             if (builder != null) clearBuilderTarget(builder);
             return false;
         }

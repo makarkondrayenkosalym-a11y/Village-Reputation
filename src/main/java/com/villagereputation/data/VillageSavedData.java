@@ -107,10 +107,9 @@ public final class VillageSavedData extends SavedData {
             villages.put(closest.id, closest);
         }
         closest.observe(villager.getUUID(), pos, level.getGameTime(),
-                villager.getName().getString(), String.valueOf(villager.getVillagerData().getProfession()),
-                villagePois.isEmpty());
+                residentIdentityName(villager), residentProfession(villager), villagePois.isEmpty());
         residentTag.putString("vr_village_id", closest.id());
-        if (!villager.isBaby()) closest.assignMayor(villager.getUUID(), villager.getName().getString());
+        if (!villager.isBaby()) closest.assignMayor(villager.getUUID(), residentIdentityName(villager));
         if (closest.isMayor(villager.getUUID())) residentTag.putBoolean("vr_mayor", true);
         closest.updateResidentAge(villager.getUUID(), residentTag.getInt("vr_age_years"));
         if (!villagePois.isEmpty()) closest.updateCenterFromPois(villagePois);
@@ -152,13 +151,24 @@ public final class VillageSavedData extends SavedData {
         if (village != null && village.updateResidentAge(villagerId, Math.max(0, age))) setDirty();
     }
 
-    /** Refreshes live identity data so workstation changes appear in the resident list. */
+    /** Refreshes saved identity and the custom occupation without storing the visible nameplate. */
     public void refreshResident(Village village, Villager villager) {
         if (village != null && villager != null
-                && village.refreshResident(villager.getUUID(), villager.getName().getString(),
-                String.valueOf(villager.getVillagerData().getProfession()))) {
+                && village.refreshResident(villager.getUUID(), residentIdentityName(villager),
+                residentProfession(villager))) {
             setDirty();
         }
+    }
+
+    private static String residentIdentityName(Villager villager) {
+        String saved = villager.getPersistentData().getString("vr_identity_name");
+        return saved.isBlank() ? villager.getName().getString() : saved;
+    }
+
+    private static String residentProfession(Villager villager) {
+        String role = villager.getPersistentData().getString("vr_job_role");
+        return role.isBlank() ? String.valueOf(villager.getVillagerData().getProfession())
+                : "village_reputation:" + role;
     }
 
     public Village findNearest(ResourceKey<Level> dimension, BlockPos pos, int radius) {
@@ -590,6 +600,9 @@ public final class VillageSavedData extends SavedData {
                 case "cartographer" -> "Картограф";
                 case "cleric" -> "Священник";
                 case "nitwit" -> "Непутёвый";
+                case "miner" -> "Шахтёр";
+                case "forester" -> "Лесник";
+                case "builder" -> "Строитель";
                 default -> "Безработный";
             };
         }

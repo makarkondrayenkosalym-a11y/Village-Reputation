@@ -94,6 +94,7 @@ public final class VillagerJobsManager {
                     }
                 }
                 if (candidate == null || !village.assignJob(candidate.getUUID(), role)) break;
+                data.markChanged();
                 candidate.getPersistentData().putString(ROLE_KEY, role);
                 applyAppearance(candidate, role);
                 data.addNews(village, VillagerIdentity.name(candidate)
@@ -123,8 +124,11 @@ public final class VillagerJobsManager {
 
         boolean workTime = VillageJobPolicy.isWorkTime(level.getDayTime());
         if (VillageJobPolicy.BUILDER.equals(role)) {
-            if (workTime) VillageRepairManager.processForBuilder(level, data, village, villager);
-            else tag.remove("vr_job_repair_active");
+            if (workTime && data.restorationEnabled()) {
+                VillageRepairManager.processForBuilder(level, data, village, villager);
+            } else {
+                tag.remove("vr_job_repair_active");
+            }
             return;
         }
 
@@ -137,11 +141,12 @@ public final class VillagerJobsManager {
         if (!workTime) return;
 
         if (VillageJobPolicy.FORESTER.equals(role)
-                && level.getGameTime() >= tag.getLong("vr_job_next_plant")
-                && plantOneSapling(level, villager, cargo)) {
+                && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
             tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
-            writeCargo(villager, cargo);
-            return;
+            if (plantOneSapling(level, villager, cargo)) {
+                writeCargo(villager, cargo);
+                return;
+            }
         }
 
         BlockPos target = tag.contains(TARGET_KEY) ? BlockPos.of(tag.getLong(TARGET_KEY)) : null;
@@ -263,10 +268,10 @@ public final class VillagerJobsManager {
     private static boolean isValidWorkTarget(ServerLevel level, VillageSavedData.Village village,
                                              String role, BlockPos pos) {
         if (pos.distSqr(village.center()) < 144.0D || pos.distSqr(village.center()) > 48L * 48L) return false;
-        if (nearVillagePoi(level, pos, 6)) return false;
         BlockState state = level.getBlockState(pos);
-        return VillageJobPolicy.MINER.equals(role)
+        boolean resource = VillageJobPolicy.MINER.equals(role)
                 ? isMineable(level, pos, state) : isTreeRoot(level, pos, state);
+        return resource && !nearVillagePoi(level, pos, 6);
     }
 
     private static WorkTarget findWorkTarget(ServerLevel level, VillageSavedData.Village village,
