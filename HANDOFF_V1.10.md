@@ -44,8 +44,11 @@
 
 ## Automated checks
 
-- The code was pushed on the v1.10 branch; check the branch's latest GitHub Actions run for `gradle clean build`, JUnit and JAR packaging.
-- Do not claim a successful build until the latest run for the final source/documentation HEAD has completed successfully.
+- GitHub Actions run **#336** (run ID `48594847277`) completed successfully on implementation commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`. The workflow completed `gradle --no-daemon clean build`, Java compilation, test compilation, JUnit and JAR packaging.
+- Earlier run #334 failed only during `compileTestJava`: the newly added house-cost test used JUnit assertions that were not statically imported. The imports were corrected in commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`; run #336 then passed.
+- CI artifact: `Village-Reputation-0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737` (artifact ID `16428277324`).
+- Verified JAR: `village_reputation-1.10.jar`; `META-INF/mods.toml` contains `version="1.10"`; SHA-256 `853d2eb0167ab443fdeaf601725889faf7f3afbd574a938801ba57f0c6b28b53`.
+- The later handoff-only documentation update does not modify Java source or build configuration; the binary corresponds to the source code successfully tested by run #336.
 - No real Minecraft client/world test has yet been performed for the widened entrance, gradual felling, immediate stock credits or house material consumption.
 
 ## Known limitations and risks
@@ -76,10 +79,9 @@ Test on a copy of a world, never the only save:
 
 ## Next steps
 
-- Create/keep draft PR #18 from this branch to the v1.9 branch.
-- Inspect the latest GitHub Actions run and fix all compiler/test failures before distributing a JAR.
-- Once CI succeeds, retrieve and verify the 1.10 artifact and check its `mods.toml` version.
-- Playtest the above checklist on a copied world and fix any AI/pathfinding, geometry, stock-sync or placement issues discovered.
+- Keep PR #18 in draft/open state until the user explicitly authorizes merging.
+- The current 1.10 JAR has been built and verified from successful CI run #336; the checksum and artifact identity are recorded above.
+- Playtest the checklist on a copied world and fix any AI/pathfinding, geometry, stock-sync or placement issues discovered.
 - At the end of the next session, update this handoff with new HEAD, PR/CI status, artifacts, and remaining problems.
 
 ## Continuation rules
