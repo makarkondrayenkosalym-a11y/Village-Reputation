@@ -65,6 +65,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -84,6 +86,7 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -156,8 +159,46 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
-        if (event.getEntity() instanceof GuardEntity) return;
-        if (event.getEntity() instanceof Villager villager) {
+        Entity joined = event.getEntity();
+        VillageSavedData data = VillageSavedData.get(level);
+        String dimension = level.dimension().location().toString();
+        long now = level.getServer().overworld().getGameTime();
+
+        // A cancelled/expired event may have targeted an entity in an unloaded chunk.
+        // Consume its saved marker when that exact UUID is loaded again; never load chunks ourselves.
+        String deferredAction = data.takeEventEntityCleanup(joined.getUUID(), dimension, now);
+        if (!deferredAction.isEmpty()) {
+            if ("release_cat".equals(deferredAction) && joined instanceof net.minecraft.world.entity.animal.Cat cat) {
+                cat.setOwnerUUID(null);
+                cat.setTame(false);
+                cat.setOrderedToSit(false);
+            } else if ("discard".equals(deferredAction)) {
+                if (joined instanceof Villager temporaryResident) {
+                    VillageSavedData.Village registered = data.villageForVillager(temporaryResident);
+                    if (registered != null) {
+                        data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                                temporaryResident.getUUID(), registered.id());
+                    } else {
+                        data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                                temporaryResident.getUUID(),
+                                temporaryResident.getPersistentData().getString("vr_village_id"));
+                    }
+                }
+                joined.discard();
+            }
+            data.markChanged();
+            return;
+        }
+
+        if (joined instanceof net.minecraft.world.entity.monster.Pillager pillager) {
+            String raidId = pillager.getPersistentData().getString("vr_raid_event_id");
+            if (!raidId.isBlank() && data.hasEventRaidCleanup(raidId, dimension, now)) {
+                pillager.discard();
+                return;
+            }
+        }
+        if (joined instanceof GuardEntity) return;
+        if (joined instanceof Villager villager) {
             // Remove the old prototype behaviour that turned ordinary residents into guards.
             if (villager.getPersistentData().contains("vr_guard_role")) {
                 villager.getPersistentData().remove("vr_guard_role");
@@ -178,6 +219,29 @@ public final class VillageSystems {
             VillagerLifecycle.initialize(villager, level.getGameTime());
             VillagerConversation.onVillagerJoin(villager, level);
         }
+    }
+
+    @SubscribeEvent
+    public void onChunkLoad(ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        ChunkPos chunk = event.getChunk().getPos();
+        VillageSavedData data = VillageSavedData.get(level);
+        long now = level.getServer().overworld().getGameTime();
+        List<VillageSavedData.PendingEventBlockCleanup> cleanups =
+                data.takeEventBlockCleanupsForChunk(
+                        level.dimension().location().toString(), chunk.x, chunk.z, now);
+        for (VillageSavedData.PendingEventBlockCleanup cleanup : cleanups) {
+            if (!level.hasChunkAt(cleanup.pos())) continue;
+            BlockState state = level.getBlockState(cleanup.pos());
+            if ("extinguish_campfire".equals(cleanup.action())
+                    && state.getBlock() instanceof CampfireBlock
+                    && state.hasProperty(CampfireBlock.LIT)
+                    && state.getValue(CampfireBlock.LIT)) {
+                level.setBlock(cleanup.pos(),
+                        state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+            }
+        }
+        if (!cleanups.isEmpty()) data.markChanged();
     }
 
     private void ensureGuards(ServerLevel level, VillageSavedData data, VillageSavedData.Village village) {
