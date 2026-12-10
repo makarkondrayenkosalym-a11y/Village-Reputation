@@ -51,11 +51,14 @@ public final class VillageSavedData extends SavedData {
     public Village villageForVillager(Villager villager) {
         if (villager == null) return null;
         CompoundTag tag = villager.getPersistentData();
+        String dimension = villager.level().dimension().location().toString();
         String savedId = tag.getString("vr_village_id");
         Village village = savedId.isBlank() ? null : villages.get(savedId);
-        if (village != null && village.containsResident(villager.getUUID())) return village;
+        if (village != null && village.dimension().equals(dimension)
+                && village.containsResident(villager.getUUID())) return village;
 
         village = findVillageForResident(villager.getUUID());
+        if (village != null && !village.dimension().equals(dimension)) return null;
         if (village != null) tag.putString("vr_village_id", village.id());
         return village;
     }
@@ -70,6 +73,10 @@ public final class VillageSavedData extends SavedData {
 
     public Village registerVillager(ServerLevel level, Villager villager) {
         String dimension = level.dimension().location().toString();
+        Village knownVillage = findVillageForResident(villager.getUUID());
+        // A resident temporarily seen in another dimension must not be duplicated
+        // into a second settlement; their original record remains until they return.
+        if (knownVillage != null && !knownVillage.dimension.equals(dimension)) return null;
         BlockPos pos = villager.blockPosition();
         CompoundTag residentTag = villager.getPersistentData();
         List<BlockPos> villagePois = level.getPoiManager()
@@ -323,6 +330,9 @@ public final class VillageSavedData extends SavedData {
         private int safety = 75;
         private int wellbeing = 55;
         private long lastEventDay = -1;
+        private long lastTradeDay = -1L;
+        private String activeCaravanId = "";
+        private long activeCaravanExpires = -1L;
         private long nextCommunityEventTick = -1L;
         private long nextRareEventTick = -1L;
         private long nextExpansionTick = -1L;
@@ -414,6 +424,35 @@ public final class VillageSavedData extends SavedData {
             }
             return List.copyOf(parents);
         }
+
+        public List<UUID> childrenOf(UUID parentId) {
+            if (parentId == null) return List.of();
+            List<UUID> children = new ArrayList<>();
+            for (FamilyLink link : familyLinks.values()) {
+                if (parentId.equals(link.parent)) children.add(link.child);
+            }
+            return List.copyOf(children);
+        }
+
+        public boolean areFamilyMembers(UUID firstId, UUID secondId) {
+            if (firstId == null || secondId == null || firstId.equals(secondId)) return false;
+            List<UUID> firstParents = parentsOf(firstId);
+            List<UUID> secondParents = parentsOf(secondId);
+            if (firstParents.contains(secondId) || secondParents.contains(firstId)) return true;
+            for (UUID parent : firstParents) {
+                if (secondParents.contains(parent)) return true;
+            }
+            return false;
+        }
+
+        /** Returns true when the resident is recorded as either a parent or a child. */
+        public boolean hasFamily(UUID residentId) {
+            if (residentId == null) return false;
+            for (FamilyLink link : familyLinks.values()) {
+                if (residentId.equals(link.parent) || residentId.equals(link.child)) return true;
+            }
+            return false;
+        }
         public boolean containsResident(UUID residentId) { return residentId != null && residents.contains(residentId); }
         public boolean hasMayor() { return mayorId != null; }
         public boolean isMayor(UUID residentId) { return mayorId != null && mayorId.equals(residentId); }
@@ -440,6 +479,14 @@ public final class VillageSavedData extends SavedData {
         public int wellbeing() { return wellbeing; }
         public long lastEventDay() { return lastEventDay; }
         public void setLastEventDay(long day) { lastEventDay = day; }
+        public long lastTradeDay() { return lastTradeDay; }
+        public void setLastTradeDay(long day) { lastTradeDay = day; }
+        public String activeCaravanId() { return activeCaravanId; }
+        public long activeCaravanExpires() { return activeCaravanExpires; }
+        public void setActiveCaravan(String id, long expires) {
+            activeCaravanId = id == null ? "" : id;
+            activeCaravanExpires = expires;
+        }
         public long nextCommunityEventTick() { return nextCommunityEventTick; }
         public void setNextCommunityEventTick(long tick) { nextCommunityEventTick = tick; }
         public long nextRareEventTick() { return nextRareEventTick; }
@@ -663,6 +710,9 @@ public final class VillageSavedData extends SavedData {
             tag.putInt("safety", safety);
             tag.putInt("wellbeing", wellbeing);
             tag.putLong("lastEventDay", lastEventDay);
+            tag.putLong("lastTradeDay", lastTradeDay);
+            tag.putString("activeCaravanId", activeCaravanId);
+            tag.putLong("activeCaravanExpires", activeCaravanExpires);
             tag.putLong("nextCommunityEventTick", nextCommunityEventTick);
             tag.putLong("nextRareEventTick", nextRareEventTick);
             tag.putLong("nextExpansionTick", nextExpansionTick);
@@ -793,6 +843,9 @@ public final class VillageSavedData extends SavedData {
             village.safety = clamp(tag.getInt("safety"), 0, 100);
             village.wellbeing = clamp(tag.getInt("wellbeing"), 0, 100);
             village.lastEventDay = tag.getLong("lastEventDay");
+            village.lastTradeDay = tag.contains("lastTradeDay") ? tag.getLong("lastTradeDay") : -1L;
+            village.activeCaravanId = tag.contains("activeCaravanId") ? tag.getString("activeCaravanId") : "";
+            village.activeCaravanExpires = tag.contains("activeCaravanExpires") ? tag.getLong("activeCaravanExpires") : -1L;
             village.nextCommunityEventTick = tag.contains("nextCommunityEventTick")
                     ? tag.getLong("nextCommunityEventTick") : -1L;
             village.nextRareEventTick = tag.contains("nextRareEventTick")

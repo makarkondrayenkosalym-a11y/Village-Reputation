@@ -270,6 +270,9 @@ public final class VillageEventManager {
             return;
         }
         if (now < next) return;
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        // Public gatherings are held during the village meeting window, not during work or sleep.
+        if (timeOfDay < 9000L || timeOfDay >= 11000L) return;
         boolean cold = level.getBiome(village.center()).value().getBaseTemperature() < 0.15F;
         int roll = level.random.nextInt(cold ? 4 : 3);
         String type = switch (roll) {

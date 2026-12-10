@@ -75,14 +75,16 @@ MIT. См. [LICENSE](LICENSE).
 
 - Guard creation now runs from the regular server entity tick, not inside the entity-join callback used during chunk loading. Spawn columns are checked for already-loaded chunks before the heightmap is queried.
 - When a zombie is detected within the village alarm radius, one designated guard rings the nearest loaded village bell once and pursues that zombie. Other guards do not rally at the bell; they continue engaging nearby monsters. Village alarm cooldown: five real-time minutes while the world is running; responder pursuit timeout: one real-time minute.
-- Villagers now react to reputation bands: below 30 they complain, insult the player and may call for guards; above 70 they greet and praise the player; 30–70 receives neutral small talk. Individual residents use varied lines with a per-player cooldown.
+- Villagers now react to reputation bands: below 30 they complain, insult the player and may call for guards; above 70 they greet and praise the player. Ambient speech is generally neutral at 30–70, but direct "How are you?" replies can remain dismissive up to 35 based on personal trust. Individual residents use varied lines with a per-player cooldown.
 - Harming a village villager as a player removes 5 reputation per damaging hit and worsens that villager's personal memory. Two attacks against villagers in the same village within 15 seconds dispatch the village guard when guards are enabled.
 - Guard movement paths refresh at a controlled interval, and zombie response targets are limited to a 64-block chase radius to avoid long cross-chunk path requests.
 - Emeralds are accepted as a universal gift from every villager profession. Profession-themed gifts are also supported; one item from a tossed stack is processed at a time, with a short cooldown and the daily gift cap still enforced.
 - Villagers now visibly react to players with high or low village reputation, and remember players who give gifts or trade successfully.
-- The Russian dialogue catalogue contains **1,571 dialogue entries across all five reputation tiers**, with **1,036 unique phrase strings** in the current resource. A player sees the set for their current reputation tier (311–318 entries), not all tiers at once. The catalogue has 14 contexts: greeting, ambient speech, building, gifts, trade, theft/property damage, assault, helping, self-defence, rain/iron armour, held-item comments, mourning, hero gifts and disrespect.
+- The Russian dialogue catalogue now contains **2,627 lines in total**: 2,271 reputation-tiered lines, 266 profession-specific lines and 90 background-conversation lines. There are **2,090 unique phrase strings**. Each reputation tier has 451–458 lines across 21 contexts; personal topics include how the resident feels, free time, family, music, village news, rumours and stories.
+- Multi-turn conversations keep the resident in place and facing the player. After each answer, the next choice menu appears after three seconds; the player then has 15 seconds to respond. Old chat buttons are invalidated, and the conversation closes safely on timeout, distance, death or logout.
+- Residents can exchange overheard background lines while the player passes, including occasional arguments. Pair and player cooldowns keep the chat from flooding.
 - Contextual reactions are triggered by actual gameplay events: placing blocks near residents, giving an accepted gift, completing a trade, stealing/damaging village property, hitting a villager, and killing a monster near residents. Each villager keeps a separate per-player cooldown for each context to prevent chat spam.
-- The dialogue resource is validated at load time, and JUnit tests verify the dialogue volume, all 14 contexts, profession lines and reputation boundaries.
+- The dialogue resource is validated at load time, and JUnit tests verify the expanded contexts, profession and background lines, conversation timing, and reputation boundaries.
 - The HUD and village menu use a darker stone-and-gold Minecraft-style frame, clearer reputation colours, and segmented progress bars.
 - Successful trades and gifts use villager particles, sounds, and clearer reputation feedback.
 
@@ -116,8 +118,9 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 ## Village Reputation 1.3 — player conversations
 
 - Обычный ПКМ по взрослому жителю начинает разговор вместо автоматического открытия окна торговли.
-- Житель приветствует игрока, после чего тот может выбрать реплику прямо в чате: познакомиться, спросить о делах, узнать новости, предложить помощь, начать торговлю, закончить разговор или нагрубить.
-- Ответ зависит от репутации, профессии и личной памяти жителя; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
+- Житель останавливается и поворачивается к игроку на время разговора. После каждого ответа беседа продолжается: через 3 секунды появляется новое меню выбора, а на ответ даётся 15 секунд.
+- Темы разговора включают знакомство, самочувствие, новости деревни, отдельные слухи, помощь, торговлю, свободное время, семью, музыку и истории; можно закончить беседу или нагрубить.
+- Ответ зависит от репутации, профессии и личной памяти жителя. Например, при репутации около 30 вопрос о делах может вызвать холодный ответ; грубость ухудшает личное доверие, дружелюбные ответы постепенно укрепляют его.
 - Просьбы о помощи теперь вызываются осознанным выбором игрока, а не случайным двойным нажатием.
 - Торговля сохранена как отдельный вариант разговора; Shift + ПКМ по жителю по-прежнему используется для заказов и взаимодействия с мэром.
 - Ответы проверяются сервером: житель должен быть жив, загружен, находиться рядом и принадлежать тому же поселению; устаревшие варианты диалога не выполняются.
@@ -126,6 +129,22 @@ Commands: `/villageevent status`, `/villageevent deliver`, and `/villageevent ab
 
 - Публичные ярмарки, пиры, свадьбы и сезонные праздники теперь запускаются по времени поселения, даже если игрок находится далеко. Обрабатываются только загруженные центры деревень.
 
+
+## Daily routines (1.6 foundation)
+
+- Residents receive a deterministic daily routine state based on Minecraft world time, age group, profession and sociability.
+- Adult routine phases cover morning preparation, profession-specific work periods, village meeting time, leisure, returning home and sleep; children have play and sleep periods.
+- The schedule is an overlay: vanilla villager Brain behaviour still controls actual job-site work, bed use, panic and navigation. This avoids replacing core Minecraft AI and preserves compatibility with existing worlds.
+- The mod's extra family interactions are limited to meeting/leisure and evening home periods; general socializing is limited to meeting/leisure hours.
+- Routine state is stored in each villager's persistent entity data, so it requires no new mandatory SavedData fields and old worlds migrate automatically.
+- Evening family time uses a larger search radius only for strong family bonds, helping spouses, parents and children find one another without pulling ordinary acquaintances across the village. Siblings are recognized through shared parents, while serious hostility still overrides the family approach behaviour.
+- Public village events and the daily economy run during meeting hours; informal resident gatherings run during leisure time instead of interrupting the work period.
+- Wheat is treated as a raw ingredient: complete groups of three are processed into bread before daily food consumption, rather than counting raw wheat as ready-to-eat food.
+- Masons, fletchers, blacksmiths, leatherworkers, shepherds, librarians and cartographers also produce trade materials; paper and leather are processed into books. Stored food can buffer a shortage, but it no longer hides a long-term production deficit in the village's wellbeing score.
+- Guard patrol destinations are selected on loaded, dry surface blocks; repair material searches skip unloaded chunks and only use inventories belonging to the same settlement.
+- Villager trade, assault, birth and nearby-monster protection checks now prefer the resident's registered settlement and avoid cross-dimension or cross-village attribution.
+- Building restoration is handled by a dedicated VillageRepairManager rather than the main event coordinator.
+- Once per Minecraft day, nearby loaded settlements can send a visible named wandering-trader caravan carrying up to two surplus goods. Stock is removed at departure and credited on arrival; source reserves and destination demand are respected. If the route expires or the trader is killed, cargo is returned to the source settlement. Dispatch day and active route ID/expiry are persisted to prevent duplicate caravans after restarts or chunk unloads.
 
 ## Living village simulation (1.5)
 

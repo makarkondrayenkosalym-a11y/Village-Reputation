@@ -12,6 +12,7 @@ import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
+import com.villagereputation.system.VillagerSchedulePolicy;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
@@ -44,6 +45,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -138,6 +140,13 @@ public final class VillageSystems {
     }
 
     @SubscribeEvent
+    public void onPlayerTickConversation(TickEvent.PlayerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player) {
+            VillagerConversation.tick(player);
+        }
+    }
+
+    @SubscribeEvent
     public void onEntityJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (event.getEntity() instanceof GuardEntity) return;
@@ -160,6 +169,7 @@ public final class VillageSystems {
             VillagerPersonality.initialize(villager);
             VillagerIdentity.initialize(villager);
             VillagerLifecycle.initialize(villager, level.getGameTime());
+            VillagerConversation.onVillagerJoin(villager, level);
         }
     }
 
@@ -236,6 +246,30 @@ public final class VillageSystems {
         return null;
     }
 
+    /**
+     * Picks a patrol destination on a loaded, dry surface. Village centers are
+     * averages of POIs and are not guaranteed to be walkable ground positions.
+     */
+    private BlockPos findGuardPatrolPosition(ServerLevel level, BlockPos center, int range) {
+        for (int attempt = 0; attempt < 12; attempt++) {
+            int x = center.getX() + level.random.nextInt(range * 2 + 1) - range;
+            int z = center.getZ() + level.random.nextInt(range * 2 + 1) - range;
+            int y = Math.max(level.getMinBuildHeight(),
+                    Math.min(level.getMaxBuildHeight() - 1, center.getY()));
+            BlockPos column = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            if (level.hasChunkAt(surface) && surface.getY() > level.getMinBuildHeight()
+                    && surface.getY() < level.getMaxBuildHeight() - 1
+                    && level.getBlockState(surface).isAir()
+                    && level.getFluidState(surface).isEmpty()
+                    && level.getBlockState(surface.below()).isSolid()) {
+                return surface;
+            }
+        }
+        return null;
+    }
+
     private void ensureVillageMayor(ServerLevel level, VillageSavedData data,
                                      VillageSavedData.Village village) {
         if (village.hasMayor()) return;
@@ -264,9 +298,14 @@ public final class VillageSystems {
                                                        VillageSavedData.Village village,
                                                        Villager villager) {
         if (villager.isBaby()) return;
+        if (!VillagerSchedulePolicy.allowsFamilyInteraction(level.getDayTime())) return;
         processPartnerBehavior(level, data, village, villager);
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        // During the evening home period, close family members can find each other
+        // from farther away; ordinary acquaintances still use the short social radius.
+        double interactionRadius = timeOfDay >= 18000L && timeOfDay < 22000L ? 12.0D : 6.0D;
         List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
-                villager.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
+                villager.getBoundingBox().inflate(interactionRadius, 3.0D, interactionRadius),
                 other -> other != villager && other.isAlive()
                         && village.containsResident(other.getUUID()));
         if (neighbors.isEmpty()) return;
@@ -274,10 +313,15 @@ public final class VillageSystems {
 
         for (Villager other : neighbors) {
             int relation = village.getRelationship(villager.getUUID(), other.getUUID());
+            if (village.areFamilyMembers(villager.getUUID(), other.getUUID())
+                    && !RelationshipPolicy.shouldAvoid(relation)) {
+                relation = Math.max(relation, 80);
+            }
             // Babies are not random social partners: only a parent or another
             // strongly bonded resident should approach and check on them.
             if (other.isBaby() && !RelationshipPolicy.shouldApproach(relation)) continue;
             double distance = villager.distanceToSqr(other);
+            if (distance > 36.0D && relation < 75) continue;
             if (RelationshipPolicy.shouldAvoid(relation)) {
                 if (distance <= 36.0D && villager.getNavigation().isDone()) {
                     double dx = villager.getX() - other.getX();
@@ -372,9 +416,14 @@ public final class VillageSystems {
         LivingEntity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel level) || entity.tickCount % 10 != 0) return;
         if (!(entity instanceof Zombie) && !(entity instanceof net.minecraft.world.entity.animal.IronGolem)
-                && !(entity instanceof GuardEntity) && !(entity instanceof Villager)) return;
+                && !(entity instanceof GuardEntity) && !(entity instanceof Villager)
+                && !(entity instanceof WanderingTrader)) return;
 
         VillageSavedData data = VillageSavedData.get(level);
+        if (entity instanceof WanderingTrader trader) {
+            VillageTradeManager.tickCaravan(level, trader);
+            return;
+        }
         if (entity instanceof Zombie zombie) {
             alertVillageOfZombie(level, data, zombie);
             return;
@@ -418,9 +467,21 @@ public final class VillageSystems {
             }
         }
         if (village == null) return;
+        if (VillagerConversation.isLocked(villager)) {
+            ServerPlayer conversationPlayer = VillagerConversation.talkingPlayer(villager);
+            if (conversationPlayer != null) {
+                VillagerConversation.hold(villager, conversationPlayer);
+                return;
+            }
+            // Recover orphaned locks if the owner changed dimension, died, or lost its
+            // matching player-side conversation state without a normal logout callback.
+            VillagerConversation.onVillagerJoin(villager, level);
+            if (VillagerConversation.isLocked(villager)) return;
+        }
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
+            VillagerScheduleManager.update(level, village, villager);
             ensureVillageMayor(level, data, village);
             processResidentRelationshipBehavior(level, data, village, villager);
         }
@@ -445,7 +506,10 @@ public final class VillageSystems {
         processGifts(level, data, villager, village);
         if (villager.tickCount % 20 == 0) processVillagerDisposition(level, data, villager, village);
         spreadRumor(level, villager);
-        if (villager.tickCount % 1200 == 0) socialize(level, village, villager);
+        if (villager.tickCount % 1200 == 0
+                && VillagerSchedulePolicy.allowsSocializing(level.getDayTime())) {
+            socialize(level, village, villager);
+        }
     }
 
     private void processGolemHostility(ServerLevel level, net.minecraft.world.entity.animal.IronGolem golem) {
@@ -642,8 +706,8 @@ public final class VillageSystems {
             return;
         }
 
-        // Reputation from 1 to 10 means "leave now", not "attack on sight".
-        // Guards escort the player out but only retaliate if the player attacks them.
+        // Reputation from 1 to 4 means "leave now", not "attack on sight".
+        // Guards escort the player out and only attack after the grace period expires.
         if (guard.getPersistentData().hasUUID("vr_expel_target")) {
             UUID unwantedId = guard.getPersistentData().getUUID("vr_expel_target");
             ServerPlayer unwanted = level.getServer().getPlayerList().getPlayer(unwantedId);
@@ -704,14 +768,16 @@ public final class VillageSystems {
                         && Math.abs(guard.getY() - target.getY()) <= 5.0D
                         && guard.hasLineOfSight(target));
         if (targets.isEmpty()) {
-            boolean night = level.getDayTime() % 24000L >= 13000L
-                    && level.getDayTime() % 24000L < 23000L;
+            long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+            boolean night = timeOfDay >= 13000L && timeOfDay < 23000L;
             if (guard.tickCount % 200 == 0 && guard.getNavigation().isDone()
                     && level.random.nextInt(night ? 2 : 4) == 0) {
                 int patrolRange = night ? 20 : 12;
-                double x = village.center().getX() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
-                double z = village.center().getZ() + level.random.nextInt(patrolRange * 2 + 1) - patrolRange;
-                guard.getNavigation().moveTo(x, village.center().getY(), z, night ? 0.95D : 0.8D);
+                BlockPos patrol = findGuardPatrolPosition(level, village.center(), patrolRange);
+                if (patrol != null) {
+                    guard.getNavigation().moveTo(patrol.getX() + 0.5D, patrol.getY(),
+                            patrol.getZ() + 0.5D, night ? 0.95D : 0.8D);
+                }
             }
             return;
         }
@@ -1079,6 +1145,7 @@ public final class VillageSystems {
         boolean looking = isPlayerLookingAtVillager(player, villager, distance);
         boolean closePass = distance <= 6.25D && !player.isSprinting();
         if (!looking && !closePass) return;
+        if (maybeBackgroundConversation(level, villager, player, now)) return;
 
         VillagerIdentity.initialize(villager);
         String villagerCooldownKey = "vr_ambient_next_" + player.getUUID();
@@ -1143,6 +1210,80 @@ public final class VillageSystems {
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.16F,
                 0.96F + level.random.nextFloat() * 0.10F);
+    }
+
+
+    /**
+     * Occasionally let two nearby residents exchange a short line while the
+     * player passes. Pair and listener cooldowns prevent a noisy chat log.
+     */
+    private boolean maybeBackgroundConversation(ServerLevel level, Villager speaker,
+                                                 ServerPlayer listener, long now) {
+        if (level.random.nextDouble() > 0.16D
+                || now < listener.getPersistentData().getLong("vr_background_chat_next_tick")) return false;
+
+        List<Villager> neighbors = level.getEntitiesOfClass(Villager.class,
+                speaker.getBoundingBox().inflate(5.5D, 2.5D, 5.5D),
+                other -> other != speaker && other.isAlive() && !other.isBaby()
+                        && !VillagerConversation.isLocked(other)
+                        && other.distanceToSqr(speaker) <= 30.25D);
+        if (neighbors.isEmpty()) return false;
+        neighbors.sort(Comparator.comparingDouble(speaker::distanceToSqr));
+
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.villageForVillager(speaker);
+        if (village == null) return false;
+
+        Villager partner = null;
+        int relationship = 50;
+        for (Villager candidate : neighbors) {
+            VillageSavedData.Village otherVillage = data.villageForVillager(candidate);
+            if (otherVillage == null || !village.id().equals(otherVillage.id())) continue;
+            partner = candidate;
+            relationship = village.getRelationship(speaker.getUUID(), candidate.getUUID());
+            break;
+        }
+        if (partner == null) return false;
+
+        String firstId = speaker.getUUID().toString();
+        String secondId = partner.getUUID().toString();
+        String pairId = firstId.compareTo(secondId) < 0
+                ? firstId + "_" + secondId : secondId + "_" + firstId;
+        String cooldownKey = "vr_background_pair_" + pairId;
+        if (now < speaker.getPersistentData().getLong(cooldownKey)
+                || now < partner.getPersistentData().getLong(cooldownKey)) return false;
+
+        boolean arguing = RelationshipPolicy.shouldAvoid(relationship) || level.random.nextInt(8) == 0;
+        String first = VillagerDialogue.pickBackground(level.random,
+                arguing ? "argument_start" : "chat_start");
+        String second = VillagerDialogue.pickBackground(level.random,
+                arguing ? "argument_reply" : "chat_reply");
+        if (first == null || second == null) return false;
+
+        boolean delivered = false;
+        for (ServerPlayer viewer : level.players()) {
+            if (!viewer.isAlive() || viewer.isSpectator()
+                    || (viewer.distanceToSqr(speaker) > 144.0D
+                    && viewer.distanceToSqr(partner) > 144.0D)
+                    || (!viewer.hasLineOfSight(speaker) && !viewer.hasLineOfSight(partner))
+                    || now < viewer.getPersistentData().getLong("vr_background_chat_next_tick")) continue;
+
+            viewer.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(speaker)
+                    + ": " + first));
+            viewer.sendSystemMessage(Component.literal((arguing ? "§c" : "§7")
+                    + VillagerIdentity.name(partner) + ": " + second));
+            viewer.getPersistentData().putLong("vr_background_chat_next_tick", now + 20L * 18L);
+            delivered = true;
+        }
+        if (!delivered) return false;
+
+        speaker.getPersistentData().putLong(cooldownKey, now + 20L * 55L);
+        partner.getPersistentData().putLong(cooldownKey, now + 20L * 55L);
+        speaker.playSound(arguing ? SoundEvents.VILLAGER_NO : SoundEvents.VILLAGER_AMBIENT,
+                0.20F, arguing ? 0.82F : 1.04F);
+        partner.playSound(arguing ? SoundEvents.VILLAGER_NO : SoundEvents.VILLAGER_AMBIENT,
+                0.18F, arguing ? 0.88F : 0.96F);
+        return true;
     }
 
     private static String professionDialogueKey(VillagerProfession profession) {
@@ -1305,12 +1446,25 @@ public final class VillageSystems {
                 || !(event.getChild() instanceof Villager child)
                 || !(parentA.level() instanceof ServerLevel level)) return;
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
+        VillageSavedData.Village village = data.villageForVillager(parentA);
+        if (village == null) village = data.findNearest(level.dimension(), parentA.blockPosition(), data.villageRadius());
         if (village == null) return;
+        VillageSavedData.Village secondParentVillage = data.villageForVillager(parentB);
+        if (secondParentVillage == null) {
+            secondParentVillage = data.findNearest(level.dimension(), parentB.blockPosition(), data.villageRadius());
+        }
+        if (secondParentVillage != null && !village.id().equals(secondParentVillage.id())) return;
         VillagerLifecycle.initializeNewborn(child, level.getGameTime());
         data.updateResidentAge(village, child.getUUID(), 0);
         village.addFamilyLink(parentA.getUUID(), child.getUUID());
         village.addFamilyLink(parentB.getUUID(), child.getUUID());
+        Set<UUID> siblings = new HashSet<>(village.childrenOf(parentA.getUUID()));
+        siblings.addAll(village.childrenOf(parentB.getUUID()));
+        for (UUID siblingId : siblings) {
+            if (!siblingId.equals(child.getUUID())) {
+                data.recordRelationship(village, child.getUUID(), siblingId, 80);
+            }
+        }
         data.addNews(village, "В одной из семей деревни родился ребёнок");
         level.sendParticles(ParticleTypes.HEART, child.getX(), child.getY() + 0.8D, child.getZ(),
                 7, 0.45D, 0.4D, 0.45D, 0.02D);
@@ -1479,7 +1633,7 @@ public final class VillageSystems {
             data.addNews(village, "Игрок замечен за действием: " + reason);
         }
 
-        if (data.restorationEnabled() && isRestorable(state.getBlock()) && !isMatureCrop(state)) {
+        if (data.restorationEnabled() && VillageRepairManager.isRestorable(state.getBlock()) && !isMatureCrop(state)) {
             village.queueRepair(pos, BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
         }
     }
@@ -1543,15 +1697,6 @@ public final class VillageSystems {
                 state.is(Blocks.STONE_BRICKS) || state.is(Blocks.BRICKS);
     }
 
-    private boolean isRestorable(Block block) {
-        return block.defaultBlockState().is(BlockTags.PLANKS) || block instanceof FenceBlock ||
-                block == Blocks.COBBLESTONE || block == Blocks.GLASS || block == Blocks.GLASS_PANE ||
-                block == Blocks.CRAFTING_TABLE || block == Blocks.FURNACE || block == Blocks.COMPOSTER ||
-                block == Blocks.BARREL || block == Blocks.TORCH || block == Blocks.OAK_FENCE ||
-                block == Blocks.STONE_BRICKS || block == Blocks.BRICKS ||
-                block == Blocks.GRINDSTONE || block == Blocks.CAULDRON;
-    }
-
     @SubscribeEvent
     public void onContainerOpen(PlayerContainerEvent.Open event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
@@ -1573,6 +1718,7 @@ public final class VillageSystems {
     @SubscribeEvent
     public void onPlayerLogout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            VillagerConversation.close(player, null);
             if (player.containerMenu instanceof ChestMenu chestMenu) {
                 handleChestClose(player, chestMenu);
             } else {
@@ -1904,7 +2050,8 @@ public final class VillageSystems {
 
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -1966,7 +2113,8 @@ public final class VillageSystems {
     private void registerPlayerAssaultOnVillager(ServerLevel level, Villager villager,
                                                   ServerPlayer player) {
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -2018,8 +2166,22 @@ public final class VillageSystems {
     public void onLivingDeath(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
 
-        VillageSavedData data = VillageSavedData.get(level);
         Entity victim = event.getEntity();
+        if (victim instanceof ServerPlayer deadPlayer) {
+            VillagerConversation.close(deadPlayer, null);
+        }
+        if (victim instanceof Villager deadVillager && VillagerConversation.isLocked(deadVillager)) {
+            ServerPlayer conversationOwner = VillagerConversation.talkingPlayer(deadVillager);
+            if (conversationOwner != null) {
+                VillagerConversation.close(conversationOwner, "§7Житель не может продолжить разговор.");
+            }
+        }
+        if (victim instanceof WanderingTrader trader
+                && trader.getPersistentData().getBoolean("vr_regional_caravan")) {
+            VillageTradeManager.returnCargoOnDeath(level, trader);
+            return;
+        }
+        VillageSavedData data = VillageSavedData.get(level);
         boolean guardKilled = victim instanceof GuardEntity;
         boolean villagerKilled = victim instanceof Villager && !guardKilled;
         if (villagerKilled) {
@@ -2111,7 +2273,7 @@ public final class VillageSystems {
             if (nearbyVillage == null) return;
             boolean protectedVillagerNearby = !level.getEntitiesOfClass(Villager.class,
                     new AABB(victim.blockPosition()).inflate(10.0D),
-                    resident -> true).isEmpty();
+                    resident -> resident.isAlive() && nearbyVillage.containsResident(resident.getUUID())).isEmpty();
             if (protectedVillagerNearby) {
                 ReputationFeedback.change(level, data, nearbyVillage, player.getUUID(), player, 3,
                         level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
@@ -2246,10 +2408,17 @@ public final class VillageSystems {
             long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day") - level.getDayTime() / 24000L);
             int orderTier = orderTag.contains("vr_order_tier") ? orderTag.getInt("vr_order_tier")
                     : VillageQuestDifficulty.tierFor(village.getReputation(player.getUUID()));
-            orderSummary = "Сложность: " + VillageQuestDifficulty.tierNameForTier(orderTier)
-                    + "\nПринеси: " + orderItemName(orderItem) + " ×" + orderAmount
-                    + "\nНаграда: +" + orderReward + " репутации и пополнение запасов"
-                    + "\nСрок: " + daysLeft + " игровых дн."
+            String category = orderTag.getString("vr_order_category");
+            if (category.isBlank()) category = "Поставка для деревни";
+            String rewardItem = orderTag.getString("vr_order_reward_item");
+            if (rewardItem.isBlank()) rewardItem = "minecraft:bread"; // compatibility with orders from older worlds
+            int rewardAmount = orderTag.contains("vr_order_reward_amount")
+                    ? Math.max(1, Math.min(64, orderTag.getInt("vr_order_reward_amount"))) : 4;
+            orderSummary = category
+                    + "\nПринеси: " + orderAmount + " × " + orderItemName(orderItem)
+                    + "\nНаграда: " + rewardAmount + " × " + orderItemName(rewardItem)
+                    + " и +" + orderReward + " репутации"
+                    + "\nОсталось: " + daysLeft + " игровых дн."
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
         if (news.length() > 500) news = news.substring(0, 500);
@@ -2347,15 +2516,18 @@ public final class VillageSystems {
                 }
             }
         }
-        if (gameTime % 100L == 0L && level.getDayTime() % 24000L == 0L) {
+        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        // Daily economy and settlement news are processed during the village meeting period,
+        // not at midnight when residents are expected to sleep.
+        if (gameTime % 100L == 0L && timeOfDay >= 9000L && timeOfDay < 11000L) {
             runDailyEvents(level, data);
         }
-        long timeOfDay = level.getDayTime() % 24000L;
-        if (gameTime % 200L == 0L && timeOfDay >= 6000L && timeOfDay <= 8000L) {
+        // Informal resident gatherings happen later during leisure time.
+        if (gameTime % 200L == 0L && timeOfDay >= 12000L && timeOfDay < 18000L) {
             runSocialGatherings(level, data);
         }
         if (gameTime % 200L != 0L) return;
-        if (data.restorationEnabled()) processRepairs(level, data);
+        if (data.restorationEnabled()) VillageRepairManager.process(level, data);
     }
 
     private void alertVillageOfZombie(ServerLevel level, VillageSavedData data, Zombie zombie) {
@@ -2707,28 +2879,38 @@ public final class VillageSystems {
                 return;
             }
 
-            String[] items = VillageQuestDifficulty.itemsFor(reputation);
-            int[] amounts = VillageQuestDifficulty.amountsFor(reputation);
-            int[] rewards = VillageQuestDifficulty.rewardsFor(reputation);
-            int choice = level.random.nextInt(items.length);
+            VillageQuestDifficulty.Contract[] contracts = VillageQuestDifficulty.contractsFor(reputation);
+            String previousContract = tag.getString("vr_order_last_contract");
+            int choice = level.random.nextInt(contracts.length);
+            // Do not hand out the exact same contract twice in a row when the tier has alternatives.
+            if (contracts.length > 1 && contracts[choice].key().equals(previousContract)) {
+                choice = (choice + 1 + level.random.nextInt(contracts.length - 1)) % contracts.length;
+            }
+            VillageQuestDifficulty.Contract contract = contracts[choice];
             int deadline = VillageQuestDifficulty.deadlineDays(reputation);
             int cooldown = VillageQuestDifficulty.cooldownDays(reputation);
 
             tag.putString("vr_order_village", village.id());
             tag.putString("vr_order_type", "items");
-            tag.putString("vr_order_item", items[choice]);
-            tag.putInt("vr_order_amount", amounts[choice]);
-            tag.putInt("vr_order_reward", rewards[choice]);
+            tag.putString("vr_order_category", contract.category());
+            tag.putString("vr_order_item", contract.itemId());
+            tag.putInt("vr_order_amount", contract.amount());
+            tag.putInt("vr_order_reward", contract.reputationReward());
+            tag.putString("vr_order_reward_item", contract.rewardItemId());
+            tag.putInt("vr_order_reward_amount", contract.rewardAmount());
+            tag.putString("vr_order_last_contract", contract.key());
             tag.putLong("vr_order_expire_day", day + deadline);
             tag.putLong("vr_order_next_day", day + cooldown);
             tag.putInt("vr_order_tier", VillageQuestDifficulty.tierFor(reputation));
             orderVillage = village.id();
             player.displayClientMessage(Component.literal("§e📜 " + VillageQuestDifficulty.tierName(reputation)
-                    + " задание деревни: принеси " + amounts[choice] + " × " + orderItemName(items[choice])
-                    + ". Награда: +" + rewards[choice] + " репутации и припасы."
-                    + " Срок: " + deadline + " игровых дн. Сдача: Shift + ПКМ по взрослому жителю."), false);
-            data.addNews(village, "Жители выдали игроку задание на припасы: "
-                    + VillageQuestDifficulty.tierName(reputation));
+                    + " · " + contract.category() + ": принеси " + contract.amount() + " × "
+                    + orderItemName(contract.itemId()) + ". Награда: " + contract.rewardAmount()
+                    + " × " + orderItemName(contract.rewardItemId()) + " и +" + contract.reputationReward()
+                    + " репутации. Срок: " + deadline + " игровых дн."
+                    + " Сдача: Shift + ПКМ по взрослому жителю."), false);
+            data.addNews(village, "Жители выдали контракт «" + contract.category() + "» на "
+                    + contract.amount() + " × " + orderItemName(contract.itemId()));
         }
     }
 
@@ -2737,27 +2919,39 @@ public final class VillageSystems {
             case "minecraft:bread" -> "хлеба";
             case "minecraft:oak_planks" -> "дубовых досок";
             case "minecraft:iron_ingot" -> "железных слитков";
+            case "minecraft:iron_nugget" -> "железных самородков";
             case "minecraft:carrot" -> "моркови";
             case "minecraft:torch" -> "факелов";
             case "minecraft:coal" -> "угля";
             case "minecraft:wheat" -> "пшеницы";
             case "minecraft:potato" -> "картофеля";
+            case "minecraft:baked_potato" -> "печёного картофеля";
             case "minecraft:cobblestone" -> "булыжника";
             case "minecraft:gold_ingot" -> "золотых слитков";
+            case "minecraft:gold_block" -> "золотых блоков";
             case "minecraft:cooked_beef" -> "жареной говядины";
+            case "minecraft:cooked_porkchop" -> "жареной свинины";
+            case "minecraft:cooked_chicken" -> "жареной курицы";
+            case "minecraft:white_wool" -> "белой шерсти";
+            case "minecraft:leather" -> "кожи";
             case "minecraft:arrow" -> "стрел";
             case "minecraft:glass" -> "стекла";
             case "minecraft:lantern" -> "фонарей";
             case "minecraft:bookshelf" -> "книжных полок";
+            case "minecraft:book" -> "книг";
             case "minecraft:diamond" -> "алмазов";
             case "minecraft:emerald" -> "изумрудов";
             case "minecraft:obsidian" -> "обсидиана";
+            case "minecraft:crying_obsidian" -> "плачущего обсидиана";
             case "minecraft:ender_pearl" -> "жемчуга Края";
             case "minecraft:iron_block" -> "железных блоков";
             case "minecraft:golden_carrot" -> "золотой моркови";
             case "minecraft:golden_apple" -> "золотых яблок";
             case "minecraft:enchanted_book" -> "зачарованных книг";
             case "minecraft:netherite_ingot" -> "незеритовых слитков";
+            case "minecraft:netherite_scrap" -> "незеритового лома";
+            case "minecraft:blaze_rod" -> "огненных стержней";
+            case "minecraft:crossbow" -> "арбалетов";
             default -> itemId;
         };
     }
@@ -2770,6 +2964,9 @@ public final class VillageSystems {
         tag.remove("vr_order_item");
         tag.remove("vr_order_amount");
         tag.remove("vr_order_reward");
+        tag.remove("vr_order_category");
+        tag.remove("vr_order_reward_item");
+        tag.remove("vr_order_reward_amount");
         tag.remove("vr_order_expire_day");
         tag.remove("vr_order_tier");
     }
@@ -2784,7 +2981,8 @@ public final class VillageSystems {
 
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
-        VillageSavedData.Village village = data.findNearest(
+        VillageSavedData.Village village = data.villageForVillager(villager);
+        if (village == null) village = data.findNearest(
                 level.dimension(), villager.blockPosition(), data.villageRadius());
         if (village == null) return;
 
@@ -2896,16 +3094,31 @@ public final class VillageSystems {
         consumeInventoryItem(player, requested, amount);
         int reward = tag.contains("vr_order_reward")
                 ? Math.max(1, Math.min(15, tag.getInt("vr_order_reward"))) : 5;
+        String rewardItemId = tag.getString("vr_order_reward_item");
+        if (rewardItemId.isBlank()) rewardItemId = "minecraft:bread"; // old active orders remain completable
+        ResourceLocation rewardResource = ResourceLocation.tryParse(rewardItemId);
+        Item rewardItem = rewardResource == null ? Items.AIR : BuiltInRegistries.ITEM.get(rewardResource);
+        int rewardAmount = tag.contains("vr_order_reward_amount")
+                ? Math.max(1, Math.min(64, tag.getInt("vr_order_reward_amount"))) : 4;
         village.addStock(itemId, amount);
         village.adjustEconomy(3, 2, 1, 3);
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
+        if (rewardItem != Items.AIR) {
+            ItemStack rewardStack = new ItemStack(rewardItem, rewardAmount);
+            if (!player.getInventory().add(rewardStack) && !rewardStack.isEmpty()) {
+                player.drop(rewardStack, false);
+            }
+        }
         VillagerPersonality.remember(villager, player.getUUID(), 8);
         villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                 villager.getZ(), 8, 0.35D, 0.4D, 0.35D, 0.02D);
-        data.addNews(village, "Игрок доставил припасы для деревни");
-        player.displayClientMessage(Component.literal("§a✓ Заказ сдан жителю! +" + reward
+        String category = tag.getString("vr_order_category");
+        if (category.isBlank()) category = "Поставка для деревни";
+        data.addNews(village, "Игрок выполнил контракт «" + category + "»");
+        player.displayClientMessage(Component.literal("§a✓ " + category + " выполнен! Получено "
+                + rewardAmount + " × " + orderItemName(rewardItemId) + " и +" + reward
                 + " репутации. Запасы деревни пополнены."), false);
         tag.putBoolean("vr_village_task_completed_" + village.id(), true);
         player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
@@ -3276,6 +3489,7 @@ public final class VillageSystems {
             village.setLastEventDay(day);
             data.markChanged();
             advanceDailyEconomy(level, village, data);
+            VillageTradeManager.processDailyTrade(level, data, village);
             if (!data.eventsEnabled() || level.random.nextFloat() > 0.34F) continue;
 
             String message;
@@ -3338,6 +3552,7 @@ public final class VillageSystems {
                                      VillageSavedData data) {
         int population = village.population();
         if (population <= 0) return;
+
         int farmers = village.professionCount("minecraft:farmer");
         int fishermen = village.professionCount("minecraft:fisherman");
         int butchers = village.professionCount("minecraft:butcher");
@@ -3351,21 +3566,87 @@ public final class VillageSystems {
                 population, farmers, fishermen + butchers, diligence);
 
         int remaining = production;
-        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:bread", 1);
-        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) village.addStock("minecraft:wheat", 1);
-        for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) village.addStock("minecraft:cod", 1);
-        for (int i = 0; i < butchers && remaining > 0; i++, remaining--) village.addStock("minecraft:beef", 1);
+        int edibleProduction = 0;
+        int before = village.stock("minecraft:bread");
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:bread", 1);
+        }
+        edibleProduction += Math.max(0, village.stock("minecraft:bread") - before);
+
+        for (int i = 0; i < farmers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:wheat", 1);
+        }
+
+        before = village.stock("minecraft:cod");
+        for (int i = 0; i < fishermen && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:cod", 1);
+        }
+        edibleProduction += Math.max(0, village.stock("minecraft:cod") - before);
+
+        before = village.stock("minecraft:beef");
+        for (int i = 0; i < butchers && remaining > 0; i++, remaining--) {
+            village.addStock("minecraft:beef", 1);
+        }
+        edibleProduction += Math.max(0, village.stock("minecraft:beef") - before);
+
+        before = village.stock("minecraft:carrot");
         for (int i = 0; i < farmers && remaining > 0 && diligence >= 75; i++, remaining--) {
             village.addStock("minecraft:carrot", 1);
         }
+        edibleProduction += Math.max(0, village.stock("minecraft:carrot") - before);
 
+        // Other professions produce trade goods as well as food specialists producing rations.
+        int masons = village.professionCount("minecraft:mason");
+        int fletchers = village.professionCount("minecraft:fletcher");
+        int blacksmiths = village.professionCount("minecraft:armorer")
+                + village.professionCount("minecraft:toolsmith")
+                + village.professionCount("minecraft:weaponsmith");
+        int leatherworkers = village.professionCount("minecraft:leatherworker");
+        int shepherds = village.professionCount("minecraft:shepherd");
+        int paperWorkers = village.professionCount("minecraft:librarian")
+                + village.professionCount("minecraft:cartographer");
+        village.addStock("minecraft:stone_bricks", masons);
+        village.addStock("minecraft:arrow", fletchers * 2);
+        village.addStock("minecraft:iron_ingot", blacksmiths);
+        village.addStock("minecraft:leather", leatherworkers);
+        village.addStock("minecraft:white_wool", shepherds);
+        village.addStock("minecraft:paper", paperWorkers);
+
+        // Wheat is a raw ingredient, not a ready-to-eat ration. Convert only complete
+        // groups of three and respect the shared bread stock cap before consuming wheat.
+        int breadCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:bread");
+        int processedLoaves = Math.min(breadCapacity,
+                VillageEconomyPolicy.breadFromWheat(village.stock("minecraft:wheat")));
+        if (processedLoaves > 0 && village.consumeStock("minecraft:wheat", processedLoaves * 3)) {
+            int breadBeforeProcessing = village.stock("minecraft:bread");
+            village.addStock("minecraft:bread", processedLoaves);
+            edibleProduction += Math.max(0, village.stock("minecraft:bread") - breadBeforeProcessing);
+        }
+
+        // Books are crafted from three paper and one leather; unused materials remain in stock.
+        int bookCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:book");
+        int processedBooks = Math.min(bookCapacity,
+                VillageEconomyPolicy.booksFromMaterials(
+                        village.stock("minecraft:paper"), village.stock("minecraft:leather")));
+        if (processedBooks > 0) {
+            boolean paperRemoved = village.consumeStock("minecraft:paper", processedBooks * 3);
+            boolean leatherRemoved = paperRemoved
+                    && village.consumeStock("minecraft:leather", processedBooks);
+            if (paperRemoved && leatherRemoved) {
+                village.addStock("minecraft:book", processedBooks);
+            } else if (paperRemoved) {
+                village.addStock("minecraft:paper", processedBooks * 3);
+            }
+        }
+
+        // Only stock actually added to edible goods counts as ready food in the daily balance.
         int required = VillageEconomyPolicy.dailyFoodRequired(population);
         int consumed = 0;
         String[] foodItems = {
                 "minecraft:bread", "minecraft:carrot", "minecraft:potato",
-                "minecraft:beetroot", "minecraft:wheat", "minecraft:apple",
-                "minecraft:cod", "minecraft:salmon", "minecraft:beef",
-                "minecraft:porkchop", "minecraft:mutton", "minecraft:rabbit"
+                "minecraft:beetroot", "minecraft:apple", "minecraft:cod",
+                "minecraft:salmon", "minecraft:beef", "minecraft:porkchop",
+                "minecraft:mutton", "minecraft:rabbit"
         };
         for (String itemId : foodItems) {
             while (consumed < required && village.consumeStock(itemId, 1)) consumed++;
@@ -3373,85 +3654,13 @@ public final class VillageSystems {
         }
 
         int previousFood = village.food();
-        if (consumed >= required) {
-            int surplus = production - required;
-            village.adjustEconomy(surplus >= 2 ? 4 : 2, 0, 0, surplus >= 2 ? 2 : 1);
-        } else {
-            int shortage = required - consumed;
-            village.adjustEconomy(-Math.min(18, shortage * 6), -Math.min(3, shortage),
-                    0, -Math.min(15, shortage * 5));
-            if (previousFood >= 25 && village.food() < 25) {
-                data.addNews(village, "В деревне заканчиваются запасы еды");
-            }
+        VillageEconomyPolicy.FoodOutcome outcome =
+                VillageEconomyPolicy.dailyFoodOutcome(edibleProduction, required, consumed);
+        village.adjustEconomy(outcome.foodDelta(), outcome.wealthDelta(), 0, outcome.wellbeingDelta());
+        if (consumed < required && previousFood >= 25 && village.food() < 25) {
+            data.addNews(village, "В деревне заканчиваются запасы еды");
         }
         data.markChanged();
-    }
-
-    private void processRepairs(ServerLevel level, VillageSavedData data) {
-        for (VillageSavedData.Village village : data.villages()) {
-            if (!village.dimension().equals(level.dimension().location().toString()) || village.repairs().isEmpty()) continue;
-            VillageSavedData.RepairEntry entry = village.repairs().get(0);
-            if (!level.hasChunkAt(entry.pos)) continue;
-            if (!level.getBlockState(entry.pos).isAir()) {
-                village.removeRepair(entry);
-                data.markChanged();
-                continue;
-            }
-            ResourceLocation id = ResourceLocation.tryParse(entry.blockId);
-            if (id == null) { village.removeRepair(entry); continue; }
-            Block block = BuiltInRegistries.BLOCK.get(id);
-            if (block == Blocks.AIR || !isRestorable(block)) { village.removeRepair(entry); continue; }
-
-            if (!village.consumeStock(entry.blockId, 1)
-                    && !withdrawFromNearbyContainer(level, entry.pos, entry.blockId)) continue;
-            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
-            village.removeRepair(entry);
-            data.markChanged();
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D, entry.pos.getY() + 0.7D,
-                    entry.pos.getZ() + 0.5D, 3, 0.3D, 0.2D, 0.3D, 0.01D);
-        }
-    }
-
-    private boolean withdrawFromNearbyContainer(ServerLevel level, BlockPos repairPos, String itemId) {
-        ResourceLocation resource = ResourceLocation.tryParse(itemId);
-        if (resource == null) return false;
-        Item requested = BuiltInRegistries.ITEM.get(resource);
-        if (requested == Items.AIR) return false;
-
-        if (!nearVillageAnchor(level, repairPos, 12)) return false;
-        for (int x = -8; x <= 8; x++) {
-            for (int y = -4; y <= 4; y++) {
-                for (int z = -8; z <= 8; z++) {
-                    BlockPos chestPos = repairPos.offset(x, y, z);
-                    if (!(level.getBlockEntity(chestPos) instanceof Container container)) continue;
-                    if (!nearVillageAnchor(level, chestPos, 8)) continue;
-                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                        ItemStack stack = container.getItem(slot);
-                        if (!stack.isEmpty() && stack.is(requested)) {
-                            stack.shrink(1);
-                            container.setChanged();
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Villagers may carry spare materials or supplies in their own vanilla inventories.
-        List<Villager> residents = level.getEntitiesOfClass(Villager.class,
-                new AABB(repairPos).inflate(12.0D), villager -> !villager.isBaby());
-        for (Villager resident : residents) {
-            net.minecraft.world.SimpleContainer inventory = resident.getInventory();
-            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-                ItemStack stack = inventory.getItem(slot);
-                if (!stack.isEmpty() && stack.is(requested)) {
-                    stack.shrink(1);
-                    inventory.setChanged();
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static final class ChestSnapshot {

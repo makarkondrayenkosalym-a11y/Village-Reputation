@@ -9,7 +9,7 @@ public final class VillageEconomyPolicy {
 
     public static int dailyFoodRequired(int population) {
         if (population <= 0) return 0;
-        return Math.max(1, (population + 3) / 4);
+        return Math.max(1, population / 4 + (population % 4 == 0 ? 0 : 1));
     }
 
     /**
@@ -23,13 +23,46 @@ public final class VillageEconomyPolicy {
         int safeFarmers = Math.max(0, farmers);
         int safeOtherWorkers = Math.max(0, otherFoodWorkers);
         int diligenceBonus = Math.max(0, Math.min(100, averageDiligence)) >= 75 ? safeFarmers : 0;
-        int produced = safeFarmers * 2 + diligenceBonus + safeOtherWorkers;
-        return Math.min(population * 2, produced);
+        long produced = (long) safeFarmers * 2L + diligenceBonus + safeOtherWorkers;
+        long populationCap = (long) population * 2L;
+        return (int) Math.min(Integer.MAX_VALUE, Math.min(populationCap, produced));
+    }
+
+    /** Converts complete groups of three wheat into one loaf. */
+    public static int breadFromWheat(int wheat) {
+        return Math.max(0, wheat) / 3;
+    }
+
+    public record FoodOutcome(int foodDelta, int wealthDelta, int wellbeingDelta) {}
+
+    /**
+     * Stockpiles can feed a village for a while, but they do not make a day with
+     * insufficient production economically healthy forever.
+     */
+    public static FoodOutcome dailyFoodOutcome(int production, int required, int consumed) {
+        int safeProduction = Math.max(0, production);
+        int safeRequired = Math.max(0, required);
+        int safeConsumed = Math.max(0, consumed);
+        if (safeConsumed < safeRequired) {
+            long shortage = (long) safeRequired - safeConsumed;
+            return new FoodOutcome(-(int) Math.min(18L, shortage * 6L),
+                    -(int) Math.min(3L, shortage), -(int) Math.min(15L, shortage * 5L));
+        }
+        int balance = safeProduction - safeRequired;
+        if (balance >= 2) return new FoodOutcome(4, 0, 2);
+        if (balance >= 0) return new FoodOutcome(2, 0, 1);
+        return new FoodOutcome(-2, 0, -1);
+    }
+
+    /** Converts three paper and one leather into one book. */
+    public static int booksFromMaterials(int paper, int leather) {
+        return Math.min(Math.max(0, paper) / 3, Math.max(0, leather));
     }
 
     public static int addToStock(int current, int amount) {
-        if (amount <= 0) return Math.max(0, current);
-        return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current) + amount);
+        if (amount <= 0) return Math.min(MAX_STOCK_PER_ITEM, Math.max(0, current));
+        long total = (long) Math.max(0, current) + amount;
+        return (int) Math.min(MAX_STOCK_PER_ITEM, total);
     }
 
     /**

@@ -27,6 +27,7 @@ public final class VillagerDialogue {
     private static final int MINIMUM_LINES_PER_CONTEXT = 22;
     private static final Map<String, Map<String, List<String>>> DIALOGUES = load();
     private static final Map<String, List<String>> PROFESSION_DIALOGUES = loadProfessionDialogues();
+    private static final Map<String, List<String>> BACKGROUND_DIALOGUES = loadBackgroundDialogues();
 
     private static Map<String, Map<String, List<String>>> load() {
         Map<String, Map<String, List<String>>> result = new HashMap<>();
@@ -50,7 +51,8 @@ public final class VillagerDialogue {
                         String phrase = element.getAsString().trim();
                         if (!phrase.isEmpty()) phrases.add(phrase);
                     }
-                    int minimum = "ambient".equals(contextEntry.getKey()) ? 10 : MINIMUM_LINES_PER_CONTEXT;
+                    int minimum = "ambient".equals(contextEntry.getKey()) ? 10
+                            : isConversationContext(contextEntry.getKey()) ? 20 : MINIMUM_LINES_PER_CONTEXT;
                     if (phrases.size() < minimum) {
                         throw new IllegalStateException("Dialogue pack " + tierEntry.getKey() + "."
                                 + contextEntry.getKey() + " has " + phrases.size()
@@ -62,7 +64,7 @@ public final class VillagerDialogue {
             }
 
             String[] requiredTiers = {"enemy", "hostile", "neutral", "friendly", "hero"};
-            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect"};
+            String[] requiredContexts = {"greeting", "ambient", "building", "gift", "trade", "theft", "assault", "help", "self_defense", "rain_iron", "held_item", "mourning", "hero_gift", "disrespect", "how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor"};
             for (String tier : requiredTiers) {
                 Map<String, List<String>> contexts = result.get(tier);
                 if (contexts == null) throw new IllegalStateException("Missing dialogue tier: " + tier);
@@ -99,7 +101,7 @@ public final class VillagerDialogue {
                     String phrase = element.getAsString().trim();
                     if (!phrase.isEmpty()) phrases.add(phrase);
                 }
-                int minimum = "unemployed".equals(entry.getKey()) || "nitwit".equals(entry.getKey()) ? 8 : 10;
+                int minimum = "unemployed".equals(entry.getKey()) || "nitwit".equals(entry.getKey()) ? 16 : 18;
                 if (phrases.size() < minimum) {
                     throw new IllegalStateException("Profession dialogue " + entry.getKey()
                             + " has " + phrases.size() + " lines; expected at least " + minimum);
@@ -121,6 +123,43 @@ public final class VillagerDialogue {
         }
     }
 
+
+    private static Map<String, List<String>> loadBackgroundDialogues() {
+        Map<String, List<String>> result = new HashMap<>();
+        try (InputStream stream = VillagerDialogue.class.getResourceAsStream(RESOURCE)) {
+            if (stream == null) throw new IllegalStateException("Missing dialogue resource: " + RESOURCE);
+            JsonObject root = JsonParser.parseReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject background = root.getAsJsonObject("background");
+            if (background == null) throw new IllegalStateException("Dialogue resource has no background object");
+            String[] required = {"chat_start", "chat_reply", "argument_start", "argument_reply"};
+            for (String key : required) {
+                JsonArray array = background.getAsJsonArray(key);
+                if (array == null) throw new IllegalStateException("Missing background dialogue: " + key);
+                List<String> phrases = new ArrayList<>();
+                for (JsonElement element : array) {
+                    String phrase = element.getAsString().trim();
+                    if (!phrase.isEmpty()) phrases.add(phrase);
+                }
+                if (phrases.size() < 20) {
+                    throw new IllegalStateException("Background dialogue " + key
+                            + " has " + phrases.size() + " lines; expected at least 20");
+                }
+                result.put(key, Collections.unmodifiableList(phrases));
+            }
+            return Collections.unmodifiableMap(result);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Could not load background dialogue resource " + RESOURCE, exception);
+        }
+    }
+
+    private static boolean isConversationContext(String context) {
+        return switch (context) {
+            case "how_are_you", "free_time", "family", "music", "village_gossip", "story", "rumor" -> true;
+            default -> false;
+        };
+    }
+
     public static String pickProfession(RandomSource random, String professionKey) {
         List<String> phrases = PROFESSION_DIALOGUES.getOrDefault(normalizeProfessionKey(professionKey), List.of());
         if (phrases.isEmpty()) return null;
@@ -138,6 +177,30 @@ public final class VillagerDialogue {
         if (namespaceSeparator >= 0) key = key.substring(namespaceSeparator + 1);
         if ("none".equals(key) || "unemployed".equals(key)) return "unemployed";
         return PROFESSION_DIALOGUES.containsKey(key) ? key : "unemployed";
+    }
+
+    /** Conversation-specific reputation bands: at village reputation 30, small talk can still be cold. */
+    public static String pickConversation(RandomSource random, int reputation, String context) {
+        String tier = tierForConversation(reputation, context);
+        List<String> phrases = DIALOGUES.getOrDefault(tier, Map.of()).get(context);
+        if (phrases == null || phrases.isEmpty()) return null;
+        return phrases.get(random.nextInt(phrases.size()));
+    }
+
+    public static String tierForConversation(int reputation, String context) {
+        int score = Math.max(0, Math.min(100, reputation));
+        if ("how_are_you".equals(context) && score > 9 && score <= 35) return "hostile";
+        return tierFor(score);
+    }
+
+    public static String pickBackground(RandomSource random, String context) {
+        List<String> phrases = BACKGROUND_DIALOGUES.getOrDefault(context, List.of());
+        if (phrases.isEmpty()) return null;
+        return phrases.get(random.nextInt(phrases.size()));
+    }
+
+    public static int backgroundLineCount(String context) {
+        return BACKGROUND_DIALOGUES.getOrDefault(context, List.of()).size();
     }
 
     public static String pick(RandomSource random, int reputation, String context) {
@@ -166,6 +229,16 @@ public final class VillagerDialogue {
         };
     }
 
+    public static String colorForConversation(int reputation, String context) {
+        return switch (tierForConversation(reputation, context)) {
+            case "enemy" -> "§4";
+            case "hostile" -> "§c";
+            case "friendly" -> "§a";
+            case "hero" -> "§6";
+            default -> "§f";
+        };
+    }
+
     public static String colorFor(int reputation) {
         return switch (tierFor(reputation)) {
             case "enemy" -> "§4";
@@ -179,13 +252,17 @@ public final class VillagerDialogue {
     public static int totalLineCount() {
         return DIALOGUES.values().stream()
                 .flatMap(map -> map.values().stream())
-                .mapToInt(List::size).sum();
+                .mapToInt(List::size).sum()
+                + PROFESSION_DIALOGUES.values().stream().mapToInt(List::size).sum()
+                + BACKGROUND_DIALOGUES.values().stream().mapToInt(List::size).sum();
     }
 
     /** Number of distinct phrase strings across all reputation tiers. */
     public static int uniqueLineCount() {
         Set<String> unique = new HashSet<>();
         DIALOGUES.values().forEach(contexts -> contexts.values().forEach(unique::addAll));
+        PROFESSION_DIALOGUES.values().forEach(unique::addAll);
+        BACKGROUND_DIALOGUES.values().forEach(unique::addAll);
         return unique.size();
     }
 
@@ -196,6 +273,11 @@ public final class VillagerDialogue {
 
     public static int lineCountForContext(int reputation, String context) {
         return DIALOGUES.getOrDefault(tierFor(reputation), Map.of())
+                .getOrDefault(context, List.of()).size();
+    }
+
+    public static int lineCountForConversationContext(int reputation, String context) {
+        return DIALOGUES.getOrDefault(tierForConversation(reputation, context), Map.of())
                 .getOrDefault(context, List.of()).size();
     }
 

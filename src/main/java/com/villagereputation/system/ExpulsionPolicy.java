@@ -1,15 +1,22 @@
 package com.villagereputation.system;
 
 /**
- * Rules for village expulsion. Reputation zero remains a separate, full enemy state.
+ * Reputation gates for village trade and expulsion.
+ * Players below five reputation are escorted out; trade is unavailable below ten.
  */
 public final class ExpulsionPolicy {
-    public static final int WARNING_REPUTATION_THRESHOLD = 20;
+    public static final int TRADE_REPUTATION_THRESHOLD = 10;
+    public static final int EXPULSION_REPUTATION_THRESHOLD = 5;
+    public static final int WARNING_REPUTATION_THRESHOLD = EXPULSION_REPUTATION_THRESHOLD;
     public static final int GRACE_TICKS = 20 * 25;
     public static final double EXIT_RADIUS = 100.0D;
 
+    public static boolean canTrade(int reputation) {
+        return reputation >= TRADE_REPUTATION_THRESHOLD;
+    }
+
     public static boolean shouldWarn(int reputation) {
-        return reputation > 0 && reputation < WARNING_REPUTATION_THRESHOLD;
+        return reputation > 0 && reputation < EXPULSION_REPUTATION_THRESHOLD;
     }
 
     public static boolean shouldAttack(int reputation, double distanceFromCenter, long elapsedTicks) {

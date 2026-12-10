@@ -2,13 +2,12 @@ package com.villagereputation.reputation;
 
 /**
  * Centralized reputation pricing curve.
- * A neutral reputation of 50 keeps the vanilla trade price unchanged.
- * Poor reputation raises prices; trusted residents offer gradual discounts.
+ * Reputation 50 keeps vanilla prices; each trust milestone makes trade more rewarding.
  */
 public final class ReputationScale {
-    private static final int[] REPUTATION_POINTS = {0, 10, 25, 49, 50, 74, 89, 99, 100};
+    private static final int[] REPUTATION_POINTS = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
     private static final double[] PRICE_FACTORS = {
-            2.50D, 2.50D, 2.00D, 1.05D, 1.00D, 1.00D, 0.80D, 0.60D, 0.10D
+            3.00D, 2.50D, 2.00D, 1.50D, 1.20D, 1.00D, 0.95D, 0.85D, 0.70D, 0.55D, 0.25D
     };
 
     public static double priceMultiplier(int reputation) {

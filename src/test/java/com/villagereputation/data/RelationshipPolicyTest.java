@@ -15,6 +15,12 @@ class RelationshipPolicyTest {
     }
 
     @Test
+    void unknownRelationshipsRemainNeutralInsteadOfBeingTreatedAsHostility() {
+        assertEquals(0, RelationshipPolicy.clamp(0));
+        assertFalse(RelationshipPolicy.shouldAvoid(0));
+    }
+
+    @Test
     void hostileAndFriendlyThresholdsAreDistinct() {
         assertTrue(RelationshipPolicy.shouldAvoid(-35));
         assertTrue(RelationshipPolicy.shouldAvoid(-80));

@@ -296,9 +296,13 @@ public final class VillageMenuScreen extends Screen {
             int divider = barX + i * 294 / 20;
             graphics.fill(divider, barY, divider + 1, barY + 7, 0x66303A45);
         }
-        graphics.drawString(font, Component.translatable("village_reputation.history"),
+        graphics.drawString(font, "Сейчас: " + currentBenefit(score),
                 left + 22, top + 143, GOLD);
-        drawLines(graphics, ClientVillageData.reputationHistory, left + 22, top + 158, 1, 12);
+        graphics.drawString(font, "Следующая цель: " + nextReputationGoal(score),
+                left + 22, top + 158, 0xFFD6DCE2);
+        graphics.drawString(font, Component.translatable("village_reputation.history"),
+                left + 22, top + 188, GOLD);
+        drawLines(graphics, ClientVillageData.reputationHistory, left + 22, top + 201, 1, 12);
     }
 
     private void renderVillagers(GuiGraphics graphics, int left, int top) {
@@ -460,10 +464,10 @@ public final class VillageMenuScreen extends Screen {
         drawCard(graphics, left + 12, top + 76, 316, 146);
         graphics.drawString(font, "Заказ деревни и разрешение мэра", left + 22, top + 86, GOLD);
         if (ClientVillageData.orderSummary == null || ClientVillageData.orderSummary.isBlank()) {
-            graphics.drawString(font, "Сейчас активных заказов нет.", left + 22, top + 108, TEXT);
-            graphics.drawString(font, "Новый заказ появится автоматически.", left + 22, top + 126, MUTED);
+            graphics.drawString(font, "Сейчас активных контрактов нет.", left + 22, top + 108, TEXT);
+            graphics.drawString(font, "Новый появится автоматически · 50 вариантов.", left + 22, top + 126, MUTED);
         } else {
-            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 4, 12);
+            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 5, 12);
         }
         graphics.drawString(font, "Разрешение мэра:", left + 22, top + 166, GOLD);
         graphics.drawString(font, "1. Выполни задание деревни; 2. репутация >60.", left + 22, top + 181, TEXT);
@@ -498,9 +502,36 @@ public final class VillageMenuScreen extends Screen {
 
     private static String shortId(String id) { return id.length() > 8 ? id.substring(0, 8) : id; }
 
+    private static String currentBenefit(int reputation) {
+        if (reputation == 0) return "Враг деревни: стража атакует";
+        if (reputation < 5) return "Изгнание: стража требует уйти";
+        if (reputation < 10) return "Стража не выгоняет, но торговля закрыта";
+        if (reputation < 25) return "Торговля открыта, цены очень высокие";
+        if (reputation < 50) return "Торговля доступна, цены постепенно снижаются";
+        if (reputation < 60) return "Обычные цены у торговцев";
+        if (reputation == 60) return "Первая скидка 5% на торговлю";
+        if (reputation < 75) return "Скидки и разрешение мэра на дом";
+        if (reputation < 90) return "Скидки и более частая помощь едой";
+        if (reputation < 100) return "Большие скидки и особое доверие жителей";
+        return "Подарки жителей и быстрое перемещение";
+    }
+
+    private static String nextReputationGoal(int reputation) {
+        if (reputation < 5) return "5 — стража перестанет выгонять";
+        if (reputation < 10) return "10 — жители снова начнут торговать";
+        if (reputation < 25) return "25 — цены станут заметно ниже";
+        if (reputation < 50) return "50 — обычные цены";
+        if (reputation < 60) return "60 — первая скидка на торговлю";
+        if (reputation == 60) return "61 — разрешение мэра на дом";
+        if (reputation < 75) return "75 — ещё большие скидки";
+        if (reputation < 90) return "90 — большие скидки";
+        if (reputation < 100) return "100 — подарки и быстрое перемещение";
+        return "Все награды репутации открыты";
+    }
+
     private static Component status(int reputation) {
         if (reputation == 0) return Component.translatable("village_reputation.status.enemy");
-        if (reputation <= 10) return Component.translatable("village_reputation.status.unwelcome");
+        if (reputation <= 4) return Component.translatable("village_reputation.status.unwelcome");
         if (reputation <= 25) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 49) return Component.translatable("village_reputation.status.suspicious");
         if (reputation <= 74) return Component.translatable("village_reputation.status.neutral");
@@ -511,7 +542,7 @@ public final class VillageMenuScreen extends Screen {
 
     private static int statusColor(int reputation) {
         if (reputation == 0) return 0xFFE35C55;
-        if (reputation <= 10) return 0xFFD98654;
+        if (reputation <= 4) return 0xFFD98654;
         if (reputation <= 25) return 0xFFE0B85A;
         if (reputation <= 49) return 0xFFC9B77A;
         if (reputation <= 74) return 0xFFB9C2CA;
