@@ -471,7 +471,10 @@ public final class VillageEventManager {
             if (pos == null) return false;
             BlockPos fire = pos;
             if (!level.getBlockState(fire).isAir()) return false;
-            level.setBlock(fire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true), Block.UPDATE_ALL);
+            if (!level.setBlock(fire,
+                    Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true), Block.UPDATE_ALL)) {
+                return false;
+            }
             tag.putLong("vr_event_fire_pos", fire.asLong());
         } else if ("raid".equals(type)) {
             int spawned = 0;
@@ -721,48 +724,63 @@ public final class VillageEventManager {
                 return 0;
             }
         }
+        List<BlockPos> farmPlots = new ArrayList<>();
         if ("farm".equals(type)) {
-            int availableFarmland = 0;
             BlockPos center = village.center();
-            for (int x = -10; x <= 10 && availableFarmland < 5; x++) {
-                for (int z = -10; z <= 10 && availableFarmland < 5; z++) {
-                    for (int y = -3; y <= 3 && availableFarmland < 5; y++) {
+            BlockState wheat = Blocks.WHEAT.defaultBlockState();
+            for (int x = -10; x <= 10 && farmPlots.size() < 5; x++) {
+                for (int z = -10; z <= 10 && farmPlots.size() < 5; z++) {
+                    for (int y = -3; y <= 3 && farmPlots.size() < 5; y++) {
                         BlockPos farmland = center.offset(x, y, z);
-                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
-                                && level.getBlockState(farmland.above()).isAir()) availableFarmland++;
+                        BlockPos cropPos = farmland.above();
+                        if (!level.hasChunkAt(farmland) || !level.hasChunkAt(cropPos)
+                                || !level.getBlockState(farmland).is(Blocks.FARMLAND)
+                                || !level.getBlockState(cropPos).isAir()
+                                || !wheat.canSurvive(level, cropPos)) continue;
+                        farmPlots.add(cropPos.immutable());
                     }
                 }
             }
-            if (availableFarmland < 5) {
+            if (farmPlots.size() < 5) {
                 player.sendSystemMessage(Component.literal("§cРядом с деревней нет пяти свободных грядок. Семена не потрачены."));
                 return 0;
             }
         }
-        removeItems(player, item, amount);
+        // Farm seeds are removed only after every planned crop block has been placed.
+        if (!"farm".equals(type)) removeItems(player, item, amount);
         if ("traveler".equals(type)) {
             tag.putInt("vr_event_stage", 1);
             player.sendSystemMessage(Component.literal("§aПутник благодарит за еду. Теперь проводи его в деревню."));
             return 1;
         }
         if ("farm".equals(type)) {
-            BlockPos center = village.center();
-            int planted = 0;
-            for (int x = -10; x <= 10 && planted < 5; x++) {
-                for (int z = -10; z <= 10 && planted < 5; z++) {
-                    for (int y = -3; y <= 3 && planted < 5; y++) {
-                        BlockPos farmland = center.offset(x, y, z);
-                        if (level.hasChunkAt(farmland) && level.getBlockState(farmland).is(Blocks.FARMLAND)
-                                && level.getBlockState(farmland.above()).isAir()) {
-                            level.setBlock(farmland.above(), Blocks.WHEAT.defaultBlockState(), Block.UPDATE_ALL);
-                            planted++;
+            BlockState wheat = Blocks.WHEAT.defaultBlockState();
+            List<BlockPos> planted = new ArrayList<>();
+            for (BlockPos cropPos : farmPlots) {
+                if (!level.hasChunkAt(cropPos) || !level.getBlockState(cropPos).isAir()
+                        || !wheat.canSurvive(level, cropPos)
+                        || !level.setBlock(cropPos, wheat, Block.UPDATE_ALL)) {
+                    // Roll back the partial planting; no seeds have been consumed yet.
+                    for (BlockPos rollback : planted) {
+                        if (level.hasChunkAt(rollback) && level.getBlockState(rollback).is(Blocks.WHEAT)) {
+                            level.setBlock(rollback, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                         }
                     }
+                    player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Семена не потрачены."));
+                    return 0;
                 }
+                planted.add(cropPos);
             }
-            if (planted < 5) {
-                player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Проверь свободную землю."));
+            if (planted.size() != 5) {
+                for (BlockPos rollback : planted) {
+                    if (level.hasChunkAt(rollback) && level.getBlockState(rollback).is(Blocks.WHEAT)) {
+                        level.setBlock(rollback, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                    }
+                }
+                player.sendSystemMessage(Component.literal("§cНе удалось засадить пять грядок. Семена не потрачены."));
                 return 0;
             }
+            removeItems(player, item, amount);
             village.adjustEconomy(4, 1, 0, 3);
             village.addStock("minecraft:wheat_seeds", amount);
         } else if ("food".equals(type)) {

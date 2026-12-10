@@ -93,6 +93,7 @@ public final class TravelPacket {
             targetLevel.getChunkSource().addRegionTicket(
                     TicketType.POST_TELEPORT, chunkPos, 1, player.getId());
             PENDING.put(player.getUUID(), new PendingTravel(
+                    packet.villageId, player.serverLevel().dimension(),
                     targetLevel.dimension(), center, chunkPos, player.getId(),
                     player.getServer().overworld().getGameTime()));
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
@@ -113,6 +114,24 @@ public final class TravelPacket {
             ServerLevel level = server.getLevel(pending.dimension);
 
             if (player == null || level == null) {
+                removeTicket(level, pending);
+                iterator.remove();
+                continue;
+            }
+
+            // The request can take several ticks while chunks load. Revalidate it
+            // before teleporting so a revoked hero status, changed dimension or
+            // lost visit record cannot leave a stale authorised travel request.
+            VillageSavedData currentData = VillageSavedData.get(player.serverLevel());
+            VillageSavedData.Village currentVillage = currentData.getVillage(pending.villageId);
+            if (player.serverLevel().dimension() != pending.originDimension
+                    || currentVillage == null
+                    || !currentVillage.dimension().equals(pending.dimension.location().toString())
+                    || !hasVisited(player, pending.villageId)
+                    || currentVillage.getReputation(player.getUUID()) < 100
+                    || now < player.getPersistentData().getLong("vr_travel_cooldown")) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "§eПеремещение отменено: условия больше не выполнены."), true);
                 removeTicket(level, pending);
                 iterator.remove();
                 continue;
@@ -153,14 +172,19 @@ public final class TravelPacket {
     }
 
     private static final class PendingTravel {
+        private final String villageId;
+        private final ResourceKey<Level> originDimension;
         private final ResourceKey<Level> dimension;
         private final BlockPos center;
         private final ChunkPos chunkPos;
         private final int ticketId;
         private final long startedAt;
 
-        private PendingTravel(ResourceKey<Level> dimension, BlockPos center,
+        private PendingTravel(String villageId, ResourceKey<Level> originDimension,
+                              ResourceKey<Level> dimension, BlockPos center,
                               ChunkPos chunkPos, int ticketId, long startedAt) {
+            this.villageId = villageId;
+            this.originDimension = originDimension;
             this.dimension = dimension;
             this.center = center.immutable();
             this.chunkPos = chunkPos;

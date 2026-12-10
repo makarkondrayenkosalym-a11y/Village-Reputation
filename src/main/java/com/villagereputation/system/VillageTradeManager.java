@@ -257,26 +257,40 @@ public final class VillageTradeManager {
         CompoundTag cargo = tag.getCompound(CARGO_KEY);
         VillageSavedData.Village source = data.getVillage(tag.getString("vr_trade_source_village"));
         if (source != null && source.dimension().equals(level.dimension().location().toString())) {
+            CompoundTag overflow = new CompoundTag();
             for (String itemId : cargo.getAllKeys()) {
                 int amount = cargo.getInt(itemId);
-                if (amount > 0) source.addStock(itemId, amount);
+                if (amount <= 0) continue;
+                int before = source.stock(itemId);
+                source.addStock(itemId, amount);
+                int accepted = Math.max(0, source.stock(itemId) - before);
+                if (amount > accepted) overflow.putInt(itemId, amount - accepted);
             }
-            data.addNews(source, message);
+            if (!overflow.isEmpty()) {
+                dropCargoAtTrader(level, trader, overflow);
+                data.addNews(source, message + "; часть груза пришлось оставить рядом с караваном");
+            } else {
+                data.addNews(source, message);
+            }
             clearActiveRoute(source, trader);
             data.markChanged();
         } else {
             // If the source record is missing, preserve the cargo as dropped items.
-            for (String itemId : cargo.getAllKeys()) {
-                ResourceLocation id = ResourceLocation.tryParse(itemId);
-                if (id == null) continue;
-                Item item = BuiltInRegistries.ITEM.get(id);
-                int amount = cargo.getInt(itemId);
-                if (item == Items.AIR || amount <= 0) continue;
-                level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
-                        trader.getZ(), new ItemStack(item, amount)));
-            }
+            dropCargoAtTrader(level, trader, cargo);
         }
         clearCargo(tag);
+    }
+
+    private static void dropCargoAtTrader(ServerLevel level, WanderingTrader trader, CompoundTag cargo) {
+        for (String itemId : cargo.getAllKeys()) {
+            ResourceLocation id = ResourceLocation.tryParse(itemId);
+            if (id == null) continue;
+            Item item = BuiltInRegistries.ITEM.get(id);
+            int amount = cargo.getInt(itemId);
+            if (item == Items.AIR || amount <= 0) continue;
+            level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
+                    trader.getZ(), new ItemStack(item, amount)));
+        }
     }
 
     private static void clearActiveRoute(VillageSavedData.Village source, WanderingTrader trader) {
