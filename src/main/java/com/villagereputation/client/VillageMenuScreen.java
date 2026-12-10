@@ -465,9 +465,9 @@ public final class VillageMenuScreen extends Screen {
         graphics.drawString(font, "Заказ деревни и разрешение мэра", left + 22, top + 86, GOLD);
         if (ClientVillageData.orderSummary == null || ClientVillageData.orderSummary.isBlank()) {
             graphics.drawString(font, "Сейчас активных заказов нет.", left + 22, top + 108, TEXT);
-            graphics.drawString(font, "Новый заказ появится автоматически.", left + 22, top + 126, MUTED);
+            graphics.drawString(font, "Есть 50 видов контрактов пяти уровней.", left + 22, top + 126, MUTED);
         } else {
-            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 4, 12);
+            drawLines(graphics, ClientVillageData.orderSummary, left + 22, top + 108, 5, 12);
         }
         graphics.drawString(font, "Разрешение мэра:", left + 22, top + 166, GOLD);
         graphics.drawString(font, "1. Выполни задание деревни; 2. репутация >60.", left + 22, top + 181, TEXT);
