@@ -1860,14 +1860,16 @@ public final class VillageSystems {
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
         if (village == null) return;
 
-        if (event.getContainer() instanceof ChestMenu chestMenu
-                && nearVillageAnchor(level, player.blockPosition(), 12)) {
-            VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+        if (event.getContainer() instanceof ChestMenu chestMenu) {
             Set<BlockPos> storagePositions = VillageStockManager.nearbyStoragePositions(
                     village, player.blockPosition(), 12);
-            openChests.put(player.getUUID(),
-                    new ChestSnapshot(chestMenu, village.id(),
-                            countItems(chestMenu.getContainer()), storagePositions));
+            // Follow an actual marked warehouse even when it is away from the village POI ring.
+            if (nearVillageAnchor(level, player.blockPosition(), 12) || !storagePositions.isEmpty()) {
+                VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+                openChests.put(player.getUUID(),
+                        new ChestSnapshot(chestMenu, village.id(),
+                                countItems(chestMenu.getContainer()), storagePositions));
+            }
         }
 
         if (event.getContainer() instanceof MerchantMenu merchantMenu) {
