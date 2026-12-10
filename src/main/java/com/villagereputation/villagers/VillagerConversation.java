@@ -491,7 +491,7 @@ public final class VillagerConversation {
         memory.putLong(cooldownKey, day);
 
         int trust = VillagerPersonality.trust(villager, player.getUUID());
-        int chance = Math.max(10, Math.min(92, 12 + reputation / 2 + trust / 4));
+        int chance = reputation < 5 ? 0 : Math.max(10, Math.min(92, 12 + reputation / 2 + trust / 4));
         if (level.random.nextInt(100) >= chance) {
             String refusal;
             if (reputation < 20) {
@@ -539,10 +539,12 @@ public final class VillagerConversation {
         }
 
         int amount = reputation >= 80 && level.random.nextInt(100) < 40 ? 2 : 1;
-        if (!village.consumeStock(itemId, amount)) amount = 1;
         if (!village.consumeStock(itemId, amount)) {
-            say(player, villager, "§7Кто-то забрал последние припасы раньше меня. Прости.");
-            return;
+            amount = 1;
+            if (!village.consumeStock(itemId, amount)) {
+                say(player, villager, "§7Кто-то забрал последние припасы раньше меня. Прости.");
+                return;
+            }
         }
 
         ItemStack food = new ItemStack(item, amount);
