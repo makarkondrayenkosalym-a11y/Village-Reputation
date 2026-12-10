@@ -739,6 +739,194 @@ public final class VillagerJobsManager {
         return true;
     }
 
+    private static void placeMineTorch(ServerLevel level, VillageSavedData data,
+                                        VillageSavedData.Village village, Villager villager,
+                                        BlockPos feet, int routeIndex, int routeSize,
+                                        CompoundTag tag) {
+        if (!VillageJobPolicy.shouldPlaceMineTorch(routeIndex, routeSize)
+                || routeIndex <= tag.getInt(MINE_LAST_TORCH_INDEX_KEY)) return;
+
+        // Record the attempt even when the village has no torch stock; the worker
+        // should not retry the same placement every entity tick.
+        tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
+        if (village.stock("minecraft:torch") <= 0
+                || !level.hasChunkAt(feet)
+                || !level.getBlockState(feet).isAir()
+                || level.getBlockEntity(feet) != null) return;
+
+        for (Direction side : HORIZONTAL) {
+            BlockPos support = feet.relative(side);
+            if (!level.hasChunkAt(support)) continue;
+            BlockState supportState = level.getBlockState(support);
+            if (!supportState.isFaceSturdy(level, support, side.getOpposite())) continue;
+
+            BlockState torch = Blocks.WALL_TORCH.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, side.getOpposite());
+            if (!torch.canSurvive(level, feet)) continue;
+            if (level.setBlock(feet, torch, Block.UPDATE_ALL)) {
+                if (village.consumeStock("minecraft:torch", 1)) {
+                    data.markChanged();
+                    return;
+                }
+                level.setBlock(feet, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                return;
+            }
+        }
+
+        // A floor torch is a safe fallback when the tunnel walls are irregular.
+        BlockState floorTorch = Blocks.TORCH.defaultBlockState();
+        if (floorTorch.canSurvive(level, feet)
+                && level.setBlock(feet, floorTorch, Block.UPDATE_ALL)) {
+            if (village.consumeStock("minecraft:torch", 1)) {
+                data.markChanged();
+            } else {
+                level.setBlock(feet, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            }
+        }
+    }
+
+    /**
+     * Mine the block that advances the tunnel, plus a small connected ore cluster
+     * visible in the 3x2 face around it. The bounded scan never crosses chunks or
+     * removes floor blocks, gravity blocks, fluids or block entities.
+     */
+    private static int mineMinerFace(ServerLevel level, Villager villager, BlockPos target,
+                                     Direction direction, SimpleContainer cargo) {
+        BlockState targetState = level.getBlockState(target);
+        if (!isMineable(level, target, targetState)) return 0;
+
+        List<BlockPos> selected = new ArrayList<>();
+        Set<BlockPos> selectedSet = new HashSet<>();
+        List<BlockPos> seeds = new ArrayList<>();
+        seeds.add(target);
+        seeds.add(target.above());
+        Direction left = direction.getClockWise();
+        Direction right = direction.getCounterClockWise();
+        seeds.add(target.relative(left));
+        seeds.add(target.relative(right));
+        seeds.add(target.relative(left).above());
+        seeds.add(target.relative(right).above());
+
+        for (BlockPos seed : seeds) {
+            if (!level.hasChunkAt(seed)) continue;
+            String family = oreFamily(level.getBlockState(seed));
+            if (family == null) continue;
+            collectOreVein(level, target, seed, family, selected, selectedSet);
+            if (selected.size() >= VillageJobPolicy.MINER_MAX_ORE_VEIN_BLOCKS) break;
+        }
+        if (selectedSet.add(target.immutable())) selected.add(target.immutable());
+
+        Map<BlockPos, List<ItemStack>> plannedDrops = new LinkedHashMap<>();
+        List<ItemStack> allDrops = new ArrayList<>();
+        ItemStack pickaxe = villager.getMainHandItem();
+        for (BlockPos pos : selected) {
+            if (!level.hasChunkAt(pos) || !isSafeOreFaceBlock(level, pos)
+                    || !isMineable(level, pos, level.getBlockState(pos))) continue;
+            BlockState state = level.getBlockState(pos);
+            List<ItemStack> drops = Block.getDrops(
+                    state, level, pos, level.getBlockEntity(pos), villager, pickaxe);
+            if (drops.isEmpty()) continue;
+            plannedDrops.put(pos.immutable(), drops);
+            allDrops.addAll(drops);
+        }
+        if (plannedDrops.isEmpty() || !canFit(cargo, allDrops)) return 0;
+
+        int mined = 0;
+        for (Map.Entry<BlockPos, List<ItemStack>> entry : plannedDrops.entrySet()) {
+            BlockPos pos = entry.getKey();
+            if (!level.hasChunkAt(pos)) continue;
+            BlockState state = level.getBlockState(pos);
+            if (!isMineable(level, pos, state)
+                    || level.getBlockEntity(pos) != null
+                    || !level.getFluidState(pos).isEmpty()) continue;
+            if (level.destroyBlock(pos, false, villager)) {
+                addDrops(cargo, entry.getValue());
+                level.levelEvent(2001, pos, Block.getId(state));
+                mined++;
+            }
+        }
+        if (mined > 0) villager.swing(InteractionHand.MAIN_HAND);
+        return mined;
+    }
+
+    private static void collectOreVein(ServerLevel level, BlockPos face, BlockPos seed,
+                                       String family, List<BlockPos> selected,
+                                       Set<BlockPos> selectedSet) {
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        queue.add(seed);
+        visited.add(seed.immutable());
+        while (!queue.isEmpty()
+                && selected.size() < VillageJobPolicy.MINER_MAX_ORE_VEIN_BLOCKS) {
+            BlockPos pos = queue.removeFirst();
+            if (!level.hasChunkAt(pos) || !isInsideMineFace(face, pos)) continue;
+            BlockState state = level.getBlockState(pos);
+            if (!family.equals(oreFamily(state)) || !isSafeOreFaceBlock(level, pos)
+                    || !isMineable(level, pos, state)) continue;
+            if (selectedSet.add(pos.immutable())) selected.add(pos.immutable());
+            for (Direction direction : Direction.values()) {
+                BlockPos next = pos.relative(direction);
+                if (isInsideMineFace(face, next) && visited.add(next.immutable())
+                        && level.hasChunkAt(next)) {
+                    queue.addLast(next);
+                }
+            }
+        }
+    }
+
+    private static boolean isInsideMineFace(BlockPos face, BlockPos pos) {
+        return pos.getY() >= face.getY() && pos.getY() <= face.getY() + 1
+                && Math.abs(pos.getX() - face.getX()) <= 1
+                && Math.abs(pos.getZ() - face.getZ()) <= 1;
+    }
+
+    private static String oreFamily(BlockState state) {
+        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (id == null || !"minecraft".equals(id.getNamespace())) return null;
+        String path = id.getPath();
+        if (!path.endsWith("_ore")) return null;
+        if (path.startsWith("deepslate_")) path = path.substring("deepslate_".length());
+        if (path.startsWith("nether_")) path = path.substring("nether_".length());
+        return path;
+    }
+
+    private static boolean isSafeOreFaceBlock(ServerLevel level, BlockPos pos) {
+        BlockPos above = pos.above();
+        BlockPos aboveTwo = above.above();
+        if (!level.hasChunkAt(pos) || !level.hasChunkAt(above) || !level.hasChunkAt(aboveTwo)
+                || level.getBlockEntity(pos) != null
+                || !level.getFluidState(pos).isEmpty()
+                || !level.getFluidState(above).isEmpty()
+                || isGravityBlock(level.getBlockState(above))
+                || isGravityBlock(level.getBlockState(aboveTwo))) return false;
+        return true;
+    }
+
+    private static boolean appendMineProgress(ServerLevel level, VillageSavedData.Village village,
+                                              CompoundTag tag, List<BlockPos> route,
+                                              BlockPos minedTarget, Direction direction) {
+        if (route.isEmpty() || route.size() >= VillageJobPolicy.MINER_MAX_ROUTE_CELLS
+                || !sameChunk(route.get(0), minedTarget)
+                || !isSafeTunnelStep(level, minedTarget)
+                || nearVillagePoi(level, minedTarget, 12)) return false;
+
+        route.add(minedTarget.immutable());
+        ListTag savedRoute = new ListTag();
+        for (BlockPos pos : route) savedRoute.add(LongTag.valueOf(pos.asLong()));
+        tag.put(MINE_ROUTE_KEY, savedRoute);
+
+        BlockPos nextTarget = minedTarget.relative(direction);
+        if (!sameChunk(route.get(0), nextTarget) || !level.hasChunkAt(nextTarget)
+                || !isSafeTunnelStep(level, nextTarget)
+                || !isMineable(level, nextTarget, level.getBlockState(nextTarget))
+                || nearVillagePoi(level, nextTarget, 12)) {
+            tag.remove(MINE_TARGET_KEY);
+            return false;
+        }
+        tag.putLong(MINE_TARGET_KEY, nextTarget.asLong());
+        return true;
+    }
+
     private static boolean digTunnelBlock(ServerLevel level, Villager villager,
                                           BlockPos pos, SimpleContainer cargo) {
         BlockState state = level.getBlockState(pos);
