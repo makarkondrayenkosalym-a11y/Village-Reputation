@@ -706,8 +706,8 @@ public final class VillageSystems {
             return;
         }
 
-        // Reputation from 1 to 10 means "leave now", not "attack on sight".
-        // Guards escort the player out but only retaliate if the player attacks them.
+        // Reputation from 1 to 4 means "leave now", not "attack on sight".
+        // Guards escort the player out and only attack after the grace period expires.
         if (guard.getPersistentData().hasUUID("vr_expel_target")) {
             UUID unwantedId = guard.getPersistentData().getUUID("vr_expel_target");
             ServerPlayer unwanted = level.getServer().getPlayerList().getPlayer(unwantedId);
