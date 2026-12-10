@@ -55,3 +55,13 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Added 90 overheard background dialogue lines: two villagers can chat or argue as the player walks by. Pair and listener cooldowns limit repetition.
 - The Russian resource now contains 2,627 lines across reputation, profession and background dialogue pools, with 2,090 unique strings and 21 reputation-tiered contexts.
 - Conversation locks are released on timeout, excessive distance, player/villager death, logout, dimension changes, or stale entity reload. Orphaned locks are checked and recovered during resident processing; the resident's pre-conversation no-AI state is preserved.
+
+## Reputation survival and progression
+
+- Trading is blocked while village reputation is below 10. At 10, trading becomes available again, but low reputation still makes prices expensive.
+- Expulsion now starts only below 5 reputation (1–4). Reputation zero remains the separate enemy state; reaching 5 stops the expulsion escort, while reaching 10 unlocks trade.
+- Trade prices now improve in clear steps: normal prices at 50, then discounts at 60, 70, 80 and 90, with the strongest discount at 100.
+- Added a food request to villager conversations. Residents may share food from the settlement's actual tracked stock, refuse, or have no food to spare. Requests are limited to once per villager per player per in-game day, so the mechanic cannot be farmed.
+- Residents with reputation below 5 never share food; higher village reputation and personal trust improve the chance of help, and trusted residents may share two items.
+- The reputation screen now explains the player's current benefit and the next milestone, including trade access, house permission, discounts, hero gifts and fast travel.
+- Added regression tests for the 5/10 reputation boundaries and the revised trade-price curve.
