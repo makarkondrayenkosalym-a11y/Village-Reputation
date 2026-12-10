@@ -461,7 +461,7 @@ public final class VillageExpansionManager {
         ListTag palette = saved.getList("palette", Tag.TAG_COMPOUND);
         if (palette.isEmpty()) {
             ListTag palettes = saved.getList("palettes", Tag.TAG_LIST);
-            if (!palettes.isEmpty()) palette = palettes.getList(0, Tag.TAG_COMPOUND);
+            if (!palettes.isEmpty()) palette = palettes.getList(0);
         }
         ListTag blockTags = saved.getList("blocks", Tag.TAG_COMPOUND);
         if (palette.isEmpty() || blockTags.isEmpty()) return List.of();
