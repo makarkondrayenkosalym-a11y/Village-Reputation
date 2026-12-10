@@ -2408,10 +2408,17 @@ public final class VillageSystems {
             long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day") - level.getDayTime() / 24000L);
             int orderTier = orderTag.contains("vr_order_tier") ? orderTag.getInt("vr_order_tier")
                     : VillageQuestDifficulty.tierFor(village.getReputation(player.getUUID()));
-            orderSummary = "Сложность: " + VillageQuestDifficulty.tierNameForTier(orderTier)
-                    + "\nПринеси: " + orderItemName(orderItem) + " ×" + orderAmount
-                    + "\nНаграда: +" + orderReward + " репутации и пополнение запасов"
-                    + "\nСрок: " + daysLeft + " игровых дн."
+            String category = orderTag.getString("vr_order_category");
+            if (category.isBlank()) category = "Поставка для деревни";
+            String rewardItem = orderTag.getString("vr_order_reward_item");
+            if (rewardItem.isBlank()) rewardItem = "minecraft:bread"; // compatibility with orders from older worlds
+            int rewardAmount = orderTag.contains("vr_order_reward_amount")
+                    ? Math.max(1, Math.min(64, orderTag.getInt("vr_order_reward_amount"))) : 4;
+            orderSummary = category
+                    + "\nПринеси: " + orderAmount + " × " + orderItemName(orderItem)
+                    + "\nНаграда: " + rewardAmount + " × " + orderItemName(rewardItem)
+                    + " и +" + orderReward + " репутации"
+                    + "\nОсталось: " + daysLeft + " игровых дн."
                     + "\nСдача: Shift + ПКМ по взрослому жителю";
         }
         if (news.length() > 500) news = news.substring(0, 500);
@@ -2872,28 +2879,38 @@ public final class VillageSystems {
                 return;
             }
 
-            String[] items = VillageQuestDifficulty.itemsFor(reputation);
-            int[] amounts = VillageQuestDifficulty.amountsFor(reputation);
-            int[] rewards = VillageQuestDifficulty.rewardsFor(reputation);
-            int choice = level.random.nextInt(items.length);
+            VillageQuestDifficulty.Contract[] contracts = VillageQuestDifficulty.contractsFor(reputation);
+            String previousContract = tag.getString("vr_order_last_contract");
+            int choice = level.random.nextInt(contracts.length);
+            // Do not hand out the exact same contract twice in a row when the tier has alternatives.
+            if (contracts.length > 1 && contracts[choice].key().equals(previousContract)) {
+                choice = (choice + 1 + level.random.nextInt(contracts.length - 1)) % contracts.length;
+            }
+            VillageQuestDifficulty.Contract contract = contracts[choice];
             int deadline = VillageQuestDifficulty.deadlineDays(reputation);
             int cooldown = VillageQuestDifficulty.cooldownDays(reputation);
 
             tag.putString("vr_order_village", village.id());
             tag.putString("vr_order_type", "items");
-            tag.putString("vr_order_item", items[choice]);
-            tag.putInt("vr_order_amount", amounts[choice]);
-            tag.putInt("vr_order_reward", rewards[choice]);
+            tag.putString("vr_order_category", contract.category());
+            tag.putString("vr_order_item", contract.itemId());
+            tag.putInt("vr_order_amount", contract.amount());
+            tag.putInt("vr_order_reward", contract.reputationReward());
+            tag.putString("vr_order_reward_item", contract.rewardItemId());
+            tag.putInt("vr_order_reward_amount", contract.rewardAmount());
+            tag.putString("vr_order_last_contract", contract.key());
             tag.putLong("vr_order_expire_day", day + deadline);
             tag.putLong("vr_order_next_day", day + cooldown);
             tag.putInt("vr_order_tier", VillageQuestDifficulty.tierFor(reputation));
             orderVillage = village.id();
             player.displayClientMessage(Component.literal("§e📜 " + VillageQuestDifficulty.tierName(reputation)
-                    + " задание деревни: принеси " + amounts[choice] + " × " + orderItemName(items[choice])
-                    + ". Награда: +" + rewards[choice] + " репутации и припасы."
-                    + " Срок: " + deadline + " игровых дн. Сдача: Shift + ПКМ по взрослому жителю."), false);
-            data.addNews(village, "Жители выдали игроку задание на припасы: "
-                    + VillageQuestDifficulty.tierName(reputation));
+                    + " · " + contract.category() + ": принеси " + contract.amount() + " × "
+                    + orderItemName(contract.itemId()) + ". Награда: " + contract.rewardAmount()
+                    + " × " + orderItemName(contract.rewardItemId()) + " и +" + contract.reputationReward()
+                    + " репутации. Срок: " + deadline + " игровых дн."
+                    + " Сдача: Shift + ПКМ по взрослому жителю."), false);
+            data.addNews(village, "Жители выдали контракт «" + contract.category() + "» на "
+                    + contract.amount() + " × " + orderItemName(contract.itemId()));
         }
     }
 
@@ -2902,6 +2919,7 @@ public final class VillageSystems {
             case "minecraft:bread" -> "хлеба";
             case "minecraft:oak_planks" -> "дубовых досок";
             case "minecraft:iron_ingot" -> "железных слитков";
+            case "minecraft:iron_nugget" -> "железных самородков";
             case "minecraft:carrot" -> "моркови";
             case "minecraft:torch" -> "факелов";
             case "minecraft:coal" -> "угля";
@@ -2909,20 +2927,30 @@ public final class VillageSystems {
             case "minecraft:potato" -> "картофеля";
             case "minecraft:cobblestone" -> "булыжника";
             case "minecraft:gold_ingot" -> "золотых слитков";
+            case "minecraft:gold_block" -> "золотых блоков";
             case "minecraft:cooked_beef" -> "жареной говядины";
+            case "minecraft:cooked_porkchop" -> "жареной свинины";
+            case "minecraft:cooked_chicken" -> "жареной курицы";
+            case "minecraft:white_wool" -> "белой шерсти";
+            case "minecraft:leather" -> "кожи";
             case "minecraft:arrow" -> "стрел";
             case "minecraft:glass" -> "стекла";
             case "minecraft:lantern" -> "фонарей";
             case "minecraft:bookshelf" -> "книжных полок";
+            case "minecraft:book" -> "книг";
             case "minecraft:diamond" -> "алмазов";
             case "minecraft:emerald" -> "изумрудов";
             case "minecraft:obsidian" -> "обсидиана";
+            case "minecraft:crying_obsidian" -> "плачущего обсидиана";
             case "minecraft:ender_pearl" -> "жемчуга Края";
             case "minecraft:iron_block" -> "железных блоков";
             case "minecraft:golden_carrot" -> "золотой моркови";
             case "minecraft:golden_apple" -> "золотых яблок";
             case "minecraft:enchanted_book" -> "зачарованных книг";
             case "minecraft:netherite_ingot" -> "незеритовых слитков";
+            case "minecraft:netherite_scrap" -> "незеритового лома";
+            case "minecraft:blaze_rod" -> "огненных стержней";
+            case "minecraft:crossbow" -> "арбалетов";
             default -> itemId;
         };
     }
@@ -2935,6 +2963,9 @@ public final class VillageSystems {
         tag.remove("vr_order_item");
         tag.remove("vr_order_amount");
         tag.remove("vr_order_reward");
+        tag.remove("vr_order_category");
+        tag.remove("vr_order_reward_item");
+        tag.remove("vr_order_reward_amount");
         tag.remove("vr_order_expire_day");
         tag.remove("vr_order_tier");
     }
@@ -3062,16 +3093,31 @@ public final class VillageSystems {
         consumeInventoryItem(player, requested, amount);
         int reward = tag.contains("vr_order_reward")
                 ? Math.max(1, Math.min(15, tag.getInt("vr_order_reward"))) : 5;
+        String rewardItemId = tag.getString("vr_order_reward_item");
+        if (rewardItemId.isBlank()) rewardItemId = "minecraft:bread"; // old active orders remain completable
+        ResourceLocation rewardResource = ResourceLocation.tryParse(rewardItemId);
+        Item rewardItem = rewardResource == null ? Items.AIR : BuiltInRegistries.ITEM.get(rewardResource);
+        int rewardAmount = tag.contains("vr_order_reward_amount")
+                ? Math.max(1, Math.min(64, tag.getInt("vr_order_reward_amount"))) : 4;
         village.addStock(itemId, amount);
         village.adjustEconomy(3, 2, 1, 3);
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
+        if (rewardItem != Items.AIR) {
+            ItemStack rewardStack = new ItemStack(rewardItem, rewardAmount);
+            if (!player.getInventory().add(rewardStack) && !rewardStack.isEmpty()) {
+                player.drop(rewardStack, false);
+            }
+        }
         VillagerPersonality.remember(villager, player.getUUID(), 8);
         villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                 villager.getZ(), 8, 0.35D, 0.4D, 0.35D, 0.02D);
-        data.addNews(village, "Игрок доставил припасы для деревни");
-        player.displayClientMessage(Component.literal("§a✓ Заказ сдан жителю! +" + reward
+        String category = tag.getString("vr_order_category");
+        if (category.isBlank()) category = "Поставка для деревни";
+        data.addNews(village, "Игрок выполнил контракт «" + category + "»");
+        player.displayClientMessage(Component.literal("§a✓ " + category + " выполнен! Получено "
+                + rewardAmount + " × " + orderItemName(rewardItemId) + " и +" + reward
                 + " репутации. Запасы деревни пополнены."), false);
         tag.putBoolean("vr_village_task_completed_" + village.id(), true);
         player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
