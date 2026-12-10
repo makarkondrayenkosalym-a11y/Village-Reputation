@@ -413,14 +413,27 @@ public final class VillagerJobsManager {
             allDrops.addAll(drops);
         }
 
+        // A capped leaf-drop item must not leave the forester stuck forever after
+        // the trunk has already been felled. In that case leave the remaining
+        // leaves for vanilla decay and finish the log harvest normally.
+        boolean leafDropsFit = canStoreDrops(village, allDrops);
+        if (!leafDropsFit) {
+            plannedLeaves.clear();
+            allDrops.clear();
+        }
+
         boolean hasSapling = allDrops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
         String savedSaplingId = villager.getPersistentData().getString(FORESTER_SAPLING_KEY);
         Item savedSapling = savedSaplingId.isBlank() ? Items.AIR
                 : BuiltInRegistries.ITEM.get(new net.minecraft.resources.ResourceLocation(savedSaplingId));
         Item bonusSapling = !leaves.isEmpty() && !hasSapling && savedSapling != Items.AIR
                 && level.random.nextInt(3) == 0 ? savedSapling : Items.AIR;
-        if (bonusSapling != Items.AIR) allDrops.add(new ItemStack(bonusSapling));
-        if (!canStoreDrops(village, allDrops)) return false;
+        if (bonusSapling != Items.AIR) {
+            List<ItemStack> withBonus = new ArrayList<>(allDrops);
+            withBonus.add(new ItemStack(bonusSapling));
+            if (canStoreDrops(village, withBonus)) allDrops.add(new ItemStack(bonusSapling));
+            else bonusSapling = Items.AIR;
+        }
 
         for (Map.Entry<BlockPos, List<ItemStack>> entry : plannedLeaves.entrySet()) {
             BlockPos leaf = entry.getKey();
@@ -886,9 +899,10 @@ public final class VillagerJobsManager {
     private static boolean isSafeMineSegment(ServerLevel level, BlockPos feet, Direction direction) {
         if (direction == null) return false;
         Direction side = direction.getClockWise();
-        for (int offset = -1; offset <= 1; offset++) {
+        int halfWidth = VillageJobPolicy.MINER_ENTRANCE_WIDTH / 2;
+        for (int offset = -halfWidth; offset <= halfWidth; offset++) {
             BlockPos lane = feet.relative(side, offset);
-            if (!level.hasChunkAt(lane) || !level.hasChunkAt(lane.below())
+            if (!sameChunk(feet, lane) || !level.hasChunkAt(lane) || !level.hasChunkAt(lane.below())
                     || !isSafeNaturalFloor(level, lane.below())) return false;
             for (int height = 0; height < VillageJobPolicy.MINER_ENTRANCE_HEIGHT; height++) {
                 BlockPos clear = lane.above(height);
@@ -910,7 +924,8 @@ public final class VillagerJobsManager {
         Direction side = direction.getClockWise();
         Map<BlockPos, List<ItemStack>> planned = new LinkedHashMap<>();
         List<ItemStack> allDrops = new ArrayList<>();
-        for (int offset = -1; offset <= 1; offset++) {
+        int halfWidth = VillageJobPolicy.MINER_ENTRANCE_WIDTH / 2;
+        for (int offset = -halfWidth; offset <= halfWidth; offset++) {
             BlockPos lane = feet.relative(side, offset);
             for (int height = 0; height < VillageJobPolicy.MINER_ENTRANCE_HEIGHT; height++) {
                 BlockPos pos = lane.above(height);
