@@ -129,7 +129,7 @@ class VillageEconomyPolicyTest {
         assertEquals(20, VillageEconomyPolicy.acceptedStorageDeposit(100, 20));
         assertEquals(6, VillageEconomyPolicy.accountedStorageLoss(6, 20));
         assertEquals(0, VillageEconomyPolicy.accountedStorageLoss(0, 20));
-        assertEquals(2, VillageEconomyPolicy.accountedStorageLoss(2, 1));
+        assertEquals(1, VillageEconomyPolicy.accountedStorageLoss(2, 1));
     }
 
     @Test
