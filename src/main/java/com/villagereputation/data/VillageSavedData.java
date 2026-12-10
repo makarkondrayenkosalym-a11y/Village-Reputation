@@ -495,6 +495,7 @@ public final class VillageSavedData extends SavedData {
         private final Map<UUID, String> jobAssignments = new LinkedHashMap<>();
         private final List<BlockPos> storageChests = new ArrayList<>();
         private final Map<BlockPos, Map<String, Integer>> storageChestInventories = new LinkedHashMap<>();
+        private final Map<BlockPos, Map<String, Integer>> storageChestAccountedInventories = new LinkedHashMap<>();
         private final Map<UUID, ReputationEntry> reputation = new HashMap<>();
         private final Map<UUID, List<String>> reputationHistory = new HashMap<>();
         private final Map<UUID, GiftUsage> giftUsage = new HashMap<>();
@@ -934,6 +935,31 @@ public final class VillageSavedData extends SavedData {
 
         public void setStorageChestInventory(BlockPos pos, Map<String, Integer> items) {
             if (pos == null || !storageChests.contains(pos)) return;
+            storageChestInventories.put(pos.immutable(), safeStorageItems(items));
+        }
+
+        public Map<String, Integer> storageChestAccountedInventory(BlockPos pos) {
+            if (pos == null) return Map.of();
+            return Map.copyOf(storageChestAccountedInventories.getOrDefault(pos, Map.of()));
+        }
+
+        public void setStorageChestAccountedInventory(BlockPos pos, Map<String, Integer> items) {
+            if (pos == null || !storageChests.contains(pos)) return;
+            storageChestAccountedInventories.put(pos.immutable(), safeStorageItems(items));
+        }
+
+        public void adjustStorageChestAccountedInventory(BlockPos pos, String itemId, int delta) {
+            if (pos == null || itemId == null || itemId.isBlank() || delta == 0
+                    || !storageChests.contains(pos)) return;
+            Map<String, Integer> inventory = storageChestAccountedInventories.computeIfAbsent(
+                    pos.immutable(), ignored -> new LinkedHashMap<>());
+            int current = Math.max(0, inventory.getOrDefault(itemId, 0));
+            int next = Math.max(0, current + delta);
+            if (next == 0) inventory.remove(itemId);
+            else inventory.put(itemId, next);
+        }
+
+        private static Map<String, Integer> safeStorageItems(Map<String, Integer> items) {
             Map<String, Integer> safe = new LinkedHashMap<>();
             if (items != null) {
                 for (Map.Entry<String, Integer> entry : items.entrySet()) {
@@ -943,13 +969,13 @@ public final class VillageSavedData extends SavedData {
                     safe.put(id, Math.min(64 * 64, amount));
                 }
             }
-            storageChestInventories.put(pos.immutable(), safe);
+            return safe;
         }
 
         public int trackedStorageStock(String itemId) {
             if (itemId == null || itemId.isBlank()) return 0;
             long total = 0L;
-            for (Map<String, Integer> inventory : storageChestInventories.values()) {
+            for (Map<String, Integer> inventory : storageChestAccountedInventories.values()) {
                 total += inventory.getOrDefault(itemId, 0);
                 if (total >= Integer.MAX_VALUE) return Integer.MAX_VALUE;
             }
@@ -983,9 +1009,10 @@ public final class VillageSavedData extends SavedData {
 
         public boolean removeStorageChest(BlockPos pos) {
             if (pos == null || !storageChests.remove(pos)) return false;
-            Map<String, Integer> removedInventory = storageChestInventories.remove(pos);
-            if (removedInventory != null) {
-                removedInventory.forEach(this::removeStock);
+            storageChestInventories.remove(pos);
+            Map<String, Integer> accountedInventory = storageChestAccountedInventories.remove(pos);
+            if (accountedInventory != null) {
+                accountedInventory.forEach(this::removeStock);
             }
             return true;
         }
@@ -1205,6 +1232,23 @@ public final class VillageSavedData extends SavedData {
                 chestInventoryTag.add(chest);
             }
             tag.put("jobStorageChestInventories", chestInventoryTag);
+
+            ListTag accountedChestTag = new ListTag();
+            for (Map.Entry<BlockPos, Map<String, Integer>> chestEntry : storageChestAccountedInventories.entrySet()) {
+                CompoundTag chest = new CompoundTag();
+                chest.putLong("pos", chestEntry.getKey().asLong());
+                ListTag itemTag = new ListTag();
+                for (Map.Entry<String, Integer> itemEntry : chestEntry.getValue().entrySet()) {
+                    if (itemEntry.getValue() <= 0) continue;
+                    CompoundTag item = new CompoundTag();
+                    item.putString("id", itemEntry.getKey());
+                    item.putInt("count", itemEntry.getValue());
+                    itemTag.add(item);
+                }
+                chest.put("items", itemTag);
+                accountedChestTag.add(chest);
+            }
+            tag.put("jobStorageChestAccountedInventories", accountedChestTag);
             return tag;
         }
 
@@ -1381,6 +1425,22 @@ public final class VillageSavedData extends SavedData {
                     if (!id.isBlank() && count > 0) inventory.put(id, Math.min(4096, count));
                 }
                 village.storageChestInventories.put(pos, inventory);
+            }
+
+            ListTag accountedChestTag = tag.getList("jobStorageChestAccountedInventories", Tag.TAG_COMPOUND);
+            for (int i = 0; i < accountedChestTag.size(); i++) {
+                CompoundTag chest = accountedChestTag.getCompound(i);
+                BlockPos pos = BlockPos.of(chest.getLong("pos"));
+                if (!village.storageChests.contains(pos)) continue;
+                ListTag itemTag = chest.getList("items", Tag.TAG_COMPOUND);
+                Map<String, Integer> inventory = new LinkedHashMap<>();
+                for (int j = 0; j < itemTag.size(); j++) {
+                    CompoundTag item = itemTag.getCompound(j);
+                    String id = item.getString("id");
+                    int count = item.getInt("count");
+                    if (!id.isBlank() && count > 0) inventory.put(id, Math.min(4096, count));
+                }
+                village.storageChestAccountedInventories.put(pos, inventory);
             }
             return village;
         }
