@@ -65,3 +65,14 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Residents with reputation below 5 never share food; higher village reputation and personal trust improve the chance of help, and trusted residents may share two items.
 - The reputation screen now explains the player's current benefit and the next milestone, including trade access, house permission, discounts, hero gifts and fast travel.
 - Added regression tests for the 5/10 reputation boundaries and the revised trade-price curve.
+
+## Expanded village contracts and rewards
+
+- Replaced the short repetitive supply list with 50 distinct contracts across five reputation tiers (10 variants per tier).
+- Contract themes include food supplies, village building materials, blacksmith fuel, guard equipment, caravan shipments, rare expedition materials and high-value trade deliveries.
+- Mid-game contracts include the requested example: deliver 30 cooked porkchops and receive 2 diamonds plus reputation.
+- Higher reputation unlocks larger orders and more valuable rewards, including diamonds, netherite scraps and netherite ingots. New players still receive useful starter contracts with bread, iron and building supplies.
+- Completing a supply contract now grants its promised physical item reward as well as reputation and village-stock/economy benefits. If the inventory is full, the reward drops safely rather than disappearing.
+- Contract category, requested stack, reward, reputation payout and remaining deadline are shown in the Orders tab.
+- The system avoids issuing the exact same item-and-reward contract twice in a row. Existing active orders from older worlds remain completable; legacy orders without an item payout receive a small bread reward.
+- Contract selection, tier coverage, reward scaling, deadlines and the 30-porkchop / 2-diamond example are covered by JUnit tests.
