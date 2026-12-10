@@ -809,6 +809,7 @@ public final class VillageEventManager {
         var tag = player.getPersistentData();
         VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
         if (village == null) {
+            cleanupUnfinishedEvent(player, tag);
             clearActive(tag);
             return;
         }
