@@ -61,9 +61,22 @@ class VillageJobPolicyTest {
         assertFalse(VillageJobPolicy.isValidMinePlan(4, 1, 3, 0));
         assertFalse(VillageJobPolicy.isValidMinePlan(5, 3, 0, 0));
         assertFalse(VillageJobPolicy.isValidMinePlan(6, 3, 2, 2));
-        assertFalse(VillageJobPolicy.isValidMinePlan(8, 3, 2, 0));
+        assertFalse(VillageJobPolicy.isValidMinePlan(11, 3, 2, 0));
         assertTrue(VillageJobPolicy.isValidMinePlan(5, 3, 1, 1));
-        assertTrue(VillageJobPolicy.isValidMinePlan(7, 5, 4, 0));
+        assertTrue(VillageJobPolicy.isValidMinePlan(10, 5, 4, 0));
+    }
+
+    @Test
+    void minesAreKeptAwayFromHomesAndUseBoundedIlluminatedTrips() {
+        assertFalse(VillageJobPolicy.isMineSiteFarEnough(43 * 43));
+        assertTrue(VillageJobPolicy.isMineSiteFarEnough(44 * 44));
+        assertTrue(VillageJobPolicy.shouldPlaceMineTorch(4, 12));
+        assertTrue(VillageJobPolicy.shouldPlaceMineTorch(11, 12));
+        assertFalse(VillageJobPolicy.shouldPlaceMineTorch(3, 12));
+        assertFalse(VillageJobPolicy.shouldPlaceMineTorch(0, 12));
+        assertFalse(VillageJobPolicy.shouldEndMineTrip(7));
+        assertTrue(VillageJobPolicy.shouldEndMineTrip(8));
+        assertEquals(35, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
     }
 
     @Test
