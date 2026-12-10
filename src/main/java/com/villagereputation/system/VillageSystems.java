@@ -69,6 +69,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -798,7 +799,8 @@ public final class VillageSystems {
         double distance = guard.distanceToSqr(target);
         if (role.equals("archer") && distance > 25.0D && guard.hasLineOfSight(target)) {
             ItemStack arrows = guard.getOffhandItem();
-            if ((!arrows.is(Items.ARROW) || arrows.isEmpty()) && village.consumeStock("minecraft:arrow", 8)) {
+            if ((!arrows.is(Items.ARROW) || arrows.isEmpty())
+                    && VillageStockManager.consume(level, data, village, "minecraft:arrow", 8)) {
                 data.markChanged();
                 guard.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.ARROW, 8));
                 arrows = guard.getOffhandItem();
@@ -1560,19 +1562,67 @@ public final class VillageSystems {
         if (village == null) return;
 
         BlockPos pos = event.getPos().immutable();
-        if (village.removeStorageChest(pos)) {
-            player.displayClientMessage(Component.literal("§eСундук убран из складов деревни."), true);
-            data.markChanged();
-        } else if (village.addStorageChest(pos)) {
-            player.displayClientMessage(Component.literal(
-                    "§aСундук назначен складом деревни. Работники будут приносить сюда добычу."), true);
+        List<BlockPos> chestParts = villageChestParts(level, pos);
+        boolean alreadyMarked = chestParts.stream().allMatch(village.storageChests()::contains);
+        if (alreadyMarked) {
+            for (BlockPos chestPos : chestParts) village.removeStorageChest(chestPos);
+            player.displayClientMessage(Component.literal("§eСундук убран из складов деревни. Его содержимое больше не учитывается в общих запасах."), true);
             data.markChanged();
         } else {
-            player.displayClientMessage(Component.literal(
-                    "§cВ деревне уже назначено 8 складских сундуков."), true);
+            long missing = chestParts.stream().filter(chestPos ->
+                    !village.storageChests().contains(chestPos)).count();
+            if (village.storageChests().size() + missing > 8) {
+                player.displayClientMessage(Component.literal(
+                        "§cВ деревне уже назначено 8 складских сундуков."), true);
+            } else {
+                List<BlockPos> added = new ArrayList<>();
+                boolean success = true;
+                for (BlockPos chestPos : chestParts) {
+                    if (village.storageChests().contains(chestPos)) continue;
+                    if (!VillageStockManager.registerChest(level, data, village, chestPos)) {
+                        success = false;
+                        break;
+                    }
+                    added.add(chestPos);
+                }
+                if (!success) {
+                    for (BlockPos chestPos : added) village.removeStorageChest(chestPos);
+                    data.markChanged();
+                    player.displayClientMessage(Component.literal("§cНе удалось зарегистрировать этот сундук."), true);
+                } else {
+                    player.displayClientMessage(Component.literal(
+                            "§aСундук назначен складом деревни. Его содержимое добавлено в общие запасы; работники смогут приносить сюда добычу."), true);
+                    data.markChanged();
+                }
+            }
         }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
+    }
+
+    private static List<BlockPos> villageChestParts(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ChestBlock)
+                || !state.hasProperty(ChestBlock.TYPE)
+                || state.getValue(ChestBlock.TYPE) == ChestType.SINGLE) {
+            return List.of(pos.immutable());
+        }
+        Direction facing = state.getValue(ChestBlock.FACING);
+        ChestType type = state.getValue(ChestBlock.TYPE);
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighborPos = pos.relative(direction);
+            if (!level.hasChunkAt(neighborPos)) continue;
+            BlockState neighbor = level.getBlockState(neighborPos);
+            if (neighbor.getBlock() instanceof ChestBlock
+                    && neighbor.hasProperty(ChestBlock.TYPE)
+                    && neighbor.hasProperty(ChestBlock.FACING)
+                    && neighbor.getValue(ChestBlock.FACING) == facing
+                    && neighbor.getValue(ChestBlock.TYPE) != ChestType.SINGLE
+                    && neighbor.getValue(ChestBlock.TYPE) != type) {
+                return List.of(pos.immutable(), neighborPos.immutable());
+            }
+        }
+        return List.of(pos.immutable());
     }
 
     @SubscribeEvent
@@ -1748,8 +1798,12 @@ public final class VillageSystems {
 
         if (event.getContainer() instanceof ChestMenu chestMenu
                 && nearVillageAnchor(level, player.blockPosition(), 12)) {
+            VillageStockManager.syncNearbyChests(level, data, village, player.blockPosition());
+            Set<BlockPos> storagePositions = VillageStockManager.nearbyStoragePositions(
+                    village, player.blockPosition(), 12);
             openChests.put(player.getUUID(),
-                    new ChestSnapshot(chestMenu, village.id(), countItems(chestMenu.getContainer())));
+                    new ChestSnapshot(chestMenu, village.id(),
+                            countItems(chestMenu.getContainer()), storagePositions));
         }
 
         if (event.getContainer() instanceof MerchantMenu merchantMenu) {
@@ -1905,12 +1959,21 @@ public final class VillageSystems {
             if (entry.getKey().equals("minecraft:bread")) bread += difference;
             if (isValuable(entry.getKey())) valuables += difference;
         }
-        if (removed == 0) return;
-
         ServerLevel level = player.serverLevel();
         VillageSavedData data = VillageSavedData.get(level);
         VillageSavedData.Village village = data.getVillage(snapshot.villageId);
-        if (village == null) return;
+        if (village != null) {
+            Set<BlockPos> changedStorage = VillageStockManager.syncNearbyChests(
+                    level, data, village, player.blockPosition());
+            if (!changedStorage.isEmpty()) {
+                for (ChestSnapshot other : openChests.values()) {
+                    if (other == snapshot || !other.villageId.equals(snapshot.villageId)
+                            || java.util.Collections.disjoint(other.storagePositions, changedStorage)) continue;
+                    other.items = countItems(other.menu.getContainer());
+                }
+            }
+        }
+        if (removed == 0 || village == null) return;
 
         int penalty = valuables > 0
                 ? Math.min(30, 14 + valuables * 2)
@@ -3691,7 +3754,8 @@ public final class VillageSystems {
         int breadCapacity = VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock("minecraft:bread");
         int processedLoaves = Math.min(breadCapacity,
                 VillageEconomyPolicy.breadFromWheat(village.stock("minecraft:wheat")));
-        if (processedLoaves > 0 && village.consumeStock("minecraft:wheat", processedLoaves * 3)) {
+        if (processedLoaves > 0 && VillageStockManager.consume(
+                level, data, village, "minecraft:wheat", processedLoaves * 3)) {
             int breadBeforeProcessing = village.stock("minecraft:bread");
             village.addStock("minecraft:bread", processedLoaves);
             edibleProduction += Math.max(0, village.stock("minecraft:bread") - breadBeforeProcessing);
@@ -3703,9 +3767,11 @@ public final class VillageSystems {
                 VillageEconomyPolicy.booksFromMaterials(
                         village.stock("minecraft:paper"), village.stock("minecraft:leather")));
         if (processedBooks > 0) {
-            boolean paperRemoved = village.consumeStock("minecraft:paper", processedBooks * 3);
+            boolean paperRemoved = VillageStockManager.consume(
+                    level, data, village, "minecraft:paper", processedBooks * 3);
             boolean leatherRemoved = paperRemoved
-                    && village.consumeStock("minecraft:leather", processedBooks);
+                    && VillageStockManager.consume(level, data, village,
+                            "minecraft:leather", processedBooks);
             if (paperRemoved && leatherRemoved) {
                 village.addStock("minecraft:book", processedBooks);
             } else if (paperRemoved) {
@@ -3723,7 +3789,8 @@ public final class VillageSystems {
                 "minecraft:mutton", "minecraft:rabbit"
         };
         for (String itemId : foodItems) {
-            while (consumed < required && village.consumeStock(itemId, 1)) consumed++;
+            while (consumed < required
+                    && VillageStockManager.consume(level, data, village, itemId, 1)) consumed++;
             if (consumed >= required) break;
         }
 
@@ -3740,11 +3807,14 @@ public final class VillageSystems {
     private static final class ChestSnapshot {
         private final ChestMenu menu;
         private final String villageId;
-        private final Map<String, Integer> items;
-        private ChestSnapshot(ChestMenu menu, String villageId, Map<String, Integer> items) {
+        private final Set<BlockPos> storagePositions;
+        private Map<String, Integer> items;
+        private ChestSnapshot(ChestMenu menu, String villageId, Map<String, Integer> items,
+                              Set<BlockPos> storagePositions) {
             this.menu = menu;
             this.villageId = villageId;
-            this.items = items;
+            this.items = new HashMap<>(items);
+            this.storagePositions = Set.copyOf(storagePositions);
         }
     }
 

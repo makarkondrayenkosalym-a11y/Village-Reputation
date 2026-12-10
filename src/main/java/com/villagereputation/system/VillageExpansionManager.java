@@ -232,7 +232,7 @@ public final class VillageExpansionManager {
             VillageEconomyPolicy.HouseMaterialCost houseCost = isHouseTemplate(name)
                     ? houseMaterialCost(village) : null;
             if (isHouseTemplate(name) && houseCost == null) continue;
-            if (houseCost != null && !consumeHouseMaterials(data, village, houseCost)) continue;
+            if (houseCost != null && !consumeHouseMaterials(level, data, village, houseCost)) continue;
             if (!template.placeInWorld(level, origin, origin, settings, level.random, Block.UPDATE_ALL)) {
                 if (houseCost != null) refundHouseMaterials(data, village, houseCost);
                 continue;
@@ -341,7 +341,7 @@ public final class VillageExpansionManager {
             if (!level.hasChunkAt(approach)) continue;
             var path = builder.getNavigation().createPath(approach, 0);
             if (path == null || !path.canReach()) continue;
-            if (!consumeHouseMaterials(data, village, cost)) return false;
+            if (!consumeHouseMaterials(level, data, village, cost)) return false;
 
             village.startHouseBuild(id.toString(), origin, buildingCenter, builder.getUUID(), cost);
             data.addNews(village, "Строители начали возводить новый дом; координаты: "
@@ -528,18 +528,20 @@ public final class VillageExpansionManager {
         }
     }
 
-    private static boolean consumeHouseMaterials(VillageSavedData data,
+    private static boolean consumeHouseMaterials(ServerLevel level, VillageSavedData data,
                                                  VillageSavedData.Village village,
                                                  VillageEconomyPolicy.HouseMaterialCost cost) {
-        if (cost == null || !village.consumeStock(cost.woodItemId(),
-                VillageEconomyPolicy.HOUSE_WOOD_COST)) return false;
+        if (cost == null || !VillageStockManager.consume(level, data, village,
+                cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST)) return false;
         if (cost.cobblestoneAmount() > 0
-                && !village.consumeStock("minecraft:cobblestone", cost.cobblestoneAmount())) {
+                && !VillageStockManager.consume(level, data, village,
+                        "minecraft:cobblestone", cost.cobblestoneAmount())) {
             village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
             return false;
         }
         if (cost.stoneAmount() > 0
-                && !village.consumeStock("minecraft:stone", cost.stoneAmount())) {
+                && !VillageStockManager.consume(level, data, village,
+                        "minecraft:stone", cost.stoneAmount())) {
             if (cost.cobblestoneAmount() > 0) {
                 village.addStock("minecraft:cobblestone", cost.cobblestoneAmount());
             }

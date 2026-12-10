@@ -65,7 +65,7 @@ public final class VillageRepairManager {
                 continue;
             }
 
-            boolean paidFromStock = village.consumeStock(entry.blockId, 1);
+            boolean paidFromStock = VillageStockManager.consume(level, data, village, entry.blockId, 1);
             if (!paidFromStock
                     && !withdrawFromNearbyContainer(level, data, village, entry.pos, entry.blockId)) continue;
             if (!level.setBlock(entry.pos, restoredState, Block.UPDATE_ALL)) {
@@ -127,12 +127,6 @@ public final class VillageRepairManager {
             clearBuilderTarget(builder);
             return false;
         }
-        if (village.stock(entry.blockId) <= 0
-                && !hasItemInMarkedStorage(level, village, entry.blockId)) {
-            clearBuilderTarget(builder);
-            return false;
-        }
-
         builder.getPersistentData().putBoolean("vr_job_repair_active", true);
         builder.getPersistentData().putLong("vr_job_repair_target", entry.pos.asLong());
         double distance = builder.distanceToSqr(entry.pos.getX() + 0.5D,
@@ -150,11 +144,7 @@ public final class VillageRepairManager {
             return true;
         }
 
-        boolean withdrawnFromChest = withdrawFromMarkedStorage(level, village, entry.blockId);
-        if (withdrawnFromChest) {
-            // Physical chest contents and the village's mirrored stock counter stay in sync.
-            village.consumeStock(entry.blockId, 1);
-        } else if (!village.consumeStock(entry.blockId, 1)) {
+        if (!VillageStockManager.consume(level, data, village, entry.blockId, 1)) {
             clearBuilderTarget(builder);
             return false;
         }

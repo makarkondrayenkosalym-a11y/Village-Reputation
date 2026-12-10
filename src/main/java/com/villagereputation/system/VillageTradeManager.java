@@ -118,7 +118,7 @@ public final class VillageTradeManager {
         // If a later reservation fails, only already-removed items are returned.
         for (String itemId : cargo.getAllKeys()) {
             int amount = cargo.getInt(itemId);
-            if (!source.consumeStock(itemId, amount)) {
+            if (!VillageStockManager.consume(level, data, source, itemId, amount)) {
                 returnCargoToSource(level, data, trader, "Караван не смог отправиться: груз вернули на склад");
                 trader.discard();
                 return;

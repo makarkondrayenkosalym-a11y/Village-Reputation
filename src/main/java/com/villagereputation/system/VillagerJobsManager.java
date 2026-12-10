@@ -508,7 +508,8 @@ public final class VillagerJobsManager {
                                 }
                             }
                         }
-                        if (tooCloseToTree || !village.consumeStock(id.toString(), 1)) continue;
+                        if (tooCloseToTree
+                                || !VillageStockManager.consume(level, data, village, id.toString(), 1)) continue;
                         if (!level.setBlock(pos, sapling, Block.UPDATE_ALL)) {
                             village.addStock(id.toString(), 1);
                             data.markChanged();
@@ -1136,8 +1137,7 @@ public final class VillagerJobsManager {
         // Record the attempt even when the village has no torch stock; the worker
         // should not retry the same placement every entity tick.
         tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
-        if (village.stock("minecraft:torch") <= 0
-                || !level.hasChunkAt(feet)
+        if (!level.hasChunkAt(feet)
                 || !level.getBlockState(feet).isAir()
                 || level.getBlockEntity(feet) != null) return;
 
@@ -1149,25 +1149,21 @@ public final class VillagerJobsManager {
 
             BlockState torch = Blocks.WALL_TORCH.defaultBlockState()
                     .setValue(BlockStateProperties.HORIZONTAL_FACING, side.getOpposite());
-            if (!torch.canSurvive(level, feet)) continue;
-            if (level.setBlock(feet, torch, Block.UPDATE_ALL)) {
-                if (village.consumeStock("minecraft:torch", 1)) {
-                    data.markChanged();
-                    return;
-                }
-                level.setBlock(feet, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-                return;
-            }
+            if (!torch.canSurvive(level, feet)
+                    || !VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) continue;
+            if (level.setBlock(feet, torch, Block.UPDATE_ALL)) return;
+            village.addStock("minecraft:torch", 1);
+            data.markChanged();
+            return;
         }
 
         // A floor torch is a safe fallback when the tunnel walls are irregular.
         BlockState floorTorch = Blocks.TORCH.defaultBlockState();
         if (floorTorch.canSurvive(level, feet)
-                && level.setBlock(feet, floorTorch, Block.UPDATE_ALL)) {
-            if (village.consumeStock("minecraft:torch", 1)) {
+                && VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) {
+            if (!level.setBlock(feet, floorTorch, Block.UPDATE_ALL)) {
+                village.addStock("minecraft:torch", 1);
                 data.markChanged();
-            } else {
-                level.setBlock(feet, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             }
         }
     }
@@ -1703,12 +1699,15 @@ public final class VillagerJobsManager {
         double bestDistance = Double.MAX_VALUE;
         for (BlockPos pos : village.storageChests()) {
             if (!level.hasChunkAt(pos)) continue; // Never force-load a warehouse chunk.
-            if (!(level.getBlockState(pos).getBlock() instanceof ChestBlock)
+            BlockState chestState = level.getBlockState(pos);
+            if (!(chestState.getBlock() instanceof ChestBlock)
                     || !(level.getBlockEntity(pos) instanceof Container)) {
                 village.removeStorageChest(pos);
                 data.markChanged();
                 continue;
             }
+            // Do not race a player who currently has this chest menu open.
+            if (chestState.hasProperty(ChestBlock.OPEN) && chestState.getValue(ChestBlock.OPEN)) continue;
             double distance = villager.distanceToSqr(pos.getX() + 0.5D,
                     pos.getY() + 0.5D, pos.getZ() + 0.5D);
             if (distance < bestDistance) {
@@ -1732,15 +1731,22 @@ public final class VillagerJobsManager {
         for (int slot = 0; slot < CARGO_SLOTS; slot++) {
             ItemStack stack = cargo.getItem(slot);
             if (stack.isEmpty()) continue;
-            int inserted = insertIntoContainer(container, stack);
+            var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (id == null) continue;
+            int capacity = Math.max(0, VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock(id.toString()));
+            if (capacity <= 0) continue;
+            ItemStack offered = stack.copy();
+            offered.setCount(Math.min(stack.getCount(), capacity));
+            int inserted = insertIntoContainer(container, offered);
             if (inserted > 0) {
-                var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-                if (id != null) village.addStock(id.toString(), inserted);
+                stack.shrink(inserted);
+                village.addStock(id.toString(), inserted);
                 insertedTotal += inserted;
             }
         }
         if (insertedTotal > 0) {
             container.setChanged();
+            VillageStockManager.recordManagedChestChange(data, village, closest, container);
             data.markChanged();
         }
         writeCargo(villager, cargo);
