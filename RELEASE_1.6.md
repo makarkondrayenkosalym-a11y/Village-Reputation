@@ -54,4 +54,4 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Added 120 profession-specific lines, expanding the 15 profession packs to 16–18 lines each, plus 32 resident personality details.
 - Added 90 overheard background dialogue lines: two villagers can chat or argue as the player walks by. Pair and listener cooldowns limit repetition.
 - The Russian resource now contains 2,627 lines across reputation, profession and background dialogue pools, with 2,090 unique strings and 21 reputation-tiered contexts.
-- Conversation locks are released on timeout, excessive distance, player death/logout, or stale entity reload; the resident's pre-conversation no-AI state is preserved.
+- Conversation locks are released on timeout, excessive distance, player/villager death, logout, dimension changes, or stale entity reload. Orphaned locks are checked and recovered during resident processing; the resident's pre-conversation no-AI state is preserved.
