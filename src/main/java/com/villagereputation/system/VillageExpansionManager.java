@@ -360,6 +360,7 @@ public final class VillageExpansionManager {
                                             boolean workTime) {
         if (level == null || data == null || village == null || builder == null
                 || !village.hasHouseBuild()) return false;
+        if (level.getGameTime() < village.houseBuildRetryTick()) return true;
         UUID assignedBuilder = village.houseBuildBuilder();
         if (assignedBuilder == null || level.getEntity(assignedBuilder) == null) {
             // The previous builder may have died or unloaded with its chunk.
@@ -374,12 +375,12 @@ public final class VillageExpansionManager {
         StructureTemplate template = templateId == null ? null
                 : level.getStructureManager().get(templateId).orElse(null);
         if (template == null) {
-            cancelHouseBuild(data, village, "Шаблон дома не найден; материалы возвращены");
+            finishUnusableHouseBuild(data, village, "Шаблон дома не найден");
             return false;
         }
         List<StructureBlockInfo> blocks = readHouseBlocks(level, template);
         if (blocks.isEmpty()) {
-            cancelHouseBuild(data, village, "Дом не удалось подготовить; материалы возвращены");
+            finishUnusableHouseBuild(data, village, "Шаблон дома пуст или повреждён");
             return false;
         }
 
@@ -393,8 +394,13 @@ public final class VillageExpansionManager {
                 if (path != null && path.canReach()) {
                     builder.getNavigation().moveTo(path, 0.82D);
                 } else {
-                    cancelHouseBuild(data, village, "Строитель не смог добраться до участка; материалы возвращены");
-                    return false;
+                    // A temporarily unreachable site does not destroy a saved project or
+                    // return its already-reserved resources. Another builder can retry later.
+                    village.setHouseBuildBuilder(null);
+                    village.setHouseBuildRetryTick(level.getGameTime() + 1200L);
+                    data.addNews(village, "Строитель пока не смог добраться до участка; стройка приостановлена и будет повторена позже");
+                    data.markChanged();
+                    return true;
                 }
             }
             return true;
@@ -487,14 +493,26 @@ public final class VillageExpansionManager {
         return result;
     }
 
-    private static void cancelHouseBuild(VillageSavedData data, VillageSavedData.Village village,
-                                         String reason) {
-        VillageEconomyPolicy.HouseMaterialCost cost = new VillageEconomyPolicy.HouseMaterialCost(
-                village.houseBuildWoodItem(), village.houseBuildStoneAmount(),
-                village.houseBuildCobblestoneAmount());
-        refundHouseMaterials(data, village, cost);
+    private static void finishUnusableHouseBuild(VillageSavedData data,
+                                                  VillageSavedData.Village village,
+                                                  String reason) {
+        int progress = village.houseBuildIndex();
+        if (progress <= 0) {
+            VillageEconomyPolicy.HouseMaterialCost cost = new VillageEconomyPolicy.HouseMaterialCost(
+                    village.houseBuildWoodItem(), village.houseBuildStoneAmount(),
+                    village.houseBuildCobblestoneAmount());
+            refundHouseMaterials(data, village, cost);
+            data.addNews(village, reason + "; строительство отменено, материалы возвращены");
+        } else {
+            // Some template blocks are already in the world. Do not duplicate the paid
+            // resources by refunding them while leaving a partial structure behind.
+            String template = village.houseBuildTemplate();
+            String templateName = template.substring(template.lastIndexOf('/') + 1);
+            BlockPos center = village.houseBuildCenter();
+            village.recordExpandedBuilding(center, templateName + "_unfinished");
+            data.addNews(village, reason + "; частично построенный дом оставлен на месте, материалы не возвращены");
+        }
         village.clearHouseBuild();
-        data.addNews(village, reason);
         data.markChanged();
     }
 

@@ -528,6 +528,7 @@ public final class VillageSavedData extends SavedData {
         private String houseBuildWoodItem = "";
         private int houseBuildStoneAmount;
         private int houseBuildCobblestoneAmount;
+        private long houseBuildRetryTick;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -691,6 +692,8 @@ public final class VillageSavedData extends SavedData {
         public String houseBuildWoodItem() { return houseBuildWoodItem == null ? "" : houseBuildWoodItem; }
         public int houseBuildStoneAmount() { return Math.max(0, houseBuildStoneAmount); }
         public int houseBuildCobblestoneAmount() { return Math.max(0, houseBuildCobblestoneAmount); }
+        public long houseBuildRetryTick() { return Math.max(0L, houseBuildRetryTick); }
+        public void setHouseBuildRetryTick(long tick) { houseBuildRetryTick = Math.max(0L, tick); }
 
         public void startHouseBuild(String template, BlockPos origin, BlockPos center, UUID builder,
                                     VillageEconomyPolicy.HouseMaterialCost cost) {
@@ -704,6 +707,7 @@ public final class VillageSavedData extends SavedData {
             houseBuildWoodItem = cost.woodItemId();
             houseBuildStoneAmount = cost.stoneAmount();
             houseBuildCobblestoneAmount = cost.cobblestoneAmount();
+            houseBuildRetryTick = 0L;
         }
 
         public void setHouseBuildBuilder(UUID builder) { houseBuildBuilder = builder; }
@@ -722,6 +726,7 @@ public final class VillageSavedData extends SavedData {
             houseBuildWoodItem = "";
             houseBuildStoneAmount = 0;
             houseBuildCobblestoneAmount = 0;
+            houseBuildRetryTick = 0L;
         }
 
         public int expandedBuildingCount() { return expandedBuildings.size(); }
@@ -1061,6 +1066,7 @@ public final class VillageSavedData extends SavedData {
             tag.putString("houseBuildWoodItem", houseBuildWoodItem == null ? "" : houseBuildWoodItem);
             tag.putInt("houseBuildStoneAmount", houseBuildStoneAmount);
             tag.putInt("houseBuildCobblestoneAmount", houseBuildCobblestoneAmount);
+            tag.putLong("houseBuildRetryTick", houseBuildRetryTick);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag buildingPermitsTag = new ListTag();
@@ -1234,6 +1240,7 @@ public final class VillageSavedData extends SavedData {
             village.houseBuildWoodItem = tag.getString("houseBuildWoodItem");
             village.houseBuildStoneAmount = Math.max(0, tag.getInt("houseBuildStoneAmount"));
             village.houseBuildCobblestoneAmount = Math.max(0, tag.getInt("houseBuildCobblestoneAmount"));
+            village.houseBuildRetryTick = Math.max(0L, tag.getLong("houseBuildRetryTick"));
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
             ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);
