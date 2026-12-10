@@ -10,6 +10,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -597,7 +598,7 @@ public final class VillagerJobsManager {
         if (!tag.contains(MINE_ROUTE_KEY, Tag.TAG_LIST)) return route;
         ListTag values = tag.getList(MINE_ROUTE_KEY, Tag.TAG_LONG);
         if (values.size() > MINE_MAX_DEPTH + 1) return route;
-        for (int i = 0; i < values.size(); i++) route.add(BlockPos.of(values.get(i).getAsLong()));
+        for (int i = 0; i < values.size(); i++) route.add(BlockPos.of(((LongTag) values.get(i)).getAsLong()));
         return route;
     }
 
