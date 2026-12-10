@@ -197,13 +197,16 @@ public final class VillagerJobsManager {
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                         villager.getX(), villager.getY() + 1.0D, villager.getZ(),
                         1, 0.15D, 0.18D, 0.15D, 0.01D);
-            } else if (!cargo.isEmpty()) {
-                // A full pack must be taken to storage before another target is selected.
-                deliverToVillageStorage(level, data, village, villager, cargo);
-            } else if (VillageJobPolicy.FORESTER.equals(role)) {
-                // Do not repeatedly choose an oversized or otherwise unsafe tree.
-                tag.putLong("vr_forester_skip_tree", target.asLong());
-                tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
+            } else {
+                if (VillageJobPolicy.FORESTER.equals(role)) {
+                    // Skip an unsafe/oversized tree for five in-game minutes so
+                    // the worker can move on to another suitable tree nearby.
+                    tag.putLong("vr_forester_skip_tree", target.asLong());
+                    tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
+                }
+                if (!cargo.isEmpty()) {
+                    deliverToVillageStorage(level, data, village, villager, cargo);
+                }
             }
             return;
         }
@@ -216,6 +219,10 @@ public final class VillagerJobsManager {
             } else {
                 clearTarget(villager);
                 tag.putLong("vr_job_next_search", level.getGameTime() + 200L);
+                if (VillageJobPolicy.FORESTER.equals(role)) {
+                    tag.putLong("vr_forester_skip_tree", target.asLong());
+                    tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
+                }
             }
         }
     }
@@ -787,23 +794,29 @@ public final class VillagerJobsManager {
         // leaves for vanilla sapling/fruit loot; the remaining canopy decays
         // naturally instead of overflowing the worker's nine-slot pack.
         List<BlockPos> leaves = collectNearbyLeaves(level, logs, root);
-        List<ItemStack> drops = new ArrayList<>();
+        Map<BlockPos, List<ItemStack>> dropsByBlock = new HashMap<>();
+        List<ItemStack> plannedDrops = new ArrayList<>();
         ItemStack axe = villager.getMainHandItem();
         for (BlockPos pos : logs) {
             BlockState state = level.getBlockState(pos);
-            drops.addAll(Block.getDrops(state, level, pos, level.getBlockEntity(pos), villager, axe));
+            List<ItemStack> blockDrops = Block.getDrops(
+                    state, level, pos, level.getBlockEntity(pos), villager, axe);
+            dropsByBlock.put(pos, blockDrops);
+            plannedDrops.addAll(blockDrops);
         }
         for (BlockPos pos : leaves) {
             BlockState state = level.getBlockState(pos);
-            drops.addAll(Block.getDrops(state, level, pos, level.getBlockEntity(pos), villager, ItemStack.EMPTY));
+            List<ItemStack> blockDrops = Block.getDrops(
+                    state, level, pos, level.getBlockEntity(pos), villager, ItemStack.EMPTY);
+            dropsByBlock.put(pos, blockDrops);
+            plannedDrops.addAll(blockDrops);
         }
 
-        boolean hasSapling = drops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
-        if (!hasSapling && level.random.nextInt(3) == 0) {
-            Item sapling = saplingForLog(level.getBlockState(root));
-            if (sapling != Items.AIR) drops.add(new ItemStack(sapling));
-        }
-        if (drops.isEmpty() || !canFit(cargo, drops)) return false;
+        boolean hasSapling = plannedDrops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
+        Item bonusSapling = !hasSapling && level.random.nextInt(3) == 0
+                ? saplingForLog(level.getBlockState(root)) : Items.AIR;
+        if (bonusSapling != Items.AIR) plannedDrops.add(new ItemStack(bonusSapling));
+        if (plannedDrops.isEmpty() || !canFit(cargo, plannedDrops)) return false;
 
         // Validate every log again before changing the world. Leaves not in the
         // sample are intentionally left for vanilla leaf decay and sapling drops.
@@ -814,17 +827,29 @@ public final class VillagerJobsManager {
         for (BlockPos pos : leaves) {
             if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LEAVES)) return false;
         }
+
+        // Add loot only for blocks that were actually removed. This avoids
+        // duplicating items if a protection event prevents a particular break.
+        List<ItemStack> actualDrops = new ArrayList<>();
         for (BlockPos pos : leaves) {
             BlockState state = level.getBlockState(pos);
-            level.destroyBlock(pos, false, villager);
-            level.levelEvent(2001, pos, Block.getId(state));
+            if (level.destroyBlock(pos, false, villager)) {
+                actualDrops.addAll(dropsByBlock.getOrDefault(pos, List.of()));
+                level.levelEvent(2001, pos, Block.getId(state));
+            }
         }
+        boolean felledAtLeastOneLog = false;
         for (BlockPos pos : logs) {
             BlockState state = level.getBlockState(pos);
-            level.destroyBlock(pos, false, villager);
-            level.levelEvent(2001, pos, Block.getId(state));
+            if (level.destroyBlock(pos, false, villager)) {
+                actualDrops.addAll(dropsByBlock.getOrDefault(pos, List.of()));
+                level.levelEvent(2001, pos, Block.getId(state));
+                felledAtLeastOneLog = true;
+            }
         }
-        addDrops(cargo, drops);
+        if (!felledAtLeastOneLog) return false;
+        if (bonusSapling != Items.AIR) actualDrops.add(new ItemStack(bonusSapling));
+        addDrops(cargo, actualDrops);
         villager.swing(InteractionHand.MAIN_HAND);
         return true;
     }
