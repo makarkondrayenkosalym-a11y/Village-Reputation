@@ -125,7 +125,7 @@ public final class VillageExpansionManager {
                                               VillageSavedData.Village village) {
         if (village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS + 4) return false;
         if (!placeOneBuilding(level, data, village, true)) return false;
-        data.addNews(village, "Мэр одобрил строительство нового дома за счёт игрока");
+        data.addNews(village, "Мэр одобрил строительство дома за счёт общих ресурсов деревни");
         village.adjustEconomy(2, 4, 1, 3);
         data.markChanged();
         return true;
@@ -134,9 +134,13 @@ public final class VillageExpansionManager {
     private static boolean placeOneBuilding(ServerLevel level, VillageSavedData data,
                                             VillageSavedData.Village village, boolean housesOnly) {
         String biome = villageStyle(level, village.center());
-        List<String> choices = templatesFor(biome);
+        List<String> choices = new java.util.ArrayList<>(templatesFor(biome));
         if (housesOnly) {
             choices = choices.stream().filter(VillageExpansionManager::isHouseTemplate).toList();
+        }
+        // House templates are unavailable until the village can pay the exact material cost.
+        if (!canAffordHouse(village)) {
+            choices = choices.stream().filter(name -> !isHouseTemplate(name)).toList();
         }
         if (choices.isEmpty()) return false;
 
@@ -195,7 +199,12 @@ public final class VillageExpansionManager {
                     .setKnownShape(false)
                     .setFinalizeEntities(true);
 
+            VillageEconomyPolicy.HouseMaterialCost houseCost = isHouseTemplate(name)
+                    ? houseMaterialCost(village) : null;
+            if (isHouseTemplate(name) && houseCost == null) continue;
+            if (houseCost != null && !consumeHouseMaterials(data, village, houseCost)) continue;
             if (!template.placeInWorld(level, origin, origin, settings, level.random, Block.UPDATE_ALL)) {
+                if (houseCost != null) refundHouseMaterials(data, village, houseCost);
                 continue;
             }
 
@@ -204,6 +213,54 @@ public final class VillageExpansionManager {
             return true;
         }
         return false;
+    }
+
+
+    private static VillageEconomyPolicy.HouseMaterialCost houseMaterialCost(
+            VillageSavedData.Village village) {
+        return VillageEconomyPolicy.houseMaterialCost(
+                village.stock("minecraft:oak_planks"),
+                village.stock("minecraft:oak_log"),
+                village.stock("minecraft:stone"),
+                village.stock("minecraft:cobblestone"));
+    }
+
+    private static boolean canAffordHouse(VillageSavedData.Village village) {
+        return houseMaterialCost(village) != null;
+    }
+
+    private static boolean consumeHouseMaterials(VillageSavedData data,
+                                                 VillageSavedData.Village village,
+                                                 VillageEconomyPolicy.HouseMaterialCost cost) {
+        if (cost == null || !village.consumeStock(cost.woodItemId(),
+                VillageEconomyPolicy.HOUSE_WOOD_COST)) return false;
+        if (cost.cobblestoneAmount() > 0
+                && !village.consumeStock("minecraft:cobblestone", cost.cobblestoneAmount())) {
+            village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+            return false;
+        }
+        if (cost.stoneAmount() > 0
+                && !village.consumeStock("minecraft:stone", cost.stoneAmount())) {
+            if (cost.cobblestoneAmount() > 0) {
+                village.addStock("minecraft:cobblestone", cost.cobblestoneAmount());
+            }
+            village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+            return false;
+        }
+        data.markChanged();
+        return true;
+    }
+
+    private static void refundHouseMaterials(VillageSavedData data,
+                                             VillageSavedData.Village village,
+                                             VillageEconomyPolicy.HouseMaterialCost cost) {
+        if (cost == null) return;
+        village.addStock(cost.woodItemId(), VillageEconomyPolicy.HOUSE_WOOD_COST);
+        if (cost.stoneAmount() > 0) village.addStock("minecraft:stone", cost.stoneAmount());
+        if (cost.cobblestoneAmount() > 0) {
+            village.addStock("minecraft:cobblestone", cost.cobblestoneAmount());
+        }
+        data.markChanged();
     }
 
     private static boolean isAreaClear(ServerLevel level, BlockPos origin, Vec3i size, int baseY) {

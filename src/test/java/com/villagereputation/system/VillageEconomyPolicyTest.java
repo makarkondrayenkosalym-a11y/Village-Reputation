@@ -84,6 +84,27 @@ class VillageEconomyPolicyTest {
     }
 
     @Test
+    void housesRequireTwentyOfOneOakWoodTypeAndTwentyStoneUnits() {
+        assertTrue(VillageEconomyPolicy.canBuildHouse(20, 0, 0, 20));
+        assertTrue(VillageEconomyPolicy.canBuildHouse(0, 20, 20, 0));
+        assertTrue(VillageEconomyPolicy.canBuildHouse(25, 30, 10, 10));
+        assertFalse(VillageEconomyPolicy.canBuildHouse(19, 19, 20, 0));
+        assertFalse(VillageEconomyPolicy.canBuildHouse(20, 0, 19, 0));
+        assertFalse(VillageEconomyPolicy.canBuildHouse(-20, 0, 20, 0));
+    }
+
+    @Test
+    void houseCostChoosesPlanksFirstAndAllowsStoneAndCobblestoneTogether() {
+        assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
+                "minecraft:oak_planks", 10, 10),
+                VillageEconomyPolicy.houseMaterialCost(20, 20, 10, 10));
+        assertEquals(new VillageEconomyPolicy.HouseMaterialCost(
+                "minecraft:oak_log", 0, 20),
+                VillageEconomyPolicy.houseMaterialCost(0, 20, 10, 20));
+        assertNull(VillageEconomyPolicy.houseMaterialCost(19, 100, 19, 0));
+    }
+
+    @Test
     void scarceAndAbundantFoodStocksInfluenceTradePrices() {
         assertEquals(0.12D, VillageEconomyPolicy.stockPriceAdjustment(0), 0.0001D);
         assertEquals(0.0D, VillageEconomyPolicy.stockPriceAdjustment(12), 0.0001D);

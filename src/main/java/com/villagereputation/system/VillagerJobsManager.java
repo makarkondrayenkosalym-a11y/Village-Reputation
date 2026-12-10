@@ -68,6 +68,11 @@ public final class VillagerJobsManager {
     private static final String MINE_EXHAUSTED_KEY = "vr_miner_exhausted";
     private static final String MINE_TRIP_BLOCKS_KEY = "vr_miner_trip_blocks";
     private static final String MINE_LAST_TORCH_INDEX_KEY = "vr_miner_last_torch_index";
+    private static final String FORESTER_FELLING_KEY = "vr_forester_felling";
+    private static final String FORESTER_LOGS_KEY = "vr_forester_tree_logs";
+    private static final String FORESTER_LOG_INDEX_KEY = "vr_forester_tree_index";
+    private static final String FORESTER_ROOT_KEY = "vr_forester_tree_root";
+    private static final String FORESTER_NEXT_CHOP_KEY = "vr_forester_next_chop";
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -157,17 +162,13 @@ public final class VillagerJobsManager {
         }
 
         SimpleContainer cargo = readCargo(villager);
+        if (VillageJobPolicy.FORESTER.equals(role)) {
+            tickForester(level, data, village, villager, cargo, workTime);
+            return;
+        }
         if (VillageJobPolicy.MINER.equals(role)) {
             tickMiner(level, data, village, villager, cargo, workTime);
             return;
-        }
-        if (workTime && VillageJobPolicy.FORESTER.equals(role)
-                && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
-            tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
-            if (plantOneSapling(level, villager, cargo)) {
-                writeCargo(villager, cargo);
-                return;
-            }
         }
         if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
                 occupiedSlots(cargo), totalItems(cargo), workTime)) {
@@ -237,6 +238,301 @@ public final class VillagerJobsManager {
         }
     }
 
+
+    /**
+     * Forest work is incremental: one log is felled per second, and every
+     * recovered item is added straight to the village's persistent stock.
+     */
+    private static void tickForester(ServerLevel level, VillageSavedData data,
+                                     VillageSavedData.Village village, Villager villager,
+                                     SimpleContainer legacyCargo, boolean workTime) {
+        CompoundTag tag = villager.getPersistentData();
+
+        // Preserve and deliver cargo from older saves without making new harvests
+        // depend on a physical chest being registered.
+        if (!legacyCargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                occupiedSlots(legacyCargo), totalItems(legacyCargo), workTime)) {
+            deliverToVillageStorage(level, data, village, villager, legacyCargo);
+            if (!legacyCargo.isEmpty()) return;
+        }
+
+        if (workTime && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
+            tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
+            if (plantOneSaplingFromStock(level, data, village, villager)) return;
+        }
+
+        if (tag.getBoolean(FORESTER_FELLING_KEY)) {
+            tickForesterFelling(level, data, village, villager);
+            return;
+        }
+        if (!workTime) return;
+
+        BlockPos target = tag.contains(TARGET_KEY) ? BlockPos.of(tag.getLong(TARGET_KEY)) : null;
+        BlockPos approach = tag.contains(APPROACH_KEY) ? BlockPos.of(tag.getLong(APPROACH_KEY)) : null;
+        if (target != null && (!level.hasChunkAt(target)
+                || !isValidWorkTarget(level, village, VillageJobPolicy.FORESTER, target))) {
+            clearTarget(villager);
+            target = null;
+            approach = null;
+        }
+        if (target == null || approach == null) {
+            long now = level.getGameTime();
+            if (now < tag.getLong("vr_job_next_search")) return;
+            tag.putLong("vr_job_next_search", now + 100L);
+            WorkTarget found = findWorkTarget(level, village, villager, VillageJobPolicy.FORESTER);
+            if (found == null) return;
+            target = found.block();
+            approach = found.approach();
+            tag.putLong(TARGET_KEY, target.asLong());
+            tag.putLong(APPROACH_KEY, approach.asLong());
+        }
+
+        if (villager.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D,
+                target.getZ() + 0.5D) <= 6.25D) {
+            if (!beginForesterFelling(level, villager, target)) {
+                tag.putLong("vr_forester_skip_tree", target.asLong());
+                tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
+                clearTarget(villager);
+                return;
+            }
+            tickForesterFelling(level, data, village, villager);
+            return;
+        }
+
+        if (villager.getNavigation().isDone()) {
+            var path = villager.getNavigation().createPath(approach, 0);
+            if (path != null && path.canReach()) {
+                villager.getNavigation().moveTo(path, 0.72D);
+            } else {
+                clearTarget(villager);
+                tag.putLong("vr_job_next_search", level.getGameTime() + 200L);
+                tag.putLong("vr_forester_skip_tree", target.asLong());
+                tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
+            }
+        }
+    }
+
+    private static boolean beginForesterFelling(ServerLevel level, Villager villager, BlockPos root) {
+        CompoundTag tag = villager.getPersistentData();
+        if (!isTreeRoot(level, root, level.getBlockState(root))
+                || !isTreeHarvestRegionLoaded(level, root)) return false;
+        List<BlockPos> logs = collectTreeLogs(level, root);
+        if (!VillageJobPolicy.isHarvestableTree(logs.size())
+                || !isTreeFullyCollected(level, logs)) return false;
+
+        ListTag savedLogs = new ListTag();
+        for (BlockPos log : logs) savedLogs.add(LongTag.valueOf(log.asLong()));
+        tag.put(FORESTER_LOGS_KEY, savedLogs);
+        tag.putLong(FORESTER_ROOT_KEY, root.asLong());
+        tag.putInt(FORESTER_LOG_INDEX_KEY, 0);
+        tag.putLong(FORESTER_NEXT_CHOP_KEY, level.getGameTime());
+        tag.putBoolean(FORESTER_FELLING_KEY, true);
+        villager.getNavigation().stop();
+        return true;
+    }
+
+    private static List<BlockPos> readForesterLogs(CompoundTag tag) {
+        List<BlockPos> logs = new ArrayList<>();
+        if (!tag.contains(FORESTER_LOGS_KEY, Tag.TAG_LIST)) return logs;
+        ListTag saved = tag.getList(FORESTER_LOGS_KEY, Tag.TAG_LONG);
+        if (saved.size() > MAX_TREE_LOGS) return logs;
+        for (int i = 0; i < saved.size(); i++) {
+            logs.add(BlockPos.of(((LongTag) saved.get(i)).getAsLong()));
+        }
+        return logs;
+    }
+
+    private static void tickForesterFelling(ServerLevel level, VillageSavedData data,
+                                            VillageSavedData.Village village, Villager villager) {
+        CompoundTag tag = villager.getPersistentData();
+        List<BlockPos> logs = readForesterLogs(tag);
+        if (logs.isEmpty()) {
+            clearForesterFelling(tag);
+            clearTarget(villager);
+            return;
+        }
+        long now = level.getGameTime();
+        if (now < tag.getLong(FORESTER_NEXT_CHOP_KEY)) return;
+
+        int index = Math.max(0, Math.min(logs.size(), tag.getInt(FORESTER_LOG_INDEX_KEY)));
+        if (index >= logs.size()) {
+            if (!finishForesterFelling(level, data, village, villager, logs,
+                    BlockPos.of(tag.getLong(FORESTER_ROOT_KEY)))) {
+                tag.putLong(FORESTER_NEXT_CHOP_KEY, now + 100L);
+            }
+            return;
+        }
+
+        BlockPos pos = logs.get(index);
+        if (!level.hasChunkAt(pos)) {
+            tag.putLong(FORESTER_NEXT_CHOP_KEY, now + 100L);
+            return;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (!state.is(BlockTags.LOGS) || level.getBlockEntity(pos) != null) {
+            tag.putInt(FORESTER_LOG_INDEX_KEY, index + 1);
+            tag.putLong(FORESTER_NEXT_CHOP_KEY, now + VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);
+            return;
+        }
+
+        List<ItemStack> drops = Block.getDrops(
+                state, level, pos, level.getBlockEntity(pos), villager, villager.getMainHandItem());
+        if (!canStoreDrops(village, drops)) {
+            tag.putLong(FORESTER_NEXT_CHOP_KEY, now + 100L);
+            return;
+        }
+        if (level.destroyBlock(pos, false, villager)) {
+            addDropsToVillageStock(data, village, drops);
+            level.levelEvent(2001, pos, Block.getId(state));
+            level.sendParticles(ParticleTypes.BLOCK,
+                    pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D,
+                    5, 0.18D, 0.18D, 0.18D, 0.05D);
+            villager.swing(InteractionHand.MAIN_HAND);
+        }
+        tag.putInt(FORESTER_LOG_INDEX_KEY, index + 1);
+        tag.putLong(FORESTER_NEXT_CHOP_KEY, now + VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);
+    }
+
+    private static boolean finishForesterFelling(ServerLevel level, VillageSavedData data,
+                                                  VillageSavedData.Village village, Villager villager,
+                                                  List<BlockPos> logs, BlockPos root) {
+        List<BlockPos> leaves = collectNearbyLeaves(level, logs, root);
+        Map<BlockPos, List<ItemStack>> plannedLeaves = new LinkedHashMap<>();
+        List<ItemStack> allDrops = new ArrayList<>();
+        for (BlockPos leaf : leaves) {
+            if (!level.hasChunkAt(leaf) || !level.getBlockState(leaf).is(BlockTags.LEAVES)) continue;
+            BlockState state = level.getBlockState(leaf);
+            List<ItemStack> drops = Block.getDrops(
+                    state, level, leaf, level.getBlockEntity(leaf), villager, ItemStack.EMPTY);
+            plannedLeaves.put(leaf.immutable(), drops);
+            allDrops.addAll(drops);
+        }
+
+        boolean hasSapling = allDrops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
+        Item bonusSapling = !leaves.isEmpty() && !hasSapling && level.random.nextInt(3) == 0
+                ? saplingForLog(logs.isEmpty() ? Blocks.OAK_LOG.defaultBlockState()
+                        : level.getBlockState(root)) : Items.AIR;
+        if (bonusSapling != Items.AIR) allDrops.add(new ItemStack(bonusSapling));
+        if (!canStoreDrops(village, allDrops)) return false;
+
+        for (Map.Entry<BlockPos, List<ItemStack>> entry : plannedLeaves.entrySet()) {
+            BlockPos leaf = entry.getKey();
+            if (!level.hasChunkAt(leaf) || !level.getBlockState(leaf).is(BlockTags.LEAVES)) continue;
+            BlockState state = level.getBlockState(leaf);
+            if (level.destroyBlock(leaf, false, villager)) {
+                addDropsToVillageStock(data, village, entry.getValue());
+                level.levelEvent(2001, leaf, Block.getId(state));
+            }
+        }
+        if (bonusSapling != Items.AIR) {
+            addDropsToVillageStock(data, village, List.of(new ItemStack(bonusSapling)));
+        }
+
+        clearForesterFelling(villager.getPersistentData());
+        clearTarget(villager);
+        villager.getNavigation().stop();
+        data.addNews(village, "Лесник заготовил древесину: " + logs.size() + " блоков");
+        data.markChanged();
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                3, 0.2D, 0.2D, 0.2D, 0.01D);
+        return true;
+    }
+
+    private static void clearForesterFelling(CompoundTag tag) {
+        tag.remove(FORESTER_FELLING_KEY);
+        tag.remove(FORESTER_LOGS_KEY);
+        tag.remove(FORESTER_LOG_INDEX_KEY);
+        tag.remove(FORESTER_ROOT_KEY);
+        tag.remove(FORESTER_NEXT_CHOP_KEY);
+    }
+
+    private static boolean plantOneSaplingFromStock(ServerLevel level, VillageSavedData data,
+                                                     VillageSavedData.Village village, Villager villager) {
+        List<Item> saplings = List.of(Items.OAK_SAPLING, Items.SPRUCE_SAPLING, Items.BIRCH_SAPLING,
+                Items.JUNGLE_SAPLING, Items.ACACIA_SAPLING, Items.DARK_OAK_SAPLING,
+                Items.CHERRY_SAPLING, Items.MANGROVE_PROPAGULE);
+        BlockPos origin = villager.blockPosition();
+        for (Item item : saplings) {
+            var id = BuiltInRegistries.ITEM.getKey(item);
+            if (id == null || village.stock(id.toString()) <= 0 || !(item instanceof BlockItem blockItem)) {
+                continue;
+            }
+            BlockState sapling = blockItem.getBlock().defaultBlockState();
+            for (int dx = -5; dx <= 5; dx++) {
+                for (int dz = -5; dz <= 5; dz++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        BlockPos pos = origin.offset(dx, dy, dz);
+                        BlockPos soil = pos.below();
+                        if (!level.hasChunkAt(pos) || !level.hasChunkAt(soil)
+                                || !level.getBlockState(pos).isAir()
+                                || nearVillagePoi(level, pos, 5)
+                                || !isSuitableSaplingSoil(level, soil)
+                                || !sapling.canSurvive(level, pos)) continue;
+                        boolean tooCloseToTree = false;
+                        for (int x = -2; x <= 2 && !tooCloseToTree; x++) {
+                            for (int y = -1; y <= 3 && !tooCloseToTree; y++) {
+                                for (int z = -2; z <= 2; z++) {
+                                    BlockPos nearby = pos.offset(x, y, z);
+                                    if (level.hasChunkAt(nearby)
+                                            && (level.getBlockState(nearby).is(BlockTags.LOGS)
+                                                || level.getBlockState(nearby).is(BlockTags.SAPLINGS))) {
+                                        tooCloseToTree = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (tooCloseToTree || !village.consumeStock(id.toString(), 1)) continue;
+                        if (!level.setBlock(pos, sapling, Block.UPDATE_ALL)) {
+                            village.addStock(id.toString(), 1);
+                            data.markChanged();
+                            return false;
+                        }
+                        data.markChanged();
+                        level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                                pos.getX() + 0.5D, pos.getY() + 0.7D, pos.getZ() + 0.5D,
+                                2, 0.2D, 0.15D, 0.2D, 0.01D);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean canStoreDrops(VillageSavedData.Village village, List<ItemStack> drops) {
+        if (village == null || drops == null) return false;
+        Map<String, Integer> additions = new HashMap<>();
+        for (ItemStack stack : drops) {
+            if (stack.isEmpty()) continue;
+            var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (id == null) continue;
+            additions.merge(id.toString(), stack.getCount(), Integer::sum);
+        }
+        for (Map.Entry<String, Integer> entry : additions.entrySet()) {
+            if ((long) village.stock(entry.getKey()) + entry.getValue()
+                    > VillageEconomyPolicy.MAX_STOCK_PER_ITEM) return false;
+        }
+        return true;
+    }
+
+    private static boolean addDropsToVillageStock(VillageSavedData data,
+                                                   VillageSavedData.Village village,
+                                                   List<ItemStack> drops) {
+        if (drops == null || drops.isEmpty()) return true;
+        if (!canStoreDrops(village, drops)) return false;
+        boolean changed = false;
+        for (ItemStack stack : drops) {
+            if (stack.isEmpty()) continue;
+            var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (id == null) continue;
+            village.addStock(id.toString(), stack.getCount());
+            changed = true;
+        }
+        if (changed) data.markChanged();
+        return true;
+    }
     public static boolean hasActiveBuilder(ServerLevel level, VillageSavedData.Village village) {
         if (level == null || village == null) return false;
         return !level.getEntitiesOfClass(Villager.class,
@@ -358,8 +654,8 @@ public final class VillagerJobsManager {
         }
 
         if (!active) return;
-        if (!workTime || VillageJobPolicy.shouldDeliver(
-                occupiedSlots(cargo), totalItems(cargo), true)) {
+        if (!workTime || (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                occupiedSlots(cargo), totalItems(cargo), true))) {
             tag.putBoolean(MINE_RETURNING_KEY, true);
         }
 
@@ -408,6 +704,13 @@ public final class VillagerJobsManager {
             return;
         }
 
+        Direction routeDirection = readMineDirection(tag, route);
+        if (routeDirection == null || !isSafeMineSegment(level, current, routeDirection)
+                || !clearMineSegment(level, data, village, villager, current, routeDirection)) {
+            tag.putBoolean(MINE_EXHAUSTED_KEY, true);
+            tag.putBoolean(MINE_RETURNING_KEY, true);
+            return;
+        }
         placeMineTorch(level, data, village, villager, current, index, route.size(), tag);
 
         if (index < route.size() - 1) {
@@ -418,23 +721,12 @@ public final class VillagerJobsManager {
                 return;
             }
 
-            // Clear the ceiling first and the walking space second. Torches are
-            // non-colliding and are deliberately preserved on later return trips.
-            BlockPos upper = next.above();
-            if (!isMinePassable(level.getBlockState(upper))) {
-                if (!digTunnelBlock(level, villager, upper, cargo)) {
-                    tag.putBoolean(MINE_RETURNING_KEY, true);
-                } else {
-                    writeCargo(villager, cargo);
-                }
-                return;
-            }
-            if (!isMinePassable(level.getBlockState(next))) {
-                if (!digTunnelBlock(level, villager, next, cargo)) {
-                    tag.putBoolean(MINE_RETURNING_KEY, true);
-                } else {
-                    writeCargo(villager, cargo);
-                }
+            // Open a genuinely walkable 3-wide by 3-high entrance/gallery segment.
+            // Natural floors are retained and unsafe fluids/gravity blocks are rejected.
+            if (!isSafeMineSegment(level, next, routeDirection)
+                    || !clearMineSegment(level, data, village, villager, next, routeDirection)) {
+                tag.putBoolean(MINE_EXHAUSTED_KEY, true);
+                tag.putBoolean(MINE_RETURNING_KEY, true);
                 return;
             }
             if (!isWalkableMineCell(level, next)) {
@@ -459,7 +751,7 @@ public final class VillagerJobsManager {
             return;
         }
 
-        int minedBlocks = mineMinerFace(level, villager, target, direction, cargo);
+        int minedBlocks = mineMinerFace(level, data, village, villager, target, direction);
         if (minedBlocks <= 0) {
             tag.putBoolean(MINE_EXHAUSTED_KEY, true);
             tag.putBoolean(MINE_RETURNING_KEY, true);
@@ -475,7 +767,8 @@ public final class VillagerJobsManager {
             tag.putBoolean(MINE_EXHAUSTED_KEY, true);
             tag.putBoolean(MINE_RETURNING_KEY, true);
         }
-        if (VillageJobPolicy.shouldDeliver(occupiedSlots(cargo), totalItems(cargo), true)
+        if ((!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                occupiedSlots(cargo), totalItems(cargo), true))
                 || VillageJobPolicy.shouldEndMineTrip(tripBlocks)) {
             tag.putBoolean(MINE_RETURNING_KEY, true);
         }
@@ -521,7 +814,7 @@ public final class VillagerJobsManager {
 
     private static MinePlan buildMinePlan(ServerLevel level, VillageSavedData.Village village,
                                           BlockPos origin, Direction direction) {
-        if (!isSafeMineSurface(level, origin)) return null;
+        if (!isSafeMineSurface(level, origin) || !isSafeMineSegment(level, origin, direction)) return null;
         List<BlockPos> route = new ArrayList<>();
         route.add(origin.immutable());
         BlockPos cursor = origin;
@@ -537,6 +830,7 @@ public final class VillagerJobsManager {
             if ((cursor.getX() >> 4) != (origin.getX() >> 4)
                     || (cursor.getZ() >> 4) != (origin.getZ() >> 4)
                     || !isSafeTunnelStep(level, cursor)
+                    || !isSafeMineSegment(level, cursor, direction)
                     || nearVillagePoi(level, cursor, 12)) return null;
 
             BlockPos upper = cursor.above();
@@ -566,6 +860,7 @@ public final class VillagerJobsManager {
                     || !level.hasChunkAt(target)
                     || !isMineable(level, target, level.getBlockState(target))
                     || !isSafeTunnelStep(level, target)
+                    || !isSafeMineSegment(level, target, direction)
                     || !level.getFluidState(target).isEmpty()
                     || nearVillagePoi(level, target, 12)
                     || !VillageJobPolicy.isValidMinePlan(
@@ -573,6 +868,69 @@ public final class VillagerJobsManager {
             return new MinePlan(List.copyOf(route), target.immutable(), direction);
         }
         return null;
+    }
+
+
+    /**
+     * Validates an entrance/gallery cross-section: three blocks wide and three
+     * blocks high, with an intact natural floor under every walking lane.
+     */
+    private static boolean isSafeMineSegment(ServerLevel level, BlockPos feet, Direction direction) {
+        if (direction == null) return false;
+        Direction side = direction.getClockWise();
+        for (int offset = -1; offset <= 1; offset++) {
+            BlockPos lane = feet.relative(side, offset);
+            if (!level.hasChunkAt(lane) || !level.hasChunkAt(lane.below())
+                    || !isSafeNaturalFloor(level, lane.below())) return false;
+            for (int height = 0; height < VillageJobPolicy.MINER_ENTRANCE_HEIGHT; height++) {
+                BlockPos clear = lane.above(height);
+                if (!level.hasChunkAt(clear) || !level.getFluidState(clear).isEmpty()
+                        || level.getBlockEntity(clear) != null) return false;
+                BlockState state = level.getBlockState(clear);
+                if (isMinePassable(state)) continue;
+                if (!isExcavatableOrAir(level, clear) || isGravityBlock(state)) return false;
+            }
+        }
+        return true;
+    }
+
+    /** Clears the validated 3×3 cross-section while retaining its floor. */
+    private static boolean clearMineSegment(ServerLevel level, VillageSavedData data,
+                                            VillageSavedData.Village village, Villager villager,
+                                            BlockPos feet, Direction direction) {
+        if (!isSafeMineSegment(level, feet, direction)) return false;
+        Direction side = direction.getClockWise();
+        Map<BlockPos, List<ItemStack>> planned = new LinkedHashMap<>();
+        List<ItemStack> allDrops = new ArrayList<>();
+        for (int offset = -1; offset <= 1; offset++) {
+            BlockPos lane = feet.relative(side, offset);
+            for (int height = 0; height < VillageJobPolicy.MINER_ENTRANCE_HEIGHT; height++) {
+                BlockPos pos = lane.above(height);
+                BlockState state = level.getBlockState(pos);
+                if (isMinePassable(state)) continue;
+                List<ItemStack> drops = Block.getDrops(
+                        state, level, pos, level.getBlockEntity(pos), villager, villager.getMainHandItem());
+                planned.put(pos.immutable(), drops);
+                allDrops.addAll(drops);
+            }
+        }
+        if (!canStoreDrops(village, allDrops)) return false;
+
+        int cleared = 0;
+        for (Map.Entry<BlockPos, List<ItemStack>> entry : planned.entrySet()) {
+            BlockPos pos = entry.getKey();
+            if (!level.hasChunkAt(pos)) return false;
+            BlockState state = level.getBlockState(pos);
+            if (isMinePassable(state) || level.getBlockEntity(pos) != null
+                    || !level.getFluidState(pos).isEmpty() || isGravityBlock(state)) return false;
+            if (level.destroyBlock(pos, false, villager)) {
+                addDropsToVillageStock(data, village, entry.getValue());
+                level.levelEvent(2001, pos, Block.getId(state));
+                cleared++;
+            }
+        }
+        if (cleared > 0) villager.swing(InteractionHand.MAIN_HAND);
+        return true;
     }
 
     private static boolean isSafeMineSurface(ServerLevel level, BlockPos feet) {
@@ -784,8 +1142,9 @@ public final class VillagerJobsManager {
      * visible in the 3x2 face around it. The bounded scan never crosses chunks or
      * removes floor blocks, gravity blocks, fluids or block entities.
      */
-    private static int mineMinerFace(ServerLevel level, Villager villager, BlockPos target,
-                                     Direction direction, SimpleContainer cargo) {
+    private static int mineMinerFace(ServerLevel level, VillageSavedData data,
+                                     VillageSavedData.Village village, Villager villager,
+                                     BlockPos target, Direction direction) {
         BlockState targetState = level.getBlockState(target);
         if (!isMineable(level, target, targetState)) return 0;
 
@@ -823,7 +1182,7 @@ public final class VillagerJobsManager {
             plannedDrops.put(pos.immutable(), drops);
             allDrops.addAll(drops);
         }
-        if (plannedDrops.isEmpty() || !canFit(cargo, allDrops)) return 0;
+        if (plannedDrops.isEmpty() || !canStoreDrops(village, allDrops)) return 0;
 
         int mined = 0;
         for (Map.Entry<BlockPos, List<ItemStack>> entry : plannedDrops.entrySet()) {
@@ -834,7 +1193,7 @@ public final class VillagerJobsManager {
                     || level.getBlockEntity(pos) != null
                     || !level.getFluidState(pos).isEmpty()) continue;
             if (level.destroyBlock(pos, false, villager)) {
-                addDrops(cargo, entry.getValue());
+                addDropsToVillageStock(data, village, entry.getValue());
                 level.levelEvent(2001, pos, Block.getId(state));
                 mined++;
             }
@@ -903,6 +1262,7 @@ public final class VillagerJobsManager {
         if (route.isEmpty() || route.size() >= VillageJobPolicy.MINER_MAX_ROUTE_CELLS
                 || !sameChunk(route.get(0), minedTarget)
                 || !isSafeTunnelStep(level, minedTarget)
+                || !isSafeMineSegment(level, minedTarget, direction)
                 || nearVillagePoi(level, minedTarget, 12)) return false;
 
         route.add(minedTarget.immutable());
@@ -913,6 +1273,7 @@ public final class VillagerJobsManager {
         BlockPos nextTarget = minedTarget.relative(direction);
         if (!sameChunk(route.get(0), nextTarget) || !level.hasChunkAt(nextTarget)
                 || !isSafeTunnelStep(level, nextTarget)
+                || !isSafeMineSegment(level, nextTarget, direction)
                 || !isMineable(level, nextTarget, level.getBlockState(nextTarget))
                 || nearVillagePoi(level, nextTarget, 12)) {
             tag.remove(MINE_TARGET_KEY);
@@ -922,16 +1283,17 @@ public final class VillagerJobsManager {
         return true;
     }
 
-    private static boolean digTunnelBlock(ServerLevel level, Villager villager,
-                                          BlockPos pos, SimpleContainer cargo) {
+    private static boolean digTunnelBlock(ServerLevel level, VillageSavedData data,
+                                          VillageSavedData.Village village, Villager villager,
+                                          BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         if (isMinePassable(state)) return true;
         if (!isExcavatableOrAir(level, pos) || level.getBlockEntity(pos) != null
-                || !level.getFluidState(pos).isEmpty()) return false;
+                || !level.getFluidState(pos).isEmpty() || isGravityBlock(state)) return false;
         List<ItemStack> drops = Block.getDrops(state, level, pos,
                 level.getBlockEntity(pos), villager, villager.getMainHandItem());
-        if (!canFit(cargo, drops) || !level.destroyBlock(pos, false, villager)) return false;
-        addDrops(cargo, drops);
+        if (!canStoreDrops(village, drops) || !level.destroyBlock(pos, false, villager)) return false;
+        addDropsToVillageStock(data, village, drops);
         villager.swing(InteractionHand.MAIN_HAND);
         level.levelEvent(2001, pos, Block.getId(state));
         return true;

@@ -6,6 +6,33 @@ package com.villagereputation.system;
  */
 public final class VillageEconomyPolicy {
     public static final int MAX_STOCK_PER_ITEM = 4096;
+    public static final int HOUSE_WOOD_COST = 20;
+    public static final int HOUSE_STONE_COST = 20;
+
+    /** Exact shared-stock materials consumed by one newly built house. */
+    public record HouseMaterialCost(String woodItemId, int stoneAmount, int cobblestoneAmount) {}
+
+    /**
+     * A house needs twenty of one wood type (oak planks OR oak logs) and twenty
+     * stone units. Stone and cobblestone may be combined; planks and logs may not.
+     */
+    public static HouseMaterialCost houseMaterialCost(int oakPlanks, int oakLogs,
+                                                       int stone, int cobblestone) {
+        int safeStone = Math.max(0, stone);
+        int safeCobblestone = Math.max(0, cobblestone);
+        if ((long) safeStone + safeCobblestone < HOUSE_STONE_COST) return null;
+        String woodItem = Math.max(0, oakPlanks) >= HOUSE_WOOD_COST
+                ? "minecraft:oak_planks"
+                : Math.max(0, oakLogs) >= HOUSE_WOOD_COST ? "minecraft:oak_log" : null;
+        if (woodItem == null) return null;
+        int cobblestoneUsed = Math.min(HOUSE_STONE_COST, safeCobblestone);
+        return new HouseMaterialCost(woodItem, HOUSE_STONE_COST - cobblestoneUsed,
+                cobblestoneUsed);
+    }
+
+    public static boolean canBuildHouse(int oakPlanks, int oakLogs, int stone, int cobblestone) {
+        return houseMaterialCost(oakPlanks, oakLogs, stone, cobblestone) != null;
+    }
 
     public static int dailyFoodRequired(int population) {
         if (population <= 0) return 0;
