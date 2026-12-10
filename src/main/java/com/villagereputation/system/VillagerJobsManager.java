@@ -449,7 +449,7 @@ public final class VillagerJobsManager {
 
         int checked = 0;
         for (BlockPos origin : origins) {
-            if (checked++ >= 18) break;
+            if (checked++ >= 48) break;
             var approachPath = villager.getNavigation().createPath(origin, 0);
             if (approachPath == null || !approachPath.canReach()) continue;
 
