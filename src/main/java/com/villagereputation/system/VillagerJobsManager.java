@@ -48,11 +48,11 @@ public final class VillagerJobsManager {
     private static final String TARGET_KEY = "vr_job_target";
     private static final String APPROACH_KEY = "vr_job_approach";
     private static final int CARGO_SLOTS = 9;
-    private static final int MAX_TREE_LOGS = 48;
+    private static final int MAX_TREE_LOGS = VillageJobPolicy.MAX_TREE_LOGS;
     // A few leaves are harvested for sapling/fruit drops; the rest decay naturally.
     private static final int MAX_TREE_LEAF_SAMPLES = 8;
-    private static final int MINE_MIN_DEPTH = 4;
-    private static final int MINE_MAX_DEPTH = 7;
+    private static final int MINE_MIN_DEPTH = VillageJobPolicy.MINER_MIN_DEPTH;
+    private static final int MINE_MAX_DEPTH = VillageJobPolicy.MINER_MAX_DEPTH;
     private static final int MINE_SITE_MIN_RADIUS = 18;
     private static final int MINE_SITE_MAX_RADIUS = 42;
     private static final int MINE_SEARCH_INTERVAL = 200;
@@ -200,6 +200,10 @@ public final class VillagerJobsManager {
             } else if (!cargo.isEmpty()) {
                 // A full pack must be taken to storage before another target is selected.
                 deliverToVillageStorage(level, data, village, villager, cargo);
+            } else if (VillageJobPolicy.FORESTER.equals(role)) {
+                // Do not repeatedly choose an oversized or otherwise unsafe tree.
+                tag.putLong("vr_forester_skip_tree", target.asLong());
+                tag.putLong("vr_forester_skip_until", level.getGameTime() + 6000L);
             }
             return;
         }
@@ -486,11 +490,12 @@ public final class VillagerJobsManager {
         }
 
         BlockPos target = cursor.relative(direction);
-        if (soilBlocks < 2 || stoneBlocks < 1
-                || !level.hasChunkAt(target)
+        if (!level.hasChunkAt(target)
                 || !isMineable(level, target, level.getBlockState(target))
                 || !level.getFluidState(target).isEmpty()
-                || nearVillagePoi(level, target, 8)) return null;
+                || nearVillagePoi(level, target, 8)
+                || !VillageJobPolicy.isValidMinePlan(
+                        depth, soilBlocks, stoneBlocks + 1, emptySteps)) return null;
         if ((target.getX() >> 4) != (origin.getX() >> 4)
                 || (target.getZ() >> 4) != (origin.getZ() >> 4)) return null;
         return new MinePlan(List.copyOf(route), target.immutable());
@@ -644,11 +649,20 @@ public final class VillagerJobsManager {
         int maxY = VillageJobPolicy.MINER.equals(role) ? 8 : 8;
         List<BlockPos> candidates = new ArrayList<>();
         BlockPos origin = villager.blockPosition();
+        CompoundTag jobTag = villager.getPersistentData();
+        long skippedTree = jobTag.getLong("vr_forester_skip_tree");
+        boolean skipTreeActive = VillageJobPolicy.FORESTER.equals(role)
+                && level.getGameTime() < jobTag.getLong("vr_forester_skip_until");
+        if (VillageJobPolicy.FORESTER.equals(role) && !skipTreeActive) {
+            jobTag.remove("vr_forester_skip_tree");
+            jobTag.remove("vr_forester_skip_until");
+        }
         for (int x = -radius; x <= radius; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = -radius; z <= radius; z++) {
                     if (x * x + z * z > radius * radius) continue;
                     BlockPos pos = origin.offset(x, y, z);
+                    if (skipTreeActive && pos.asLong() == skippedTree) continue;
                     if (!level.hasChunkAt(pos) || !isValidWorkTarget(level, village, role, pos)) continue;
                     candidates.add(pos.immutable());
                 }
