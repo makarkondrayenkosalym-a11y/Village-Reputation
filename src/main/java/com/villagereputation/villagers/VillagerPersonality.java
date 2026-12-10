@@ -49,14 +49,16 @@ public final class VillagerPersonality {
         CompoundTag memories = root.getCompound(MEMORIES);
         String key = playerId.toString();
         int previous = memories.contains(key) ? memories.getInt(key) : 50;
-        memories.putInt(key, Math.max(0, Math.min(100, previous + change)));
+        long updated = (long) previous + change;
+        memories.putInt(key, (int) Math.max(0L, Math.min(100L, updated)));
         root.put(MEMORIES, memories);
     }
 
     public static int trust(Villager villager, UUID playerId) {
         CompoundTag memories = villager.getPersistentData().getCompound(MEMORIES);
         String key = playerId.toString();
-        return memories.contains(key) ? memories.getInt(key) : 50;
+        return memories.contains(key)
+                ? Math.max(0, Math.min(100, memories.getInt(key))) : 50;
     }
 
     private VillagerPersonality() {}

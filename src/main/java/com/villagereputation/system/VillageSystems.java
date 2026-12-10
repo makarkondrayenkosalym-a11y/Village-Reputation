@@ -184,8 +184,7 @@ public final class VillageSystems {
         guardCheckTicks.put(checkKey, now);
 
         int population = village.population();
-        int desired = Math.min(VillageGrowthPolicy.desiredGuards(population),
-                ModConfig.GUARD_LIMIT.get());
+        int desired = VillageGrowthPolicy.desiredGuards(population, ModConfig.GUARD_LIMIT.get());
 
         AABB villageArea = new AABB(village.center()).inflate(72.0D, 24.0D, 72.0D);
         int existing = level.getEntitiesOfClass(GuardEntity.class, villageArea,

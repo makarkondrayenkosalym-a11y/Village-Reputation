@@ -776,7 +776,8 @@ public final class VillageSavedData extends SavedData {
             String a = first.toString();
             String b = second.toString();
             String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
-            relationships.put(key, RelationshipPolicy.clamp(relationships.getOrDefault(key, 0) + amount));
+            relationships.put(key, RelationshipPolicy.applyChange(
+                    relationships.getOrDefault(key, 0), amount));
         }
 
         public int getRelationship(UUID first, UUID second) {
