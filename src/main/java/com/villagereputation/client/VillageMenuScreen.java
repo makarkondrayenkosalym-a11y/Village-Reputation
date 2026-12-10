@@ -509,7 +509,8 @@ public final class VillageMenuScreen extends Screen {
         if (reputation < 25) return "Торговля открыта, цены очень высокие";
         if (reputation < 50) return "Торговля доступна, цены постепенно снижаются";
         if (reputation < 60) return "Обычные цены у торговцев";
-        if (reputation < 75) return "Разрешение мэра на строительство дома";
+        if (reputation == 60) return "Первая скидка 5% на торговлю";
+        if (reputation < 75) return "Скидки и разрешение мэра на дом";
         if (reputation < 90) return "Скидки и более частая помощь едой";
         if (reputation < 100) return "Большие скидки и особое доверие жителей";
         return "Подарки жителей и быстрое перемещение";
@@ -520,8 +521,9 @@ public final class VillageMenuScreen extends Screen {
         if (reputation < 10) return "10 — жители снова начнут торговать";
         if (reputation < 25) return "25 — цены станут заметно ниже";
         if (reputation < 50) return "50 — обычные цены";
-        if (reputation < 60) return "60 — разрешение мэра на дом";
-        if (reputation < 75) return "75 — первые скидки";
+        if (reputation < 60) return "60 — первая скидка на торговлю";
+        if (reputation == 60) return "61 — разрешение мэра на дом";
+        if (reputation < 75) return "75 — ещё большие скидки";
         if (reputation < 90) return "90 — большие скидки";
         if (reputation < 100) return "100 — подарки и быстрое перемещение";
         return "Все награды репутации открыты";
