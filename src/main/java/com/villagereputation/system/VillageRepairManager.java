@@ -31,8 +31,10 @@ public final class VillageRepairManager {
         for (VillageSavedData.Village village : data.villages()) {
             if (!village.dimension().equals(level.dimension().location().toString())
                     || village.repairs().isEmpty()) continue;
-            VillageSavedData.RepairEntry entry = village.repairs().get(0);
-            if (!level.hasChunkAt(entry.pos)) continue;
+            // Do not let an unloaded first entry block repairs in other loaded chunks.
+            VillageSavedData.RepairEntry entry = VillageRepairPolicy.firstLoaded(
+                    village.repairs(), candidate -> candidate != null && level.hasChunkAt(candidate.pos));
+            if (entry == null) continue;
             if (!level.getBlockState(entry.pos).isAir()) {
                 village.removeRepair(entry);
                 data.markChanged();
