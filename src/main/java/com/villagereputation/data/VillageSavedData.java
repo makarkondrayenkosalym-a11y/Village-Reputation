@@ -919,7 +919,8 @@ public final class VillageSavedData extends SavedData {
         /** True if every currently registered physical chest has a saved inventory baseline. */
         public boolean storageChestLedgerReady() {
             for (BlockPos pos : storageChests) {
-                if (!storageChestInventories.containsKey(pos)) return false;
+                if (!storageChestInventories.containsKey(pos)
+                        || !storageChestAccountedInventories.containsKey(pos)) return false;
             }
             return true;
         }

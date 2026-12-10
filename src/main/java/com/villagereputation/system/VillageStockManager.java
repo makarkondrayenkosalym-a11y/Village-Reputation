@@ -38,19 +38,35 @@ public final class VillageStockManager {
                 || !village.addStorageChest(pos)) return false;
 
         Map<String, Integer> current = countItems(container);
-        current.forEach(village::addStock);
+        Map<String, Integer> accounted = new HashMap<>();
+        for (Map.Entry<String, Integer> entry : current.entrySet()) {
+            int before = village.stock(entry.getKey());
+            village.addStock(entry.getKey(), entry.getValue());
+            int accepted = Math.max(0, village.stock(entry.getKey()) - before);
+            if (accepted > 0) accounted.put(entry.getKey(), accepted);
+        }
         village.setStorageChestInventory(pos, current);
+        village.setStorageChestAccountedInventory(pos, accounted);
         data.markChanged();
         return true;
     }
 
-    /** Captures a known mod-side inventory change without treating it as a new deposit. */
+    /** Records a worker deposit whose value was already credited to aggregate stock. */
     public static void recordManagedChestChange(VillageSavedData data,
                                                 VillageSavedData.Village village,
                                                 BlockPos pos, Container container) {
         if (data == null || village == null || pos == null || container == null
                 || !village.storageChests().contains(pos)) return;
-        village.setStorageChestInventory(pos, countItems(container));
+        Map<String, Integer> before = village.storageChestInventory(pos);
+        Map<String, Integer> after = countItems(container);
+        Set<String> itemIds = new LinkedHashSet<>(before.keySet());
+        itemIds.addAll(after.keySet());
+        for (String itemId : itemIds) {
+            int delta = after.getOrDefault(itemId, 0) - before.getOrDefault(itemId, 0);
+            if (delta > 0) village.adjustStorageChestAccountedInventory(pos, itemId, delta);
+            else if (delta < 0) village.adjustStorageChestAccountedInventory(pos, itemId, delta);
+        }
+        village.setStorageChestInventory(pos, after);
         data.markChanged();
     }
 
@@ -105,32 +121,54 @@ public final class VillageStockManager {
         }
 
         Map<String, Integer> current = countItems(container);
-        if (!village.hasStorageChestInventory(pos)) {
-            // Migration for already-marked chests: old delivery code usually
-            // counted their contents in SavedData. Record a baseline, but do not
-            // credit the same physical items again.
+        Map<String, Integer> previous = village.storageChestInventory(pos);
+        Map<String, Integer> previousAccounted = village.storageChestAccountedInventory(pos);
+        boolean migration = !village.hasStorageChestInventory(pos)
+                || !village.hasStorageChestAccountedInventory(pos);
+        if (migration) {
+            // Legacy chest snapshots did not distinguish physical from aggregate stock.
+            // Allocate only the remaining aggregate amount to each loaded chest, once.
+            Map<String, Integer> accounted = new HashMap<>();
+            for (Map.Entry<String, Integer> entry : current.entrySet()) {
+                int remainingAggregate = Math.max(0,
+                        village.stock(entry.getKey()) - village.trackedStorageStock(entry.getKey()));
+                int counted = Math.min(entry.getValue(), remainingAggregate);
+                if (counted > 0) accounted.put(entry.getKey(), counted);
+            }
             village.setStorageChestInventory(pos, current);
+            village.setStorageChestAccountedInventory(pos, accounted);
             data.markChanged();
             return true;
         }
 
-        Map<String, Integer> previous = village.storageChestInventory(pos);
         Set<String> itemIds = new LinkedHashSet<>(previous.keySet());
         itemIds.addAll(current.keySet());
         boolean changed = false;
+        Map<String, Integer> accounted = new HashMap<>(previousAccounted);
         for (String itemId : itemIds) {
             int before = previous.getOrDefault(itemId, 0);
             int after = current.getOrDefault(itemId, 0);
-            if (before == after) continue;
-            int adjusted = VillageEconomyPolicy.stockAfterStorageDelta(
-                    village.stock(itemId), before, after);
-            int difference = adjusted - village.stock(itemId);
-            if (difference > 0) village.addStock(itemId, difference);
-            else if (difference < 0) village.removeStock(itemId, -difference);
-            changed = true;
+            int delta = after - before;
+            if (delta > 0) {
+                int stockBefore = village.stock(itemId);
+                village.addStock(itemId, delta);
+                int accepted = Math.max(0, village.stock(itemId) - stockBefore);
+                if (accepted > 0) accounted.merge(itemId, accepted, Integer::sum);
+                changed = true;
+            } else if (delta < 0) {
+                int countedLoss = Math.min(accounted.getOrDefault(itemId, 0), -delta);
+                if (countedLoss > 0) {
+                    village.removeStock(itemId, countedLoss);
+                    int remaining = accounted.getOrDefault(itemId, 0) - countedLoss;
+                    if (remaining <= 0) accounted.remove(itemId);
+                    else accounted.put(itemId, remaining);
+                }
+                changed = true;
+            }
         }
         if (changed || !previous.equals(current)) {
             village.setStorageChestInventory(pos, current);
+            village.setStorageChestAccountedInventory(pos, accounted);
             data.markChanged();
             return true;
         }
@@ -164,7 +202,7 @@ public final class VillageStockManager {
                         || !state.hasProperty(BlockStateProperties.OPEN) || state.getValue(BlockStateProperties.OPEN)
                         || !(level.getBlockEntity(pos) instanceof Container container)) continue;
 
-                int recordedForChest = village.storageChestInventory(pos).getOrDefault(itemId, 0);
+                int recordedForChest = village.storageChestAccountedInventory(pos).getOrDefault(itemId, 0);
                 if (recordedForChest <= 0) continue;
                 for (int slot = 0; slot < container.getContainerSize() && remaining > 0
                         && recordedForChest > 0; slot++) {
@@ -207,6 +245,9 @@ public final class VillageStockManager {
             return false;
         }
         for (BlockPos pos : changedChests) {
+            village.adjustStorageChestAccountedInventory(pos, itemId,
+                    -plan.stream().filter(removal -> removal.chestPos().equals(pos))
+                            .mapToInt(SlotRemoval::amount).sum());
             if (level.getBlockEntity(pos) instanceof Container container) {
                 village.setStorageChestInventory(pos, countItems(container));
             }
