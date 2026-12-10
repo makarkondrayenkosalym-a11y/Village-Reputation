@@ -343,7 +343,9 @@ public final class VillagerJobsManager {
 
             BlockPos current = route.get(index);
             if (!atMineCell(villager, current)) {
-                moveToMineCell(villager, current, 0.78D);
+                if (!moveToMineCell(villager, current, 0.78D)) {
+                    tag.putBoolean(MINE_RETURNING_KEY, true);
+                }
                 return;
             }
 
@@ -603,10 +605,12 @@ public final class VillagerJobsManager {
                 && isSafeNaturalFloor(level, feet.below());
     }
 
-    private static void moveToMineCell(Villager villager, BlockPos destination, double speed) {
-        if (!villager.getNavigation().isDone()) return;
+    private static boolean moveToMineCell(Villager villager, BlockPos destination, double speed) {
+        if (!villager.getNavigation().isDone()) return true;
         var path = villager.getNavigation().createPath(destination, 0);
-        if (path != null && path.canReach()) villager.getNavigation().moveTo(path, speed);
+        if (path == null || !path.canReach()) return false;
+        villager.getNavigation().moveTo(path, speed);
+        return true;
     }
 
     private static boolean digTunnelBlock(ServerLevel level, Villager villager,
@@ -720,6 +724,17 @@ public final class VillagerJobsManager {
         if (!level.hasChunkAt(below) || level.getBlockState(below).is(BlockTags.LOGS)
                 || !isNaturalTreeSoil(level.getBlockState(below))
                 || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
+        // A 2x2 trunk has several ground-level logs. Select only its canonical
+        // north-west root so the same oversized tree is not tried four times.
+        for (Direction direction : HORIZONTAL) {
+            BlockPos neighbor = pos.relative(direction);
+            if (!level.hasChunkAt(neighbor) || !level.getBlockState(neighbor).is(BlockTags.LOGS)) continue;
+            BlockPos neighborFloor = neighbor.below();
+            if (!level.hasChunkAt(neighborFloor)
+                    || !isNaturalTreeSoil(level.getBlockState(neighborFloor))) continue;
+            if (neighbor.getX() < pos.getX()
+                    || neighbor.getX() == pos.getX() && neighbor.getZ() < pos.getZ()) return false;
+        }
         for (int x = -4; x <= 4; x++) {
             for (int y = 0; y <= 15; y++) {
                 for (int z = -4; z <= 4; z++) {
