@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.system.VillageEventManager;
+import com.villagereputation.system.ExpulsionPolicy;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.ClickEvent;
@@ -12,12 +13,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.ChatFormatting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.nbt.CompoundTag;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -59,7 +67,8 @@ public final class VillagerConversation {
             "Расскажешь о своей семье?",
             "Какую музыку ты любишь?",
             "Слышал что-нибудь интересное?",
-            "Расскажи какую-нибудь историю."
+            "Расскажи какую-нибудь историю.",
+            "Можно попросить немного еды?"
     };
 
     public static void open(ServerPlayer player, Villager villager, VillageSavedData.Village village) {
@@ -119,6 +128,7 @@ public final class VillagerConversation {
             case 0, 1, 2, 7, 8, 9, 10, 11 -> ChatFormatting.GREEN;
             case 3, 4 -> ChatFormatting.GOLD;
             case 5 -> ChatFormatting.GRAY;
+            case 12 -> ChatFormatting.GOLD;
             default -> ChatFormatting.RED;
         };
     }
@@ -216,12 +226,19 @@ public final class VillagerConversation {
                 }
             }
             case 4 -> {
-                say(player, villager, "§6Конечно. Посмотрим, что у меня есть.");
-                VillagerPersonality.remember(villager, player.getUUID(), 1);
-                close(player, null);
-                villager.setTradingPlayer(player);
-                villager.openTradingScreen(player, villager.getDisplayName(), villager.getVillagerData().getLevel());
-                return 1;
+                if (!ExpulsionPolicy.canTrade(reputation)) {
+                    say(player, villager, reputation <= 4
+                            ? "§cПосле того, что ты натворил, я не стану иметь с тобой дела. Уходи."
+                            : "§eСначала заслужи немного доверия. Пока я не буду с тобой торговать.");
+                    VillagerPersonality.remember(villager, player.getUUID(), -2);
+                } else {
+                    say(player, villager, "§6Конечно. Посмотрим, что у меня есть.");
+                    VillagerPersonality.remember(villager, player.getUUID(), 1);
+                    close(player, null);
+                    villager.setTradingPlayer(player);
+                    villager.openTradingScreen(player, villager.getDisplayName(), villager.getVillagerData().getLevel());
+                    return 1;
+                }
             }
             case 5 -> {
                 say(player, villager, "§7До встречи. Береги себя.");
@@ -266,6 +283,7 @@ public final class VillagerConversation {
                 if (response == null) response = "Однажды я так долго искал дорогу домой, что встретил рассвет дважды.";
                 say(player, villager, "§b" + response);
             }
+            case 12 -> requestFood(player, villager, village, level, reputation);
             default -> {
                 scheduleNextPrompt(player, now);
                 return 0;
@@ -458,6 +476,83 @@ public final class VillagerConversation {
             if (entity instanceof Villager villager) return villager;
         }
         return null;
+    }
+
+    private static void requestFood(ServerPlayer player, Villager villager,
+                                    VillageSavedData.Village village, ServerLevel level,
+                                    int reputation) {
+        CompoundTag memory = villager.getPersistentData();
+        String cooldownKey = "vr_food_request_day_" + player.getUUID();
+        long day = Math.floorDiv(level.getDayTime(), 24000L);
+        if (memory.contains(cooldownKey) && memory.getLong(cooldownKey) >= day) {
+            say(player, villager, "§7Я уже делился с тобой сегодня. Попроси завтра, если будет чем.");
+            return;
+        }
+        memory.putLong(cooldownKey, day);
+
+        int trust = VillagerPersonality.trust(villager, player.getUUID());
+        int chance = Math.max(10, Math.min(92, 12 + reputation / 2 + trust / 4));
+        if (level.random.nextInt(100) >= chance) {
+            String refusal;
+            if (reputation < 20) {
+                refusal = "Не после всего, что ты сделал. Ищи еду сам.";
+            } else if (reputation < 50) {
+                refusal = level.random.nextBoolean()
+                        ? "Извини, я не настолько тебе доверяю."
+                        : "У меня своя семья, я не могу раздавать наши припасы.";
+            } else {
+                refusal = level.random.nextBoolean()
+                        ? "Сегодня не получится. Самому нужно прокормить семью."
+                        : "Прости, запасов мало. Может, в другой день.";
+            }
+            villager.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.9F);
+            say(player, villager, "§e" + refusal);
+            return;
+        }
+
+        String[] foodIds = {
+                "minecraft:bread", "minecraft:carrot", "minecraft:potato",
+                "minecraft:beetroot", "minecraft:cod", "minecraft:salmon",
+                "minecraft:cooked_cod", "minecraft:cooked_salmon",
+                "minecraft:cooked_beef", "minecraft:cooked_porkchop",
+                "minecraft:cooked_chicken", "minecraft:baked_potato"
+        };
+        List<String> available = new ArrayList<>();
+        for (String itemId : foodIds) {
+            if (village.stock(itemId) > 0) available.add(itemId);
+        }
+        if (available.isEmpty()) {
+            say(player, villager, "§7Я бы помог, но в деревне почти не осталось еды. Нам самим нечего раздавать.");
+            return;
+        }
+
+        String itemId = available.get(level.random.nextInt(available.size()));
+        ResourceLocation itemLocation = ResourceLocation.tryParse(itemId);
+        if (itemLocation == null) {
+            say(player, villager, "§7Не могу сейчас помочь.");
+            return;
+        }
+        Item item = BuiltInRegistries.ITEM.get(itemLocation);
+        if (item == Items.AIR) {
+            say(player, villager, "§7Не могу сейчас помочь.");
+            return;
+        }
+
+        int amount = reputation >= 80 && level.random.nextInt(100) < 40 ? 2 : 1;
+        if (!village.consumeStock(itemId, amount)) amount = 1;
+        if (!village.consumeStock(itemId, amount)) {
+            say(player, villager, "§7Кто-то забрал последние припасы раньше меня. Прости.");
+            return;
+        }
+
+        ItemStack food = new ItemStack(item, amount);
+        if (!player.getInventory().add(food)) player.drop(food, false);
+        VillagerPersonality.remember(villager, player.getUUID(), 2);
+        VillageSavedData.get(level).markChanged();
+        villager.playSound(SoundEvents.VILLAGER_YES, 0.7F, 1.05F);
+        say(player, villager, reputation >= 80
+                ? "§aКонечно. Возьми, у нас есть небольшой запас. Береги себя."
+                : "§aМогу поделиться " + amount + " шт. " + food.getHoverName().getString() + ". Не трать зря.");
     }
 
     private static int personalReputation(Villager villager, ServerPlayer player, int villageReputation) {
