@@ -3,6 +3,7 @@ package com.villagereputation.data;
 import com.villagereputation.config.ModConfig;
 import com.villagereputation.system.VillageEconomyPolicy;
 import com.villagereputation.system.VillageJobPolicy;
+import com.villagereputation.reputation.ReputationScale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -215,7 +216,7 @@ public final class VillageSavedData extends SavedData {
         if (village == null || amount == 0) return village == null ? 50 : village.getReputation(playerId);
         ReputationEntry entry = village.reputation.computeIfAbsent(playerId, ignored -> new ReputationEntry());
         int previousScore = entry.score;
-        entry.score = clamp(entry.score + amount, 0, 100);
+        entry.score = ReputationScale.applyChange(entry.score, amount);
         village.addReputationHistory(playerId, entry.score - previousScore, gameTime);
         if (amount < 0) {
             entry.lastCrimeTick = gameTime;
@@ -1075,12 +1076,16 @@ public final class VillageSavedData extends SavedData {
                 if (!value.hasUUID("player")) continue;
                 TradeUsage usage = new TradeUsage();
                 usage.day = value.getLong("day");
-                usage.count = value.getInt("count");
+                usage.count = Math.max(0, Math.min(5, value.getInt("count")));
                 village.tradeUsage.put(value.getUUID("player"), usage);
             }
 
             CompoundTag stockTag = tag.getCompound("stock");
-            for (String key : stockTag.getAllKeys()) village.stock.put(key, Math.max(0, stockTag.getInt(key)));
+            for (String key : stockTag.getAllKeys()) {
+                int amount = Math.max(0, Math.min(VillageEconomyPolicy.MAX_STOCK_PER_ITEM,
+                        stockTag.getInt(key)));
+                if (amount > 0) village.stock.put(key, amount);
+            }
 
             ListTag relationshipTag = tag.getList("relationships", Tag.TAG_COMPOUND);
             for (int i = 0; i < relationshipTag.size(); i++) {

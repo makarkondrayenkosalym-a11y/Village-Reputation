@@ -56,10 +56,24 @@ public final class VillageRepairManager {
                 data.markChanged();
                 continue;
             }
+            BlockState restoredState = block.defaultBlockState();
+            if (!restoredState.canSurvive(level, entry.pos)) {
+                // A fence/torch without support would immediately pop back off.
+                // Discard the impossible repair rather than spending materials.
+                village.removeRepair(entry);
+                data.markChanged();
+                continue;
+            }
 
-            if (!village.consumeStock(entry.blockId, 1)
+            boolean paidFromStock = village.consumeStock(entry.blockId, 1);
+            if (!paidFromStock
                     && !withdrawFromNearbyContainer(level, data, village, entry.pos, entry.blockId)) continue;
-            level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+            if (!level.setBlock(entry.pos, restoredState, Block.UPDATE_ALL)) {
+                // Preserve the material as shared stock if world placement was cancelled.
+                village.addStock(entry.blockId, 1);
+                data.markChanged();
+                continue;
+            }
             village.removeRepair(entry);
             data.markChanged();
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, entry.pos.getX() + 0.5D,
@@ -106,6 +120,13 @@ public final class VillageRepairManager {
             clearBuilderTarget(builder);
             return false;
         }
+        BlockState restoredState = block.defaultBlockState();
+        if (!restoredState.canSurvive(level, entry.pos)) {
+            village.removeRepair(entry);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
         if (village.stock(entry.blockId) <= 0
                 && !hasItemInMarkedStorage(level, village, entry.blockId)) {
             clearBuilderTarget(builder);
@@ -137,7 +158,14 @@ public final class VillageRepairManager {
             clearBuilderTarget(builder);
             return false;
         }
-        level.setBlock(entry.pos, block.defaultBlockState(), Block.UPDATE_ALL);
+        if (!level.setBlock(entry.pos, restoredState, Block.UPDATE_ALL)) {
+            // If a placement hook rejects the block after the item was withdrawn,
+            // move that item into the shared stock instead of losing it.
+            village.addStock(entry.blockId, 1);
+            data.markChanged();
+            clearBuilderTarget(builder);
+            return false;
+        }
         village.removeRepair(entry);
         data.markChanged();
         clearBuilderTarget(builder);

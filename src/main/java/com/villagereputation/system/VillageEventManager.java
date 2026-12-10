@@ -167,7 +167,7 @@ public final class VillageEventManager {
 
     private static int choose(ServerPlayer player, String id, boolean accept) {
         var tag = player.getPersistentData();
-        if (!id.equals(tag.getString(PENDING)) || player.serverLevel().getGameTime()
+        if (!id.equals(tag.getString(PENDING)) || player.getServer().overworld().getGameTime()
                 > tag.getLong("vr_event_pending_until")) {
             clearPending(tag);
             player.sendSystemMessage(Component.literal("§7Это предложение уже недействительно."));
@@ -872,7 +872,17 @@ public final class VillageEventManager {
         if (List.of("lost_villager", "traveler", "missing_trader", "caravan").contains(type)
                 && tag.hasUUID("vr_event_target")) {
             Entity target = level.getEntity(tag.getUUID("vr_event_target"));
-            if (target != null && target.isAlive()) target.discard();
+            if (target instanceof Villager temporaryResident && temporaryResident.isAlive()) {
+                VillageSavedData data = VillageSavedData.get(level);
+                VillageSavedData.Village registeredVillage = data.villageForVillager(temporaryResident);
+                if (registeredVillage != null) {
+                    data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                            temporaryResident.getUUID(), registeredVillage.id());
+                }
+                temporaryResident.discard();
+            } else if (target != null && target.isAlive()) {
+                target.discard();
+            }
         }
         if ("raid".equals(type)) {
             String eventId = tag.getString(ACTIVE);

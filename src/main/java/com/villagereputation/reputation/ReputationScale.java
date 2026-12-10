@@ -10,6 +10,13 @@ public final class ReputationScale {
             3.00D, 2.50D, 2.00D, 1.50D, 1.20D, 1.00D, 0.95D, 0.85D, 0.70D, 0.55D, 0.25D
     };
 
+    /** Applies a signed change without allowing integer overflow before clamping. */
+    public static int applyChange(int reputation, int requestedChange) {
+        long current = Math.max(0L, Math.min(100L, reputation));
+        long result = current + (long) requestedChange;
+        return (int) Math.max(0L, Math.min(100L, result));
+    }
+
     public static double priceMultiplier(int reputation) {
         int score = Math.max(0, Math.min(100, reputation));
         for (int i = 0; i < REPUTATION_POINTS.length - 1; i++) {

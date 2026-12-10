@@ -200,20 +200,46 @@ public final class VillageTradeManager {
                                      WanderingTrader trader, VillageSavedData.Village destination) {
         CompoundTag tag = trader.getPersistentData();
         CompoundTag cargo = tag.getCompound(CARGO_KEY);
+        String sourceId = tag.getString("vr_trade_source_village");
+        VillageSavedData.Village source = data.getVillage(sourceId);
         List<String> delivered = new ArrayList<>();
+        List<String> returned = new ArrayList<>();
         for (String itemId : cargo.getAllKeys()) {
             int amount = cargo.getInt(itemId);
             if (amount <= 0) continue;
+
+            int before = destination.stock(itemId);
             destination.addStock(itemId, amount);
-            delivered.add(displayName(itemId) + " ×" + amount);
+            int accepted = Math.max(0, destination.stock(itemId) - before);
+            if (accepted > 0) delivered.add(displayName(itemId) + " ×" + accepted);
+
+            int overflow = amount - accepted;
+            if (overflow > 0 && source != null
+                    && source.dimension().equals(level.dimension().location().toString())) {
+                int sourceBefore = source.stock(itemId);
+                source.addStock(itemId, overflow);
+                int returnedToSource = Math.max(0, source.stock(itemId) - sourceBefore);
+                if (returnedToSource > 0) {
+                    returned.add(displayName(itemId) + " ×" + returnedToSource);
+                }
+                overflow -= returnedToSource;
+            }
+            if (overflow > 0) {
+                ResourceLocation itemIdResource = ResourceLocation.tryParse(itemId);
+                Item item = itemIdResource == null ? Items.AIR : BuiltInRegistries.ITEM.get(itemIdResource);
+                if (item != Items.AIR) {
+                    level.addFreshEntity(new ItemEntity(level, trader.getX(), trader.getY() + 0.5D,
+                            trader.getZ(), new ItemStack(item, overflow)));
+                }
+            }
         }
 
-        String sourceId = tag.getString("vr_trade_source_village");
-        VillageSavedData.Village source = data.getVillage(sourceId);
-        String cargoText = String.join(", ", delivered);
+        String cargoText = delivered.isEmpty() ? "нет свободного места" : String.join(", ", delivered);
         data.addNews(destination, "Караван прибыл и доставил товары: " + cargoText);
         if (source != null) {
-            data.addNews(source, "Караван успешно доставил груз в соседнее поселение");
+            data.addNews(source, returned.isEmpty()
+                    ? "Караван успешно доставил груз в соседнее поселение"
+                    : "Из-за заполненного склада часть груза вернулась: " + String.join(", ", returned));
             clearActiveRoute(source, trader);
         }
         data.markChanged();
