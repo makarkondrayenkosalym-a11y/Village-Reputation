@@ -361,7 +361,9 @@ public final class VillageExpansionManager {
         if (level == null || data == null || village == null || builder == null
                 || !village.hasHouseBuild()) return false;
         UUID assignedBuilder = village.houseBuildBuilder();
-        if (assignedBuilder == null) {
+        if (assignedBuilder == null || level.getEntity(assignedBuilder) == null) {
+            // The previous builder may have died or unloaded with its chunk.
+            // Let the first loaded builder claim the persistent job again.
             village.setHouseBuildBuilder(builder.getUUID());
             data.markChanged();
         } else if (!assignedBuilder.equals(builder.getUUID())) {
