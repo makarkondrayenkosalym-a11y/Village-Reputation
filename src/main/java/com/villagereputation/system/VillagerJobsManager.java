@@ -301,32 +301,38 @@ public final class VillagerJobsManager {
 
             int index = Math.max(0, Math.min(route.size() - 1, tag.getInt(MINE_INDEX_KEY)));
             if (tag.getBoolean(MINE_RETURNING_KEY)) {
-                if (index == 0 && atMineCell(villager, route.get(0))) {
+                if (!atMineCell(villager, route.get(index))) {
+                    if (!villager.getNavigation().isDone()) return;
+                    moveToMineCell(villager, route.get(index), 0.82D);
+                    if (!villager.getNavigation().isDone()) return;
+                    if (!atMineCell(villager, route.get(index))) {
+                        // If the current return waypoint became unreachable,
+                        // skip to the nearest earlier waypoint that still has
+                        // a valid path. The mine itself is never deleted.
+                        for (int candidate = index - 1; candidate >= 0; candidate--) {
+                            BlockPos destination = route.get(candidate);
+                            if (!isWalkableMineCell(level, destination)) continue;
+                            var path = villager.getNavigation().createPath(destination, 0);
+                            if (path == null || !path.canReach()) continue;
+                            tag.putInt(MINE_INDEX_KEY, candidate);
+                            villager.getNavigation().moveTo(path, 0.82D);
+                            return;
+                        }
+                        return;
+                    }
+                }
+                if (index == 0) {
                     finishMineTrip(level, data, village, villager, cargo);
                     return;
                 }
-                if (index == 0) {
-                    moveToMineCell(villager, route.get(0), 0.82D);
-                    return;
-                }
-
-                // Retrace the already-cleared steps. If a route cell became
-                // unavailable, try the next reachable step closer to the surface.
-                boolean moving = false;
-                for (int candidate = index - 1; candidate >= 0; candidate--) {
-                    BlockPos destination = route.get(candidate);
-                    if (!isWalkableMineCell(level, destination)) continue;
-                    var path = villager.getNavigation().createPath(destination, 0);
-                    if (path == null || !path.canReach()) continue;
-                    tag.putInt(MINE_INDEX_KEY, candidate);
+                // The worker has reached this stair. Next tick it will walk
+                // one more step upward; never advance the saved index mid-path.
+                BlockPos destination = route.get(index - 1);
+                if (!isWalkableMineCell(level, destination)) return;
+                var path = villager.getNavigation().createPath(destination, 0);
+                if (path != null && path.canReach()) {
+                    tag.putInt(MINE_INDEX_KEY, index - 1);
                     villager.getNavigation().moveTo(path, 0.82D);
-                    moving = true;
-                    break;
-                }
-                if (!moving) {
-                    // Do not discard the saved route or cargo when navigation
-                    // temporarily cannot find a path; retry on the next work tick.
-                    villager.getNavigation().stop();
                 }
                 return;
             }
@@ -684,27 +690,47 @@ public final class VillagerJobsManager {
 
     private static boolean isMineable(ServerLevel level, BlockPos pos, BlockState state) {
         if (state.isAir() || level.getBlockEntity(pos) != null
+                || !level.getFluidState(pos).isEmpty()
                 || state.getDestroySpeed(level, pos) <= 0.0F) return false;
         var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (id == null || !"minecraft".equals(id.getNamespace())) return false;
         String path = id.getPath();
-        return STONE_BLOCKS.contains(path) || path.endsWith("_ore");
+        return state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || STONE_BLOCKS.contains(path) || path.endsWith("_ore");
     }
 
     private static boolean isTreeRoot(ServerLevel level, BlockPos pos, BlockState state) {
-        if (!state.is(BlockTags.LOGS) || level.getBlockEntity(pos) != null) return false;
+        if (!state.is(BlockTags.LOGS) || level.getBlockEntity(pos) != null
+                || !isTreeHarvestRegionLoaded(level, pos)) return false;
         BlockPos below = pos.below();
         if (!level.hasChunkAt(below) || level.getBlockState(below).is(BlockTags.LOGS)
+                || !isNaturalTreeSoil(level.getBlockState(below))
                 || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
-        for (int x = -3; x <= 3; x++) {
-            for (int y = 0; y <= 8; y++) {
-                for (int z = -3; z <= 3; z++) {
+        for (int x = -4; x <= 4; x++) {
+            for (int y = 0; y <= 15; y++) {
+                for (int z = -4; z <= 4; z++) {
                     BlockPos leaf = pos.offset(x, y, z);
                     if (level.hasChunkAt(leaf) && level.getBlockState(leaf).is(BlockTags.LEAVES)) return true;
                 }
             }
         }
         return false;
+    }
+
+    private static boolean isNaturalTreeSoil(BlockState state) {
+        return state.is(BlockTags.DIRT) || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.MUD) || state.is(Blocks.CLAY);
+    }
+
+    /** Do not fell only half a tree because its canopy crosses an unloaded chunk. */
+    private static boolean isTreeHarvestRegionLoaded(ServerLevel level, BlockPos root) {
+        for (int dx : new int[]{-4, 4}) {
+            for (int dz : new int[]{-4, 4}) {
+                if (!level.hasChunkAt(root.offset(dx, 0, dz))
+                        || !level.hasChunkAt(root.offset(dx, 15, dz))) return false;
+            }
+        }
+        return true;
     }
 
     private static boolean mineBlock(ServerLevel level, Villager villager,
@@ -716,17 +742,22 @@ public final class VillagerJobsManager {
         if (drops.isEmpty() || !canFit(cargo, drops)) return false;
         if (!level.destroyBlock(pos, false, villager)) return false;
         addDrops(cargo, drops);
+        villager.swing(InteractionHand.MAIN_HAND);
+        level.levelEvent(2001, pos, Block.getId(state));
         return true;
     }
 
     private static boolean chopTree(ServerLevel level, Villager villager,
                                     BlockPos root, SimpleContainer cargo) {
-        if (!isTreeRoot(level, root, level.getBlockState(root))) return false;
+        if (!isTreeRoot(level, root, level.getBlockState(root))
+                || !isTreeHarvestRegionLoaded(level, root)) return false;
         List<BlockPos> logs = collectTreeLogs(level, root);
-        if (logs.size() < 2 || logs.size() > MAX_TREE_LOGS) return false;
-        List<BlockPos> leaves = collectNearbyLeaves(level, logs, root);
-        if (leaves.size() > MAX_TREE_LEAVES) return false;
+        if (!VillageJobPolicy.isHarvestableTree(logs.size())) return false;
 
+        // Fell the connected trunk and branches. Harvest only a small sample of
+        // leaves for vanilla sapling/fruit loot; the remaining canopy decays
+        // naturally instead of overflowing the worker's nine-slot pack.
+        List<BlockPos> leaves = collectNearbyLeaves(level, logs, root);
         List<ItemStack> drops = new ArrayList<>();
         ItemStack axe = villager.getMainHandItem();
         for (BlockPos pos : logs) {
@@ -737,13 +768,56 @@ public final class VillagerJobsManager {
             BlockState state = level.getBlockState(pos);
             drops.addAll(Block.getDrops(state, level, pos, level.getBlockEntity(pos), villager, ItemStack.EMPTY));
         }
+
+        boolean hasSapling = drops.stream().anyMatch(VillagerJobsManager::isSaplingDrop);
+        if (!hasSapling && level.random.nextInt(3) == 0) {
+            Item sapling = saplingForLog(level.getBlockState(root));
+            if (sapling != Items.AIR) drops.add(new ItemStack(sapling));
+        }
         if (drops.isEmpty() || !canFit(cargo, drops)) return false;
 
-        // Only bounded trees are touched; an oversized tree is left completely intact.
-        for (BlockPos pos : leaves) level.destroyBlock(pos, false, villager);
-        for (BlockPos pos : logs) level.destroyBlock(pos, false, villager);
+        // Validate every log again before changing the world. Leaves not in the
+        // sample are intentionally left for vanilla leaf decay and sapling drops.
+        for (BlockPos pos : logs) {
+            if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LOGS)
+                    || level.getBlockEntity(pos) != null) return false;
+        }
+        for (BlockPos pos : leaves) {
+            if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LEAVES)) return false;
+        }
+        for (BlockPos pos : leaves) {
+            BlockState state = level.getBlockState(pos);
+            level.destroyBlock(pos, false, villager);
+            level.levelEvent(2001, pos, Block.getId(state));
+        }
+        for (BlockPos pos : logs) {
+            BlockState state = level.getBlockState(pos);
+            level.destroyBlock(pos, false, villager);
+            level.levelEvent(2001, pos, Block.getId(state));
+        }
         addDrops(cargo, drops);
+        villager.swing(InteractionHand.MAIN_HAND);
         return true;
+    }
+
+    private static boolean isSaplingDrop(ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() instanceof BlockItem blockItem
+                && blockItem.getBlock().defaultBlockState().is(BlockTags.SAPLINGS);
+    }
+
+    private static Item saplingForLog(BlockState log) {
+        var id = BuiltInRegistries.BLOCK.getKey(log.getBlock());
+        if (id == null || !"minecraft".equals(id.getNamespace())) return Items.AIR;
+        String name = id.getPath().replace("stripped_", "");
+        if (name.contains("mangrove")) return Items.MANGROVE_PROPAGULE;
+        if (name.contains("cherry")) return Items.CHERRY_SAPLING;
+        if (name.contains("dark_oak")) return Items.DARK_OAK_SAPLING;
+        if (name.contains("acacia")) return Items.ACACIA_SAPLING;
+        if (name.contains("jungle")) return Items.JUNGLE_SAPLING;
+        if (name.contains("birch")) return Items.BIRCH_SAPLING;
+        if (name.contains("spruce")) return Items.SPRUCE_SAPLING;
+        if (name.contains("oak")) return Items.OAK_SAPLING;
+        return Items.AIR;
     }
 
     private static List<BlockPos> collectTreeLogs(ServerLevel level, BlockPos root) {
@@ -770,9 +844,9 @@ public final class VillagerJobsManager {
 
     private static List<BlockPos> collectNearbyLeaves(ServerLevel level, List<BlockPos> logs, BlockPos root) {
         List<BlockPos> leaves = new ArrayList<>();
-        for (int x = -4; x <= 4 && leaves.size() <= MAX_TREE_LEAVES; x++) {
-            for (int y = 0; y <= 9 && leaves.size() <= MAX_TREE_LEAVES; y++) {
-                for (int z = -4; z <= 4 && leaves.size() <= MAX_TREE_LEAVES; z++) {
+        for (int x = -4; x <= 4 && leaves.size() < MAX_TREE_LEAF_SAMPLES; x++) {
+            for (int y = 0; y <= 15 && leaves.size() < MAX_TREE_LEAF_SAMPLES; y++) {
+                for (int z = -4; z <= 4 && leaves.size() < MAX_TREE_LEAF_SAMPLES; z++) {
                     BlockPos pos = root.offset(x, y, z);
                     if (!level.hasChunkAt(pos) || !level.getBlockState(pos).is(BlockTags.LEAVES)) continue;
                     boolean nearTrunk = false;
@@ -782,7 +856,7 @@ public final class VillagerJobsManager {
                             break;
                         }
                     }
-                    if (nearTrunk) leaves.add(pos);
+                    if (nearTrunk) leaves.add(pos.immutable());
                 }
             }
         }
