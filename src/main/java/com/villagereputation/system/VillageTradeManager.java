@@ -60,11 +60,10 @@ public final class VillageTradeManager {
                 || !source.dimension().equals(level.dimension().location().toString())
                 || source.lastTradeDay() >= Math.floorDiv(level.getDayTime(), 24000L)
                 || !level.hasChunkAt(source.center())) return;
-        if (!source.activeCaravanId().isBlank()) {
-            if (level.getGameTime() < source.activeCaravanExpires()) return;
-            source.setActiveCaravan("", -1L);
-            data.markChanged();
-        }
+        // The trader may be in an unloaded chunk. Its expiry is resolved by tickCaravan
+        // when the entity is loaded again; clearing this ID here could dispatch a
+        // duplicate shipment while the original trader still exists off-screen.
+        if (VillageTradePolicy.hasActiveCaravan(source.activeCaravanId())) return;
         if (hasActiveCaravan(level, source.id(), source.center())) return;
 
         VillageSavedData.Village destination = data.villages().stream()
