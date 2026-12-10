@@ -155,6 +155,9 @@ public final class VillagerJobsManager {
             }
         }
         if (VillageJobPolicy.BUILDER.equals(role)) {
+            if (VillageExpansionManager.processHouseBuild(level, data, village, villager, workTime)) {
+                return;
+            }
             if (workTime && data.restorationEnabled()) {
                 VillageRepairManager.processForBuilder(level, data, village, villager);
             } else {

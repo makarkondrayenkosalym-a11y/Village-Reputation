@@ -2234,6 +2234,7 @@ public final class VillageSystems {
             if (village != null) {
                 if (villagerKilled) {
                     Villager deceased = (Villager) victim;
+                    if (village.releaseHouseBuildBuilder(deceased.getUUID())) data.markChanged();
                     VillagerJobsManager.dropCargoOnDeath(level, deceased);
                     level.sendParticles(ParticleTypes.SOUL, deceased.getX(), deceased.getY() + 0.6D,
                             deceased.getZ(), 8, 0.35D, 0.35D, 0.35D, 0.015D);
