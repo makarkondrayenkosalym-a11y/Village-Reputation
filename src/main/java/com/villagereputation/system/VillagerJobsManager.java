@@ -133,12 +133,15 @@ public final class VillagerJobsManager {
         if (!tag.getBoolean("vr_job_appearance") || villager.tickCount % 200 == 0) {
             applyAppearance(villager, role);
         }
-        if (VillagerConversation.isLocked(villager)) {
-            tag.remove("vr_job_repair_active");
-            return;
-        }
-
         boolean workTime = VillageJobPolicy.isWorkTime(level.getDayTime());
+        if (VillagerConversation.isLocked(villager)) {
+            if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(role, level.getDayTime())) {
+                VillagerConversation.interruptForWork(villager);
+            } else {
+                tag.remove("vr_job_repair_active");
+                return;
+            }
+        }
         if (VillageJobPolicy.BUILDER.equals(role)) {
             if (workTime && data.restorationEnabled()) {
                 VillageRepairManager.processForBuilder(level, data, village, villager);
@@ -269,7 +272,11 @@ public final class VillagerJobsManager {
         villager.setVillagerData(villager.getVillagerData().setProfession(profile.skinProfession()));
         CompoundTag tag = villager.getPersistentData();
         if (villager.getMainHandItem().isEmpty() || tag.getBoolean("vr_job_tool_owned")) {
-            villager.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(profile.tool()));
+            ItemStack tool = new ItemStack(profile.tool());
+            CompoundTag toolTag = tool.getOrCreateTag();
+            toolTag.putBoolean("Unbreakable", true);
+            toolTag.putInt("HideFlags", toolTag.getInt("HideFlags") | 4);
+            villager.setItemSlot(EquipmentSlot.MAINHAND, tool);
             tag.putBoolean("vr_job_tool_owned", true);
         }
         villager.setCustomName(Component.literal(
