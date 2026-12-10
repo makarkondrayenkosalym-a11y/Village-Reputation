@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +57,6 @@ public final class VillagerJobsManager {
     private static final int MAX_TREE_LEAF_SAMPLES = 8;
     private static final int MINE_MIN_DEPTH = VillageJobPolicy.MINER_MIN_DEPTH;
     private static final int MINE_MAX_DEPTH = VillageJobPolicy.MINER_MAX_DEPTH;
-    private static final int MINE_SITE_MIN_RADIUS = VillageJobPolicy.MINER_SITE_MIN_RADIUS;
     private static final int MINE_SITE_MAX_RADIUS = VillageJobPolicy.MINER_SITE_MAX_RADIUS;
     private static final int MINE_SEARCH_INTERVAL = 200;
     private static final String MINE_ACTIVE_KEY = "vr_miner_active";
@@ -308,12 +308,6 @@ public final class VillagerJobsManager {
     }
 
     /**
-     * Miners create a shallow, stepped mine instead of teleporting through solid
-     * terrain. Each step is one block lower, has two blocks of headroom and keeps
-     * a solid natural floor. The route is stored on the villager so it survives
-     * chunk unloads and can always be retraced in reverse.
-     */
-    /**
      * A miner keeps a persistent mine entrance and extends its horizontal gallery
      * over several trips. The saved route is retraced in reverse for every delivery;
      * no new chunks are forced to load.
@@ -543,7 +537,7 @@ public final class VillagerJobsManager {
             if ((cursor.getX() >> 4) != (origin.getX() >> 4)
                     || (cursor.getZ() >> 4) != (origin.getZ() >> 4)
                     || !isSafeTunnelStep(level, cursor)
-                    || nearVillagePoi(level, cursor, 8)) return null;
+                    || nearVillagePoi(level, cursor, 12)) return null;
 
             BlockPos upper = cursor.above();
             BlockState lowerState = level.getBlockState(cursor);
@@ -875,7 +869,8 @@ public final class VillagerJobsManager {
     }
 
     private static boolean isInsideMineFace(BlockPos face, BlockPos pos) {
-        return pos.getY() >= face.getY() && pos.getY() <= face.getY() + 1
+        return sameChunk(face, pos)
+                && pos.getY() >= face.getY() && pos.getY() <= face.getY() + 1
                 && Math.abs(pos.getX() - face.getX()) <= 1
                 && Math.abs(pos.getZ() - face.getZ()) <= 1;
     }
