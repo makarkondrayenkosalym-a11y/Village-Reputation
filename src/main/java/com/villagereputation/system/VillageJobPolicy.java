@@ -8,7 +8,15 @@ public final class VillageJobPolicy {
     public static final String FORESTER = "forester";
     public static final String BUILDER = "builder";
     public static final int MINER_MIN_DEPTH = 4;
-    public static final int MINER_MAX_DEPTH = 7;
+    public static final int MINER_MAX_DEPTH = 10;
+    public static final int MINER_SITE_MIN_RADIUS = 44;
+    public static final int MINER_SITE_MAX_RADIUS = 72;
+    public static final int MINER_MAX_GALLERY_STEPS = 24;
+    public static final int MINER_MAX_ROUTE_CELLS =
+            MINER_MAX_DEPTH + MINER_MAX_GALLERY_STEPS + 1;
+    public static final int MINER_MAX_BLOCKS_PER_TRIP = 8;
+    public static final int MINER_TORCH_INTERVAL = 4;
+    public static final int MINER_MAX_ORE_VEIN_BLOCKS = 8;
     public static final int MINER_MIN_SOIL_BLOCKS = 2;
     public static final int MINER_MIN_STONE_BLOCKS = 1;
     public static final int MINER_MAX_EMPTY_STEPS = 1;
@@ -37,6 +45,22 @@ public final class VillageJobPolicy {
     /** Oversized connected log structures are left intact rather than partially felled. */
     public static boolean isHarvestableTree(int logCount) {
         return logCount >= MIN_TREE_LOGS && logCount <= MAX_TREE_LOGS;
+    }
+
+    /** A mine site must be outside the dense residential/POI ring. */
+    public static boolean isMineSiteFarEnough(int distanceSquared) {
+        return distanceSquared >= MINER_SITE_MIN_RADIUS * MINER_SITE_MIN_RADIUS;
+    }
+
+    /** Light the shaft every few cells and at its working face. */
+    public static boolean shouldPlaceMineTorch(int routeIndex, int routeSize) {
+        return routeIndex > 0 && routeSize > 1
+                && (routeIndex % MINER_TORCH_INTERVAL == 0 || routeIndex == routeSize - 1);
+    }
+
+    /** Keep each trip finite so miners regularly return to deposit their cargo. */
+    public static boolean shouldEndMineTrip(int minedBlocks) {
+        return minedBlocks >= MINER_MAX_BLOCKS_PER_TRIP;
     }
 
     /** Miners and foresters keep their attention on work during their scheduled shifts. */
