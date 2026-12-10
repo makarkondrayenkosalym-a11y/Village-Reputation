@@ -116,7 +116,7 @@ class VillageEconomyPolicyTest {
         assertEquals(6, VillageEconomyPolicy.virtualStockAvailable(10, 4));
         assertEquals(0, VillageEconomyPolicy.virtualStockAvailable(5, 9));
         assertEquals(0, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 5));
-        assertEquals(4, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 8));
+        assertEquals(2, VillageEconomyPolicy.storageWithdrawalRequired(10, 4, 8));
         assertEquals(3, VillageEconomyPolicy.storageWithdrawalRequired(10, 20, 3));
         assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(4, 2, 5));
         assertEquals(-1, VillageEconomyPolicy.storageWithdrawalRequired(10, 10, 0));
