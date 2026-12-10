@@ -24,6 +24,9 @@ import java.util.*;
 public final class VillageSavedData extends SavedData {
     private static final String DATA_NAME = "village_reputation";
     private final Map<String, Village> villages = new LinkedHashMap<>();
+    private final Map<String, PendingEventEntityCleanup> pendingEventEntityCleanups = new LinkedHashMap<>();
+    private final Map<String, PendingEventRaidCleanup> pendingEventRaidCleanups = new LinkedHashMap<>();
+    private final Map<String, PendingEventBlockCleanup> pendingEventBlockCleanups = new LinkedHashMap<>();
     private boolean guardsEnabled = true;
     private boolean eventsEnabled = true;
     private boolean restorationEnabled = true;
@@ -44,6 +47,101 @@ public final class VillageSavedData extends SavedData {
 
     public Collection<Village> villages() {
         return Collections.unmodifiableCollection(villages.values());
+    }
+
+    public record PendingEventEntityCleanup(UUID entityId, String dimension, String action,
+                                            long expiresAt) {}
+    public record PendingEventRaidCleanup(String eventId, String dimension, long expiresAt) {}
+    public record PendingEventBlockCleanup(BlockPos pos, String dimension, String action,
+                                           long expiresAt) {}
+
+    private static String cleanupKey(String dimension, String id) {
+        return (dimension == null ? "" : dimension) + "|" + (id == null ? "" : id);
+    }
+
+    public void queueEventEntityCleanup(UUID entityId, String dimension, String action, long expiresAt) {
+        if (entityId == null || dimension == null || dimension.isBlank()
+                || action == null || action.isBlank()) return;
+        String key = cleanupKey(dimension, entityId.toString());
+        pendingEventEntityCleanups.put(key,
+                new PendingEventEntityCleanup(entityId, dimension, action, expiresAt));
+        while (pendingEventEntityCleanups.size() > 2048) {
+            pendingEventEntityCleanups.remove(pendingEventEntityCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Takes an exact UUID cleanup marker once; old markers expire without loading their chunks. */
+    public String takeEventEntityCleanup(UUID entityId, String dimension, long now) {
+        if (entityId == null || dimension == null) return "";
+        String key = cleanupKey(dimension, entityId.toString());
+        PendingEventEntityCleanup cleanup = pendingEventEntityCleanups.get(key);
+        if (cleanup == null) return "";
+        pendingEventEntityCleanups.remove(key);
+        setDirty();
+        return cleanup.expiresAt() > 0L && now > cleanup.expiresAt() ? "" : cleanup.action();
+    }
+
+    public void queueEventRaidCleanup(String eventId, String dimension, long expiresAt) {
+        if (eventId == null || eventId.isBlank() || dimension == null || dimension.isBlank()) return;
+        String key = cleanupKey(dimension, eventId);
+        pendingEventRaidCleanups.put(key, new PendingEventRaidCleanup(eventId, dimension, expiresAt));
+        while (pendingEventRaidCleanups.size() > 512) {
+            pendingEventRaidCleanups.remove(pendingEventRaidCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Raid markers remain active until expiry because several pillagers may load at different times. */
+    public boolean hasEventRaidCleanup(String eventId, String dimension, long now) {
+        if (eventId == null || eventId.isBlank() || dimension == null) return false;
+        String key = cleanupKey(dimension, eventId);
+        PendingEventRaidCleanup cleanup = pendingEventRaidCleanups.get(key);
+        if (cleanup == null) return false;
+        if (cleanup.expiresAt() > 0L && now > cleanup.expiresAt()) {
+            pendingEventRaidCleanups.remove(key);
+            setDirty();
+            return false;
+        }
+        return true;
+    }
+
+    public void queueEventBlockCleanup(BlockPos pos, String dimension, String action, long expiresAt) {
+        if (pos == null || dimension == null || dimension.isBlank()
+                || action == null || action.isBlank()) return;
+        String key = cleanupKey(dimension, Long.toString(pos.asLong()));
+        pendingEventBlockCleanups.put(key,
+                new PendingEventBlockCleanup(pos.immutable(), dimension, action, expiresAt));
+        while (pendingEventBlockCleanups.size() > 512) {
+            pendingEventBlockCleanups.remove(pendingEventBlockCleanups.keySet().iterator().next());
+        }
+        setDirty();
+    }
+
+    /** Returns and removes matching chunk markers, dropping expired markers as well. */
+    public List<PendingEventBlockCleanup> takeEventBlockCleanupsForChunk(
+            String dimension, int chunkX, int chunkZ, long now) {
+        if (dimension == null) return List.of();
+        List<PendingEventBlockCleanup> result = new ArrayList<>();
+        var iterator = pendingEventBlockCleanups.entrySet().iterator();
+        boolean changed = false;
+        while (iterator.hasNext()) {
+            PendingEventBlockCleanup cleanup = iterator.next().getValue();
+            boolean expired = cleanup.expiresAt() > 0L && now > cleanup.expiresAt();
+            boolean inChunk = dimension.equals(cleanup.dimension())
+                    && (cleanup.pos().getX() >> 4) == chunkX
+                    && (cleanup.pos().getZ() >> 4) == chunkZ;
+            if (expired) {
+                iterator.remove();
+                changed = true;
+            } else if (inChunk) {
+                result.add(cleanup);
+                iterator.remove();
+                changed = true;
+            }
+        }
+        if (changed) setDirty();
+        return List.copyOf(result);
     }
 
     /**
@@ -297,6 +395,38 @@ public final class VillageSavedData extends SavedData {
         ListTag villageList = new ListTag();
         for (Village village : villages.values()) villageList.add(village.save());
         tag.put("villages", villageList);
+
+        ListTag entityCleanupTag = new ListTag();
+        for (PendingEventEntityCleanup cleanup : pendingEventEntityCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("entity", cleanup.entityId());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putString("action", cleanup.action());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            entityCleanupTag.add(entry);
+        }
+        tag.put("pendingEventEntityCleanups", entityCleanupTag);
+
+        ListTag raidCleanupTag = new ListTag();
+        for (PendingEventRaidCleanup cleanup : pendingEventRaidCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("event", cleanup.eventId());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            raidCleanupTag.add(entry);
+        }
+        tag.put("pendingEventRaidCleanups", raidCleanupTag);
+
+        ListTag blockCleanupTag = new ListTag();
+        for (PendingEventBlockCleanup cleanup : pendingEventBlockCleanups.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putLong("pos", cleanup.pos().asLong());
+            entry.putString("dimension", cleanup.dimension());
+            entry.putString("action", cleanup.action());
+            entry.putLong("expiresAt", cleanup.expiresAt());
+            blockCleanupTag.add(entry);
+        }
+        tag.put("pendingEventBlockCleanups", blockCleanupTag);
         return tag;
     }
 
@@ -311,6 +441,41 @@ public final class VillageSavedData extends SavedData {
         for (int i = 0; i < villageList.size(); i++) {
             Village village = Village.load(villageList.getCompound(i));
             data.villages.put(village.id, village);
+        }
+
+        ListTag entityCleanupTag = tag.getList("pendingEventEntityCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < entityCleanupTag.size() && data.pendingEventEntityCleanups.size() < 2048; i++) {
+            CompoundTag entry = entityCleanupTag.getCompound(i);
+            if (!entry.hasUUID("entity")) continue;
+            String dimension = entry.getString("dimension");
+            String action = entry.getString("action");
+            if (dimension.isBlank() || action.isBlank()) continue;
+            PendingEventEntityCleanup cleanup = new PendingEventEntityCleanup(
+                    entry.getUUID("entity"), dimension, action, entry.getLong("expiresAt"));
+            data.pendingEventEntityCleanups.put(cleanupKey(dimension, cleanup.entityId().toString()), cleanup);
+        }
+
+        ListTag raidCleanupTag = tag.getList("pendingEventRaidCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < raidCleanupTag.size() && data.pendingEventRaidCleanups.size() < 512; i++) {
+            CompoundTag entry = raidCleanupTag.getCompound(i);
+            String eventId = entry.getString("event");
+            String dimension = entry.getString("dimension");
+            if (eventId.isBlank() || dimension.isBlank()) continue;
+            PendingEventRaidCleanup cleanup = new PendingEventRaidCleanup(
+                    eventId, dimension, entry.getLong("expiresAt"));
+            data.pendingEventRaidCleanups.put(cleanupKey(dimension, eventId), cleanup);
+        }
+
+        ListTag blockCleanupTag = tag.getList("pendingEventBlockCleanups", Tag.TAG_COMPOUND);
+        for (int i = 0; i < blockCleanupTag.size() && data.pendingEventBlockCleanups.size() < 512; i++) {
+            CompoundTag entry = blockCleanupTag.getCompound(i);
+            String dimension = entry.getString("dimension");
+            String action = entry.getString("action");
+            if (dimension.isBlank() || action.isBlank()) continue;
+            BlockPos pos = BlockPos.of(entry.getLong("pos"));
+            PendingEventBlockCleanup cleanup = new PendingEventBlockCleanup(
+                    pos, dimension, action, entry.getLong("expiresAt"));
+            data.pendingEventBlockCleanups.put(cleanupKey(dimension, Long.toString(pos.asLong())), cleanup);
         }
         return data;
     }
