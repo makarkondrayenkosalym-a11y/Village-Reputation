@@ -21,6 +21,8 @@ import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.phys.AABB;
 
+import java.util.Comparator;
+
 /**
  * Handles queued repairs independently from the event coordinator.
  * All searches are chunk-safe and all material sources are scoped to one village.

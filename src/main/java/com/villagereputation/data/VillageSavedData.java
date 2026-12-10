@@ -2,6 +2,7 @@ package com.villagereputation.data;
 
 import com.villagereputation.config.ModConfig;
 import com.villagereputation.system.VillageEconomyPolicy;
+import com.villagereputation.system.VillageJobPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
