@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.system.VillageEventManager;
 import com.villagereputation.system.ExpulsionPolicy;
+import com.villagereputation.system.VillageJobPolicy;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.ClickEvent;
@@ -97,6 +98,13 @@ public final class VillagerConversation {
         }
         if (!village.containsResident(villager.getUUID())) {
             player.sendSystemMessage(Component.literal("§7Этот житель пока не связан с известным поселением."));
+            return;
+        }
+
+        String workerRole = village.jobFor(villager.getUUID());
+        if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(workerRole, level.getDayTime())) {
+            player.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(villager)
+                    + " сейчас на рабочей смене. Поговорить можно после смены."));
             return;
         }
 
@@ -417,6 +425,18 @@ public final class VillagerConversation {
                 || !player.getPersistentData().hasUUID(TARGET)
                 || !player.getPersistentData().getUUID(TARGET).equals(villager.getUUID())) return null;
         return player;
+    }
+
+    /** Interrupts an existing player conversation when a miner/forester shift takes priority. */
+    public static void interruptForWork(Villager villager) {
+        if (villager == null || !isLocked(villager)) return;
+        ServerPlayer player = talkingPlayer(villager);
+        if (player != null) {
+            close(player, "§7" + VillagerIdentity.name(villager)
+                    + " возвращается к работе. Разговор окончен.");
+        } else {
+            unlock(villager);
+        }
     }
 
     /** Restore a villager if an old saved lock belongs to a player who is no longer online. */
