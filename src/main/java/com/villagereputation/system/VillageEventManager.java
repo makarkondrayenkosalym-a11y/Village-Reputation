@@ -896,44 +896,90 @@ public final class VillageEventManager {
     }
 
     private static void cleanupUnfinishedEvent(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
+        if (player == null || player.getServer() == null) return;
+        ServerLevel referenceLevel = player.serverLevel();
+        VillageSavedData data = VillageSavedData.get(referenceLevel);
         ServerLevel level = resolveEventLevel(player, tag);
-        if (level == null) return;
+        String dimension = tag.getString("vr_event_dimension");
+        if (dimension.isBlank()) {
+            dimension = level != null ? level.dimension().location().toString()
+                    : referenceLevel.dimension().location().toString();
+        }
+        long now = player.getServer().overworld().getGameTime();
+        long entityExpiry = now + 20L * 24000L * 30L;
+        long raidExpiry = now + 20L * 24000L * 14L;
+        long blockExpiry = now + 20L * 24000L * 7L;
         String type = tag.getString("vr_event_type");
+
         if ("fire".equals(type) && tag.contains("vr_event_fire_pos")) {
             BlockPos fire = BlockPos.of(tag.getLong("vr_event_fire_pos"));
-            var state = level.getBlockState(fire);
-            if (state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT)) {
-                level.setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+            if (level != null && level.hasChunkAt(fire)) {
+                var state = level.getBlockState(fire);
+                if (state.getBlock() instanceof CampfireBlock
+                        && state.hasProperty(CampfireBlock.LIT) && state.getValue(CampfireBlock.LIT)) {
+                    level.setBlock(fire, state.setValue(CampfireBlock.LIT, false), Block.UPDATE_ALL);
+                }
+            } else {
+                data.queueEventBlockCleanup(fire, dimension, "extinguish_campfire", blockExpiry);
             }
         }
+
         if (List.of("lost_villager", "traveler", "missing_trader", "caravan").contains(type)
                 && tag.hasUUID("vr_event_target")) {
-            Entity target = level.getEntity(tag.getUUID("vr_event_target"));
-            if (target instanceof Villager temporaryResident && temporaryResident.isAlive()) {
-                VillageSavedData data = VillageSavedData.get(level);
-                VillageSavedData.Village registeredVillage = data.villageForVillager(temporaryResident);
-                if (registeredVillage != null) {
-                    data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
-                            temporaryResident.getUUID(), registeredVillage.id());
-                }
-                temporaryResident.discard();
-            } else if (target != null && target.isAlive()) {
-                target.discard();
+            UUID targetId = tag.getUUID("vr_event_target");
+            Entity target = level == null ? null : level.getEntity(targetId);
+            if (target != null && target.isAlive()) {
+                discardTemporaryEventTarget(level, data, target);
+            } else {
+                data.queueEventEntityCleanup(targetId, dimension, "discard", entityExpiry);
             }
         }
+
         if ("raid".equals(type)) {
             String eventId = tag.getString(ACTIVE);
-            VillageSavedData.Village village = VillageSavedData.get(level)
-                    .getVillage(tag.getString("vr_event_village"));
-            if (village != null) {
+            VillageSavedData.Village village = data.getVillage(tag.getString("vr_event_village"));
+            if (level != null && village != null) {
                 AABB area = new AABB(village.center()).inflate(128.0D, 40.0D, 128.0D);
                 for (Pillager pillager : level.getEntitiesOfClass(Pillager.class, area,
                         candidate -> eventId.equals(candidate.getPersistentData().getString("vr_raid_event_id")))) {
                     pillager.discard();
                 }
             }
+            // Pillagers in unloaded chunks are removed when they join again.
+            data.queueEventRaidCleanup(eventId, dimension, raidExpiry);
         }
-        releaseCatIfNeeded(level, tag);
+
+        if ("cat".equals(type) && tag.hasUUID("vr_event_target")) {
+            UUID catId = tag.getUUID("vr_event_target");
+            Entity target = level == null ? null : level.getEntity(catId);
+            if (target instanceof Cat cat) {
+                releaseCat(cat);
+            } else {
+                data.queueEventEntityCleanup(catId, dimension, "release_cat", entityExpiry);
+            }
+        }
+        data.markChanged();
+    }
+
+    private static void discardTemporaryEventTarget(ServerLevel level, VillageSavedData data, Entity target) {
+        if (target instanceof Villager temporaryResident) {
+            VillageSavedData.Village registeredVillage = data.villageForVillager(temporaryResident);
+            if (registeredVillage != null) {
+                data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                        temporaryResident.getUUID(), registeredVillage.id());
+            } else {
+                data.unregisterVillager(level.dimension(), temporaryResident.blockPosition(),
+                        temporaryResident.getUUID(),
+                        temporaryResident.getPersistentData().getString("vr_village_id"));
+            }
+        }
+        target.discard();
+    }
+
+    private static void releaseCat(Cat cat) {
+        cat.setOwnerUUID(null);
+        cat.setTame(false);
+        cat.setOrderedToSit(false);
     }
 
     private static ServerLevel resolveEventLevel(ServerPlayer player, net.minecraft.nbt.CompoundTag tag) {
@@ -949,11 +995,7 @@ public final class VillageEventManager {
     private static void releaseCatIfNeeded(ServerLevel level, net.minecraft.nbt.CompoundTag tag) {
         if (!"cat".equals(tag.getString("vr_event_type")) || !tag.hasUUID("vr_event_target")) return;
         Entity entity = level.getEntity(tag.getUUID("vr_event_target"));
-        if (entity instanceof Cat cat) {
-            cat.setOwnerUUID(null);
-            cat.setTame(false);
-            cat.setOrderedToSit(false);
-        }
+        if (entity instanceof Cat cat) releaseCat(cat);
     }
 
     private static void clearPending(net.minecraft.nbt.CompoundTag tag) {
