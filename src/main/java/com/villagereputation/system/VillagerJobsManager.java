@@ -452,19 +452,16 @@ public final class VillagerJobsManager {
             if (approachPath == null || !approachPath.canReach()) continue;
 
             for (Direction direction : HORIZONTAL) {
-                for (int depth = MINE_MIN_DEPTH; depth <= MINE_MAX_DEPTH; depth++) {
-                    MinePlan plan = buildMinePlan(level, village, origin, direction, depth);
-                    if (plan != null) return plan;
-                }
+                MinePlan plan = buildMinePlan(level, village, origin, direction);
+                if (plan != null) return plan;
             }
         }
         return null;
     }
 
     private static MinePlan buildMinePlan(ServerLevel level, VillageSavedData.Village village,
-                                          BlockPos origin, Direction direction, int depth) {
-        if (depth < MINE_MIN_DEPTH || depth > MINE_MAX_DEPTH
-                || !isSafeMineSurface(level, origin)) return null;
+                                          BlockPos origin, Direction direction) {
+        if (!isSafeMineSurface(level, origin)) return null;
         List<BlockPos> route = new ArrayList<>();
         route.add(origin.immutable());
         BlockPos cursor = origin;
@@ -472,7 +469,10 @@ public final class VillagerJobsManager {
         int stoneBlocks = 0;
         int emptySteps = 0;
 
-        for (int step = 1; step <= depth; step++) {
+        // Extend one safe stair step at a time. Stop as soon as the tunnel has
+        // crossed enough soil and reached a stone/ore face; do not dig deeper
+        // than necessary just to satisfy a fixed depth.
+        for (int depth = 1; depth <= MINE_MAX_DEPTH; depth++) {
             cursor = cursor.relative(direction).below();
             if ((cursor.getX() >> 4) != (origin.getX() >> 4)
                     || (cursor.getZ() >> 4) != (origin.getZ() >> 4)
@@ -485,7 +485,7 @@ public final class VillagerJobsManager {
             boolean lowerAir = lowerState.isAir();
             boolean upperAir = upperState.isAir();
             if (lowerAir && upperAir) emptySteps++;
-            if (emptySteps > 1) return null;
+            if (emptySteps > VillageJobPolicy.MINER_MAX_EMPTY_STEPS) return null;
 
             if (!lowerAir) {
                 if (isSoilBlock(lowerState)) soilBlocks++;
@@ -498,18 +498,20 @@ public final class VillagerJobsManager {
                 else return null;
             }
             route.add(cursor.immutable());
-        }
 
-        BlockPos target = cursor.relative(direction);
-        if (!level.hasChunkAt(target)
-                || !isMineable(level, target, level.getBlockState(target))
-                || !level.getFluidState(target).isEmpty()
-                || nearVillagePoi(level, target, 8)
-                || !VillageJobPolicy.isValidMinePlan(
-                        depth, soilBlocks, stoneBlocks + 1, emptySteps)) return null;
-        if ((target.getX() >> 4) != (origin.getX() >> 4)
-                || (target.getZ() >> 4) != (origin.getZ() >> 4)) return null;
-        return new MinePlan(List.copyOf(route), target.immutable());
+            if (depth < MINE_MIN_DEPTH) continue;
+            BlockPos target = cursor.relative(direction);
+            if ((target.getX() >> 4) != (origin.getX() >> 4)
+                    || (target.getZ() >> 4) != (origin.getZ() >> 4)
+                    || !level.hasChunkAt(target)
+                    || !isMineable(level, target, level.getBlockState(target))
+                    || !level.getFluidState(target).isEmpty()
+                    || nearVillagePoi(level, target, 8)
+                    || !VillageJobPolicy.isValidMinePlan(
+                            depth, soilBlocks, stoneBlocks + 1, emptySteps)) continue;
+            return new MinePlan(List.copyOf(route), target.immutable());
+        }
+        return null;
     }
 
     private static boolean isSafeMineSurface(ServerLevel level, BlockPos feet) {
