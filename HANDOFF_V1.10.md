@@ -44,13 +44,16 @@
 
 ## Automated checks
 
-- GitHub Actions PR run **#341** (run ID `48595422389`) completed successfully on implementation commit `51ce57373dfa232c8460c11ea018dab2889126d2`. It completed `gradle --no-daemon clean build`, Java compilation, test compilation, JUnit and JAR packaging.
-- An earlier attempt (#334/#335) failed during test compilation because the new house-cost tests lacked static JUnit assertion imports. The imports were added in commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`; the final PR build #341 passed with the additional final safety fixes.
-- CI artifact: `Village-Reputation-8b2d785e7c54cc3138542a017c5c73308de5cfd6` (artifact ID `16429511500`), from run #341.
-- Verified JAR: `village_reputation-1.10.jar`; `META-INF/mods.toml` contains `version="1.10"`; file size 346,751 bytes; SHA-256 `d7322e7f05e0537e32fca740d5ace613d1ced1b4b2bc9cd5b082d73134b13449`.
-- The current handoff-only documentation commit after implementation commit `51ce573...` does not change Java source or build configuration; the JAR corresponds to the exact source code tested by run #341.
+- GitHub Actions PR run **#343** (run ID `48595767592`) initially failed on attempt 1 because the Forge Maven metadata request for `org.apache.logging.log4j:log4j-core:2.11.+` timed out (`Read timed out`). No source-code error was reported by that run.
+- Run #343 was rerun as attempt **2**. The retry completed successfully: Java/Gradle setup, `gradle --no-daemon clean build`, JAR artifact upload and all cleanup steps passed. The PR check is green on this attempt.
+- The push workflow **#342** on the same branch HEAD `0dd99873b494ba210f4fbb474439a01e562992a2` had already completed successfully.
+- Older red runs are historical and correspond to superseded commits:
+  - #332: `VillagerJobsManager.java` used an invalid `sendParticles` overload for a block particle. Corrected in the following source commit; later build #341 and #343 retry passed.
+  - #333, #334 and #335: newly added house-cost tests lacked static JUnit assertion imports. Corrected in commit `0fb64d446e3ea05f3acf64b3c9d6197cdbdd1737`; later builds #336/#337 and #341/#343 retry passed.
+- A red run attached to an old commit remains red in Actions history; it does not represent the current branch once a later commit with the fix passes. Do not rerun old source commits unless specifically requested.
+- The latest successful PR retry produced artifact ID `16431282172` (name `Village-Reputation-15553d87ec04c5ee6baddf432ef52f128ab3f133`). The earlier verified standalone v1.10 JAR and SHA-256 are retained above in the prior build record.
 - No real Minecraft client/world test has yet been performed for the widened entrance, gradual felling, immediate stock credits or house material consumption.
- 
+
 ## Known limitations and risks
 
 - A 3×3 tunnel segment requires safe, natural support under all three lanes and all side lanes must remain in the entrance chunk. Uneven ground or unsafe blocks at the sides can make the worker reject a route; this needs in-game testing.
