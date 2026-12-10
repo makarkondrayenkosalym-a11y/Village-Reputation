@@ -765,6 +765,24 @@ public final class VillagerJobsManager {
         return false;
     }
 
+    /**
+     * The bounded breadth-first scan must have seen every face-connected log.
+     * If a trunk/branch continues beyond our safe radius or into an unloaded
+     * neighbour chunk, leave the tree untouched rather than felling half of it.
+     */
+    private static boolean isTreeFullyCollected(ServerLevel level, List<BlockPos> logs) {
+        Set<BlockPos> knownLogs = new HashSet<>(logs);
+        for (BlockPos log : logs) {
+            for (Direction direction : Direction.values()) {
+                BlockPos neighbor = log.relative(direction);
+                if (!level.hasChunkAt(neighbor)) return false;
+                if (level.getBlockState(neighbor).is(BlockTags.LOGS)
+                        && !knownLogs.contains(neighbor)) return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isNaturalTreeSoil(BlockState state) {
         return state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK)
                 || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.PODZOL)
@@ -802,7 +820,8 @@ public final class VillagerJobsManager {
         if (!isTreeRoot(level, root, level.getBlockState(root))
                 || !isTreeHarvestRegionLoaded(level, root)) return false;
         List<BlockPos> logs = collectTreeLogs(level, root);
-        if (!VillageJobPolicy.isHarvestableTree(logs.size())) return false;
+        if (!VillageJobPolicy.isHarvestableTree(logs.size())
+                || !isTreeFullyCollected(level, logs)) return false;
 
         // Fell the connected trunk and branches. Harvest only a small sample of
         // leaves for vanilla sapling/fruit loot; the remaining canopy decays
