@@ -5,6 +5,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LostDogQuestPolicyTest {
     @Test
+    void dogQuestIsOfferedOnThreeOfTenOrderRolls() {
+        assertFalse(LostDogQuestPolicy.shouldOfferDogQuest(1));
+        assertTrue(LostDogQuestPolicy.shouldOfferDogQuest(2));
+        assertTrue(LostDogQuestPolicy.shouldOfferDogQuest(3));
+        assertTrue(LostDogQuestPolicy.shouldOfferDogQuest(4));
+        assertFalse(LostDogQuestPolicy.shouldOfferDogQuest(5));
+        assertFalse(LostDogQuestPolicy.shouldOfferDogQuest(10));
+        assertEquals(160, LostDogQuestPolicy.SPAWN_ATTEMPTS);
+    }
+
+    @Test
     void dogSpawnsOnlyInTheNearbyVillageRing() {
         assertFalse(LostDogQuestPolicy.isValidSpawnDistance(17.0D * 17.0D));
         assertTrue(LostDogQuestPolicy.isValidSpawnDistance(18.0D * 18.0D));
