@@ -40,6 +40,20 @@ class VillagerSchedulePolicyTest {
     }
 
     @Test
+    void customWorkersKeepMiningForestryAndBuildingSchedulesThroughMeetings() {
+        for (long time : new long[]{2000L, 8999L, 9000L, 11000L, 14000L, 15999L}) {
+            assertEquals(VillagerSchedulePolicy.Activity.WORK,
+                    VillagerSchedulePolicy.at(time, false, "village_reputation:miner", 50, true).activity());
+            assertEquals(VillagerSchedulePolicy.Activity.WORK,
+                    VillagerSchedulePolicy.at(time, false, "village_reputation:forester", 50, true).activity());
+            assertEquals(VillagerSchedulePolicy.Activity.WORK,
+                    VillagerSchedulePolicy.at(time, false, "village_reputation:builder", 50, true).activity());
+        }
+        assertEquals(VillagerSchedulePolicy.Activity.LEISURE,
+                VillagerSchedulePolicy.at(16000L, false, "village_reputation:miner", 50, false).activity());
+    }
+
+    @Test
     void professionChangesWorkDescription() {
         assertEquals("farm", VillagerSchedulePolicy.at(3000, false, "minecraft:farmer", 50, false).task());
         assertEquals("fish", VillagerSchedulePolicy.at(3000, false, "minecraft:fisherman", 50, false).task());

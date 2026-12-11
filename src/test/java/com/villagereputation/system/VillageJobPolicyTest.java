@@ -29,12 +29,14 @@ class VillageJobPolicyTest {
         assertFalse(VillageJobPolicy.isWorkTime(1999));
         assertTrue(VillageJobPolicy.isWorkTime(2000));
         assertTrue(VillageJobPolicy.isWorkTime(8999));
-        assertFalse(VillageJobPolicy.isWorkTime(9000));
-        assertFalse(VillageJobPolicy.isWorkTime(9999));
-        assertFalse(VillageJobPolicy.isWorkTime(10999));
+        assertTrue(VillageJobPolicy.isWorkTime(9000));
+        assertTrue(VillageJobPolicy.isWorkTime(9999));
+        assertTrue(VillageJobPolicy.isWorkTime(10999));
         assertTrue(VillageJobPolicy.isWorkTime(11000));
         assertTrue(VillageJobPolicy.isWorkTime(13999));
-        assertFalse(VillageJobPolicy.isWorkTime(14000));
+        assertTrue(VillageJobPolicy.isWorkTime(14000));
+        assertTrue(VillageJobPolicy.isWorkTime(15999));
+        assertFalse(VillageJobPolicy.isWorkTime(16000));
         assertTrue(VillageJobPolicy.isWorkTime(26000));
     }
 
@@ -83,7 +85,9 @@ class VillageJobPolicyTest {
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(0, 12));
         assertFalse(VillageJobPolicy.shouldEndMineTrip(11));
         assertTrue(VillageJobPolicy.shouldEndMineTrip(12));
-        assertEquals(35, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
+        assertEquals(91, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
+        assertEquals(80, VillageJobPolicy.MINER_MAX_GALLERY_STEPS);
+        assertEquals(64, VillageJobPolicy.MINER_MAX_BLOCKS_PER_TRIP);
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_WIDTH);
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_HEIGHT);
         assertEquals(20L, VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);

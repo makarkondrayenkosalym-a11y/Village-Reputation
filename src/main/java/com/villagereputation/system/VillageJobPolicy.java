@@ -11,10 +11,10 @@ public final class VillageJobPolicy {
     public static final int MINER_MAX_DEPTH = 10;
     public static final int MINER_SITE_MIN_RADIUS = 44;
     public static final int MINER_SITE_MAX_RADIUS = 72;
-    public static final int MINER_MAX_GALLERY_STEPS = 24;
+    public static final int MINER_MAX_GALLERY_STEPS = 80;
     public static final int MINER_MAX_ROUTE_CELLS =
             MINER_MAX_DEPTH + MINER_MAX_GALLERY_STEPS + 1;
-    public static final int MINER_MAX_BLOCKS_PER_TRIP = 12;
+    public static final int MINER_MAX_BLOCKS_PER_TRIP = 64;
     public static final int MINER_SITE_SEPARATION = 36;
     public static final int MINER_LOCAL_SITE_RADIUS = 12;
     public static final int MINER_SITE_RETRY_INTERVAL_TICKS = 600;
@@ -90,7 +90,8 @@ public final class VillageJobPolicy {
         long time = Math.floorMod(dayTime, 24000L);
         // Vanilla villagers begin their meeting activity at 15:00; do not keep
         // custom workers on shift during that social window.
-        return (time >= 2000L && time < 9000L) || (time >= 11000L && time < 14000L);
+        // Workers keep their assigned route and avoid village meetings until 22:00.
+        return time >= 2000L && time < 16000L;
     }
 
     public static boolean shouldDeliver(int occupiedSlots, int totalItems, boolean workTime) {
