@@ -1625,7 +1625,7 @@ public final class VillagerJobsManager {
 
     private static boolean isValidWorkTarget(ServerLevel level, VillageSavedData.Village village,
                                              String role, BlockPos pos) {
-        long distanceSquared = pos.distSqr(village.center());
+        double distanceSquared = pos.distSqr(village.center());
         if (distanceSquared > 48L * 48L) return false;
         if (VillageJobPolicy.MINER.equals(role) && distanceSquared < 144L) return false;
         if (VillageJobPolicy.FORESTER.equals(role)

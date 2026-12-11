@@ -53,13 +53,13 @@ public final class VillageJobPolicy {
     }
 
     /** Keep forestry outside the dense POI ring but within the forester's work area. */
-    public static boolean isForesterTreeInWorkArea(long distanceSquared) {
+    public static boolean isForesterTreeInWorkArea(double distanceSquared) {
         return distanceSquared >= (long) FORESTER_MIN_TREE_DISTANCE * FORESTER_MIN_TREE_DISTANCE
                 && distanceSquared <= 48L * 48L;
     }
 
     /** Plant only where the grown tree remains inside the worker's harvest range. */
-    public static boolean isForesterPlantingArea(long distanceSquared) {
+    public static boolean isForesterPlantingArea(double distanceSquared) {
         return distanceSquared >= (long) FORESTER_MIN_TREE_DISTANCE * FORESTER_MIN_TREE_DISTANCE
                 && distanceSquared <= (long) FORESTER_MAX_PLANT_DISTANCE * FORESTER_MAX_PLANT_DISTANCE;
     }
