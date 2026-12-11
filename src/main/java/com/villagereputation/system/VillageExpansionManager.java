@@ -114,8 +114,9 @@ public final class VillageExpansionManager {
 
     public static boolean tryExpand(ServerLevel level, VillageSavedData data,
                                     VillageSavedData.Village village) {
+        int reservedBuild = village != null && village.hasHouseBuild() ? 1 : 0;
         if (level == null || data == null || village == null
-                || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
+                || village.expandedBuildingCount() + reservedBuild >= MAX_ADDITIONAL_BUILDINGS) return false;
 
         long now = level.getGameTime();
         long next = village.nextExpansionTick();
