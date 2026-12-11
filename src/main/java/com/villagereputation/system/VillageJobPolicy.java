@@ -124,9 +124,9 @@ public final class VillageJobPolicy {
         return isValidRole(role) && isWorkTime(dayTime);
     }
 
-    /** Mining and forestry need a more responsive work tick than construction. */
+    /** Active field workers and builders need responsive work ticks. */
     public static boolean shouldRunFrequentWorkerTick(String role) {
-        return MINER.equals(role) || FORESTER.equals(role)
+        return MINER.equals(role) || FORESTER.equals(role) || BUILDER.equals(role)
                 || HUNTER.equals(role) || SHEPHERD.equals(role);
     }
 
