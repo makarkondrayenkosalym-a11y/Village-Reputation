@@ -26,8 +26,13 @@ Small extension of v1.20 witnessed-murder reactions: villagers now plead for mer
 - Mod version metadata bumped from 1.20 to 1.21.
 
 ## CI / runtime status
-- Record the final successful GitHub Actions run ID, commit SHA, artifact ID, and JAR filename here once completed.
-- Manual Minecraft validation is not part of CI and remains outstanding unless separately confirmed.
+- Successful GitHub Actions run: [#48777337990](https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48777337990).
+- Build head SHA: `3ed034c611229287aaabb9e695eaccfce17aed87`; artifact ID: `16519717699`.
+- Build passed `:compileJava`, `:reobfJar`, `:compileTestJava`, `:test`, and `:build`; `BUILD SUCCESSFUL in 26s`.
+- Delivered JAR: `Village-Reputation-1.21.jar`, 438,615 bytes; SHA-256 `8749107dc0bc1fe6063e43ab83e90f97ab3545170f07b5d4ab95a59c9f30b98b`.
+- JAR metadata checked directly: `META-INF/mods.toml` reports mod version `1.21`.
+- No compile or automated-test errors remain in this source commit.
+- Manual Minecraft validation is not part of CI and remains outstanding.
 
 ## Risks and manual checks
 - Villager lines only reach the player when the player is alive/in the relevant audience rules; the killer is explicitly included while inside the existing fear radius.
