@@ -55,6 +55,7 @@ public final class VillagerConversation {
 
     private static final long CHOICE_DELAY_TICKS = 60L;
     private static final long REPLY_WINDOW_TICKS = 20L * 15L;
+    private static final long NEWS_BROWSE_WINDOW_TICKS = 20L * 60L;
     private static final long MAX_CONVERSATION_TICKS = 20L * 90L;
 
     private static final String[] OPTIONS = {
@@ -366,7 +367,9 @@ public final class VillagerConversation {
         tag.putString(PROMPT_TOKEN, token);
         tag.putBoolean(WAITING, true);
         tag.putBoolean(PROMPT_PENDING, false);
-        tag.putLong(EXPIRES, now + REPLY_WINDOW_TICKS);
+        long replyWindow = tag.contains("vr_news_token")
+                ? NEWS_BROWSE_WINDOW_TICKS : REPLY_WINDOW_TICKS;
+        tag.putLong(EXPIRES, now + replyWindow);
 
         player.sendSystemMessage(Component.literal("§6— " + VillagerIdentity.name(villager)
                 + " ждёт, что ты скажешь дальше:"));
@@ -388,6 +391,8 @@ public final class VillagerConversation {
         String token = UUID.randomUUID().toString();
         player.getPersistentData().putString("vr_news_token", token);
         player.getPersistentData().putInt("vr_news_page", page);
+        player.getPersistentData().putLong("vr_conversation_expires",
+                villager.level().getGameTime() + NEWS_BROWSE_WINDOW_TICKS);
         showNewsPage(player, villager, village, page, token);
     }
 
@@ -400,6 +405,8 @@ public final class VillagerConversation {
             return 0;
         }
         player.getPersistentData().putInt("vr_news_page", page);
+        player.getPersistentData().putLong(EXPIRES,
+                player.serverLevel().getGameTime() + NEWS_BROWSE_WINDOW_TICKS);
         showNewsPage(player, session.villager(), session.village(), page, token);
         return 1;
     }
@@ -417,6 +424,8 @@ public final class VillagerConversation {
             return 0;
         }
 
+        player.getPersistentData().putLong(EXPIRES,
+                player.serverLevel().getGameTime() + NEWS_BROWSE_WINDOW_TICKS);
         List<String> details = session.village().latestNewsDetails();
         String detail = entryIndex < details.size() ? details.get(entryIndex) : headlines.get(entryIndex);
         player.sendSystemMessage(Component.literal("§6— Подробности события " + (entryIndex + 1)
