@@ -45,17 +45,19 @@ Minecraft 1.20.1 / Forge 47.2.0 / Java 17.
 
 ## Build and verification record
 
-Заполнить после CI на финальном HEAD ветки:
-- Final HEAD:
-- GitHub Actions run:
-- Build command:
-- Test summary:
-- JAR name / size / SHA-256:
-- mods.toml verified version:
-- Main unchanged:
-- PR / merge: none.
+- Проверенный source commit: `c56762236c91d2881a6ebf6dd2f922a125e42916`.
+- После этого source commit в ветке были добавлены только `README.md`, `HANDOFF_V1.17.md` и `AUDIT_LOG_V1.17.md`; исполняемый код не менялся.
+- GitHub Actions run **48763356485**, run number 470: **success**.
+- Выполненная команда: `gradle --no-daemon clean build`.
+- Успешные задачи: `:compileJava`, `:compileTestJava`, `:test`, `:check`, `:build`, `:reobfJar`; затем успешно загружен один JAR.
+- JAR: `village_reputation-1.17.jar`, **417673 bytes**.
+- SHA-256 JAR: `9cccc649d1319524880614c67d03edaf322b400a60826848159318e5e698ca43`.
+- GitHub artifact ID: **16511507761**; ZIP size 405731 bytes; ZIP digest `89fa27a8a51d78b196d3bbd1ac4341d2d6f874bb8a23bc36bed593a0b24893a7`.
+- Внутри собранного JAR проверено `META-INF/mods.toml`: `modId="village_reputation"`, `version="1.17"`, Forge `[47,)`, Minecraft `[1.20.1,1.20.2)`.
+- `main` сравнен с baseline `754e13cdc9c8b3c9dc3319f86370dbb197057db4`: **identical**, main не изменён.
+- PR не создавался, merge не выполнялся.
 
-Не заявлять успешную сборку по старому run, если его SHA не включает последние исходники. CI не является проверкой живого клиента.
+CI доказывает компиляцию, тесты и упаковку JAR, но не запускает клиент Minecraft или игровой мир. Живое поведение профессий обязательно проверить вручную.
 
 ## Остаточные риски
 
