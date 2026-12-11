@@ -344,7 +344,7 @@ public final class VillageSavedData extends SavedData {
     }
 
     public void addNews(Village village, String message) {
-        addNews(village, message, message);
+        addNews(village, message, VillageChroniclePolicy.defaultDetails(message));
     }
 
     public void addNews(Village village, String message, String details) {
@@ -1089,14 +1089,18 @@ public final class VillageSavedData extends SavedData {
         }
 
         public void addNews(String message) {
-            addNews(message, message);
+            addNews(message, VillageChroniclePolicy.defaultDetails(message));
         }
 
         public void addNews(String message, String details) {
             if (message == null || message.isBlank()) return;
-            news.add(0, message);
-            newsDetails.add(0, details == null || details.isBlank() ? message : details);
-            while (news.size() > 12) news.remove(news.size() - 1);
+            String safeHeadline = message.length() > 180 ? message.substring(0, 177) + "..." : message;
+            String detailText = details == null || details.isBlank()
+                    ? VillageChroniclePolicy.defaultDetails(safeHeadline) : details;
+            if (detailText.length() > 640) detailText = detailText.substring(0, 637) + "...";
+            news.add(0, safeHeadline);
+            newsDetails.add(0, detailText);
+            while (news.size() > VillageChroniclePolicy.MAX_ENTRIES) news.remove(news.size() - 1);
             while (newsDetails.size() > news.size()) newsDetails.remove(newsDetails.size() - 1);
         }
 
