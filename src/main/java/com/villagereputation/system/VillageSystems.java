@@ -2716,7 +2716,7 @@ public final class VillageSystems {
 
         long day = level.getDayTime() / 24000L;
         if (day > tag.getLong("vr_order_expire_day")) {
-            clearVillageOrder(tag);
+            clearVillageOrder(level, tag);
             player.displayClientMessage(Component.literal("§7Задание на поиск жителя просрочено."), true);
             return;
         }
@@ -3122,7 +3122,7 @@ public final class VillageSystems {
         if (!orderVillage.isEmpty() && !orderVillage.equals(village.id())) return;
 
         if (!orderVillage.isEmpty() && day > tag.getLong("vr_order_expire_day")) {
-            clearVillageOrder(tag);
+            clearVillageOrder(level, tag);
             player.displayClientMessage(Component.literal("§7Заказ деревни просрочен. Новый появится позже."), true);
             orderVillage = "";
         }
@@ -3371,7 +3371,7 @@ public final class VillageSystems {
                 + "! +" + reward + " репутации."), false);
         tag.putBoolean("vr_village_task_completed_" + village.id(), true);
         player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
-        clearVillageOrder(tag);
+        clearVillageOrder(level, tag);
         data.markChanged();
     }
 
@@ -3380,7 +3380,7 @@ public final class VillageSystems {
                                             Villager villager, CompoundTag tag) {
         long day = level.getDayTime() / 24000L;
         if (day > tag.getLong("vr_order_expire_day")) {
-            clearVillageOrder(tag);
+            clearVillageOrder(level, tag);
             player.displayClientMessage(Component.literal("§7Срок заказа истёк. Новый появится позже."), false);
             return;
         }
@@ -3429,7 +3429,7 @@ public final class VillageSystems {
                 + " репутации. Запасы деревни пополнены."), false);
         tag.putBoolean("vr_village_task_completed_" + village.id(), true);
         player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
-        clearVillageOrder(tag);
+        clearVillageOrder(level, tag);
         data.markChanged();
     }
 

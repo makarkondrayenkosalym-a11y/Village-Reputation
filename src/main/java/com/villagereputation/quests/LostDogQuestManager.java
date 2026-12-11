@@ -155,7 +155,7 @@ public final class LostDogQuestManager {
                 || wolf.isTame()) return false;
 
         wolf.setOwnerUUID(player.getUUID());
-        wolf.setTame(true, true);
+        wolf.setTame(true);
         wolf.setOrderedToSit(false);
         wolf.getPersistentData().putBoolean(DOG_FOUND, true);
         playerTag.putBoolean(DOG_FOUND, true);
