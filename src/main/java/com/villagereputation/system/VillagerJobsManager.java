@@ -17,14 +17,21 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
@@ -83,6 +90,12 @@ public final class VillagerJobsManager {
     private static final String FORESTER_SEED_SUPPLY_KEY = "vr_forester_seed_supply";
     private static final String FORESTER_SEED_OWNED_KEY = "vr_forester_seed_owned";
     private static final String MINE_PATH_FAILS_KEY = "vr_miner_path_fails";
+    private static final String HUNTER_TARGET_KEY = "vr_hunter_target";
+    private static final String HUNTER_NEXT_ATTACK_KEY = "vr_hunter_next_attack";
+    private static final String SHEPHERD_HERD_TARGET_KEY = "vr_shepherd_herd_target";
+    private static final int HUNTER_VILLAGE_RADIUS = 40;
+    private static final int HUNTER_LOCAL_RADIUS = 24;
+    private static final int SHEPHERD_PEN_RADIUS = 3;
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -120,8 +133,9 @@ public final class VillagerJobsManager {
                 .thenComparing(resident -> resident.getUUID().toString()));
 
         for (String role : VillageJobPolicy.roles()) {
+            int roleSlots = VillageJobPolicy.slotsForRole(role, village.population());
             int assigned = village.jobCount(role);
-            while (assigned < slotsPerRole) {
+            while (assigned < roleSlots) {
                 Villager candidate = null;
                 for (Villager resident : residents) {
                     if (village.jobFor(resident.getUUID()).isBlank()
@@ -193,6 +207,24 @@ public final class VillagerJobsManager {
         }
         if (VillageJobPolicy.MINER.equals(role)) {
             tickMiner(level, data, village, villager, cargo, workTime);
+            return;
+        }
+        if (VillageJobPolicy.HUNTER.equals(role)) {
+            if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                    occupiedSlots(cargo), totalItems(cargo), workTime)) {
+                deliverToVillageStorage(level, data, village, villager, cargo);
+                if (!cargo.isEmpty()) return;
+            }
+            tickHunter(level, data, village, villager, workTime);
+            return;
+        }
+        if (VillageJobPolicy.SHEPHERD.equals(role)) {
+            if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
+                    occupiedSlots(cargo), totalItems(cargo), workTime)) {
+                deliverToVillageStorage(level, data, village, villager, cargo);
+                if (!cargo.isEmpty()) return;
+            }
+            tickShepherd(level, data, village, villager, workTime);
             return;
         }
         if (!cargo.isEmpty() && VillageJobPolicy.shouldDeliver(
@@ -706,6 +738,400 @@ public final class VillagerJobsManager {
         tag.remove(FORESTER_PLANT_ITEM_KEY);
     }
 
+    private static void tickHunter(ServerLevel level, VillageSavedData data,
+                                   VillageSavedData.Village village, Villager hunter,
+                                   boolean workTime) {
+        CompoundTag tag = hunter.getPersistentData();
+        if (!workTime) {
+            hunter.getNavigation().stop();
+            tag.remove(HUNTER_TARGET_KEY);
+            return;
+        }
+
+        collectNearbyBones(level, data, village, hunter);
+        long now = level.getGameTime();
+        Animal target = null;
+        if (tag.hasUUID(HUNTER_TARGET_KEY)) {
+            Entity saved = level.getEntity(tag.getUUID(HUNTER_TARGET_KEY));
+            if (saved instanceof Animal animal && isHuntableAnimal(animal)
+                    && animal.isAlive() && !animal.isBaby()
+                    && animal.blockPosition().distSqr(village.center())
+                        <= (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS
+                    && !isInsideShepherdPen(village, animal.blockPosition())) {
+                target = animal;
+            } else {
+                tag.remove(HUNTER_TARGET_KEY);
+            }
+        }
+
+        if (target == null) {
+            AABB search = new AABB(village.center()).inflate(HUNTER_VILLAGE_RADIUS, 12.0D,
+                    HUNTER_VILLAGE_RADIUS);
+            List<Animal> candidates = level.getEntitiesOfClass(Animal.class, search,
+                    animal -> isHuntableAnimal(animal) && animal.isAlive() && !animal.isBaby()
+                            && animal.blockPosition().distSqr(village.center()) >= 14L * 14L
+                            && animal.blockPosition().distSqr(village.center())
+                                <= (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS
+                            && hunter.distanceToSqr(animal) <= (long) HUNTER_LOCAL_RADIUS * HUNTER_LOCAL_RADIUS
+                            && !isInsideShepherdPen(village, animal.blockPosition())
+                            && !animal.isLeashed() && !animal.isPassenger());
+            candidates.sort(Comparator.comparingDouble(hunter::distanceToSqr));
+            for (Animal candidate : candidates) {
+                var path = hunter.getNavigation().createPath(candidate, 0);
+                if (path == null || !path.canReach()) continue;
+                target = candidate;
+                tag.putUUID(HUNTER_TARGET_KEY, target.getUUID());
+                hunter.getNavigation().moveTo(path, 0.95D);
+                break;
+            }
+            if (target == null) {
+                hunter.getNavigation().stop();
+                return;
+            }
+        }
+
+        if (hunter.distanceToSqr(target) <= 3.2D * 3.2D) {
+            hunter.getNavigation().stop();
+            if (now >= tag.getLong(HUNTER_NEXT_ATTACK_KEY)) {
+                tag.putLong(HUNTER_NEXT_ATTACK_KEY, now + 20L);
+                target.hurt(level.damageSources().mobAttack(hunter), 2.5F);
+                hunter.swing(InteractionHand.MAIN_HAND);
+                if (!target.isAlive()) tag.remove(HUNTER_TARGET_KEY);
+            }
+        } else if (hunter.getNavigation().isDone()) {
+            var path = hunter.getNavigation().createPath(target, 0);
+            if (path != null && path.canReach()) {
+                hunter.getNavigation().moveTo(path, 0.95D);
+            } else {
+                tag.remove(HUNTER_TARGET_KEY);
+                tag.putLong("vr_hunter_next_search", now + 100L);
+            }
+        }
+    }
+
+    private static boolean isHuntableAnimal(Animal animal) {
+        if (animal == null) return false;
+        EntityType<?> type = animal.getType();
+        return type == EntityType.COW || type == EntityType.PIG
+                || type == EntityType.SHEEP || type == EntityType.CHICKEN
+                || type == EntityType.RABBIT;
+    }
+
+    private static void collectNearbyBones(ServerLevel level, VillageSavedData data,
+                                           VillageSavedData.Village village, Villager hunter) {
+        AABB search = hunter.getBoundingBox().inflate(12.0D, 6.0D, 12.0D);
+        List<ItemEntity> bones = level.getEntitiesOfClass(ItemEntity.class, search,
+                item -> item.isAlive() && item.getItem().is(Items.BONE));
+        for (ItemEntity bone : bones) {
+            if (bone.blockPosition().distSqr(village.center())
+                    > (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS) continue;
+            int capacity = Math.max(0, VillageEconomyPolicy.MAX_STOCK_PER_ITEM
+                    - village.stock("minecraft:bone"));
+            if (capacity <= 0) break;
+            ItemStack stack = bone.getItem().copy();
+            int accepted = Math.min(capacity, stack.getCount());
+            if (accepted <= 0) continue;
+            village.addStock("minecraft:bone", accepted);
+            stack.shrink(accepted);
+            if (stack.isEmpty()) bone.discard();
+            else bone.setItem(stack);
+            data.markChanged();
+        }
+    }
+
+    private static boolean isInsideShepherdPen(VillageSavedData.Village village, BlockPos pos) {
+        if (village == null || !village.shepherdPenBuilt()) return false;
+        BlockPos center = village.shepherdPenCenter();
+        return Math.abs(pos.getX() - center.getX()) <= 2
+                && Math.abs(pos.getZ() - center.getZ()) <= 2
+                && Math.abs(pos.getY() - center.getY()) <= 4;
+    }
+
+    private static void tickShepherd(ServerLevel level, VillageSavedData data,
+                                     VillageSavedData.Village village, Villager shepherd,
+                                     boolean workTime) {
+        if (!workTime) return;
+        // A single shepherd coordinates the shared enclosure; a second assigned
+        // shepherd is a reserve and never builds duplicate pens or breeds twice.
+        List<Villager> shepherds = level.getEntitiesOfClass(Villager.class,
+                new AABB(village.center()).inflate(64.0D, 24.0D, 64.0D),
+                other -> other.isAlive() && village.containsResident(other.getUUID())
+                        && VillageJobPolicy.SHEPHERD.equals(village.jobFor(other.getUUID())));
+        shepherds.sort(Comparator.comparing(other -> other.getUUID().toString()));
+        if (!shepherds.isEmpty() && !shepherds.get(0).getUUID().equals(shepherd.getUUID())) return;
+
+        long now = level.getGameTime();
+        if (!village.shepherdPenBuilt()) {
+            CompoundTag tag = shepherd.getPersistentData();
+            if (now < tag.getLong("vr_shepherd_next_pen_attempt")) return;
+            tag.putLong("vr_shepherd_next_pen_attempt", now + 600L);
+            BlockPos center = findShepherdPenLocation(level, village);
+            if (center == null || !buildShepherdPen(level, center)) return;
+            village.setShepherdPenCenter(center);
+            data.addNews(village, "Пастух построил загон для овец и коров");
+            data.markChanged();
+        }
+
+        BlockPos penCenter = village.shepherdPenCenter();
+        AABB penBounds = shepherdPenBounds(penCenter);
+        List<Sheep> sheepInArea = level.getEntitiesOfClass(Sheep.class,
+                new AABB(village.center()).inflate(32.0D, 16.0D, 32.0D), Sheep::isAlive);
+        if (!village.shepherdInitialSheepSpawned()) {
+            if (VillageHerdPolicy.shouldSpawnStarterSheep(sheepInArea.size(), false)) {
+                spawnStarterSheep(level, penCenter);
+            }
+            village.setShepherdInitialSheepSpawned(true);
+            data.markChanged();
+        }
+
+        herdOneNearbyAnimal(level, shepherd, village, penCenter, now);
+        shearOneSheep(level, data, village, penBounds, now);
+        breedOneHerdAnimal(level, data, village, penBounds, now);
+    }
+
+    private static BlockPos findShepherdPenLocation(ServerLevel level,
+                                                     VillageSavedData.Village village) {
+        BlockPos origin = village.center();
+        for (int attempt = 0; attempt < 64; attempt++) {
+            double angle = level.random.nextDouble() * Math.PI * 2.0D;
+            int distance = 12 + level.random.nextInt(13);
+            int x = origin.getX() + (int) Math.round(Math.cos(angle) * distance);
+            int z = origin.getZ() + (int) Math.round(Math.sin(angle) * distance);
+            BlockPos column = new BlockPos(x, origin.getY(), z);
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            BlockPos center = new BlockPos(x, surface.getY(), z);
+            if (center.distSqr(origin) < 10L * 10L
+                    || center.distSqr(origin) > 30L * 30L
+                    || village.hasExpandedBuildingNear(center, 12)
+                    || nearVillagePoi(level, center, 8)
+                    || !isClearShepherdPenArea(level, center)) continue;
+            return center.immutable();
+        }
+        return null;
+    }
+
+    private static boolean isClearShepherdPenArea(ServerLevel level, BlockPos center) {
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                BlockPos feet = center.offset(dx, 0, dz);
+                BlockPos floor = feet.below();
+                if (!level.hasChunkAt(feet) || !level.hasChunkAt(floor)
+                        || !level.getBlockState(feet).isAir()
+                        || !level.getBlockState(feet.above()).isAir()
+                        || !level.getFluidState(feet).isEmpty()) return false;
+                BlockState ground = level.getBlockState(floor);
+                if (!ground.isFaceSturdy(level, floor, Direction.UP)
+                        || !(ground.is(BlockTags.DIRT) || ground.is(Blocks.GRASS_BLOCK)
+                            || ground.is(Blocks.COARSE_DIRT) || ground.is(Blocks.PODZOL))) return false;
+            }
+        }
+        AABB bounds = new AABB(center.getX() - 3, center.getY(), center.getZ() - 3,
+                center.getX() + 4, center.getY() + 3, center.getZ() + 4);
+        return level.getEntitiesOfClass(LivingEntity.class, bounds.inflate(1.0D),
+                LivingEntity::isAlive).isEmpty();
+    }
+
+    private static boolean buildShepherdPen(ServerLevel level, BlockPos center) {
+        List<BlockPos> fencePositions = new ArrayList<>();
+        BlockPos gatePos = center.offset(0, 0, -SHEPHERD_PEN_RADIUS);
+        for (int dx = -SHEPHERD_PEN_RADIUS; dx <= SHEPHERD_PEN_RADIUS; dx++) {
+            for (int dz = -SHEPHERD_PEN_RADIUS; dz <= SHEPHERD_PEN_RADIUS; dz++) {
+                if (Math.abs(dx) != SHEPHERD_PEN_RADIUS
+                        && Math.abs(dz) != SHEPHERD_PEN_RADIUS) continue;
+                BlockPos pos = center.offset(dx, 0, dz);
+                if (pos.equals(gatePos)) continue;
+                fencePositions.add(pos);
+            }
+        }
+        for (BlockPos pos : fencePositions) {
+            if (!level.hasChunkAt(pos) || !level.getBlockState(pos).isAir()) return false;
+        }
+        if (!level.hasChunkAt(gatePos) || !level.getBlockState(gatePos).isAir()) return false;
+
+        List<BlockPos> placed = new ArrayList<>();
+        for (BlockPos pos : fencePositions) {
+            if (!level.setBlock(pos, Blocks.OAK_FENCE.defaultBlockState(), Block.UPDATE_ALL)) {
+                rollbackShepherdPen(level, placed);
+                return false;
+            }
+            placed.add(pos);
+        }
+        BlockState gate = Blocks.OAK_FENCE_GATE.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+        if (!level.setBlock(gatePos, gate, Block.UPDATE_ALL)) {
+            rollbackShepherdPen(level, placed);
+            return false;
+        }
+        return true;
+    }
+
+    private static void rollbackShepherdPen(ServerLevel level, List<BlockPos> placed) {
+        for (BlockPos pos : placed) {
+            if (level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.OAK_FENCE)) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            }
+        }
+    }
+
+    private static AABB shepherdPenBounds(BlockPos center) {
+        return new AABB(center.getX() - 2.5D, center.getY() - 1.0D, center.getZ() - 2.5D,
+                center.getX() + 2.5D, center.getY() + 5.0D, center.getZ() + 2.5D);
+    }
+
+    private static void spawnStarterSheep(ServerLevel level, BlockPos center) {
+        for (int i = 0; i < VillageHerdPolicy.STARTER_SHEEP; i++) {
+            Sheep sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) continue;
+            double offset = i == 0 ? -1.0D : 1.0D;
+            sheep.moveTo(center.getX() + 0.5D + offset, center.getY(),
+                    center.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
+            sheep.setPersistenceRequired();
+            level.addFreshEntity(sheep);
+        }
+    }
+
+    private static void herdOneNearbyAnimal(ServerLevel level, Villager shepherd,
+                                            VillageSavedData.Village village,
+                                            BlockPos center, long now) {
+        CompoundTag tag = shepherd.getPersistentData();
+        BlockPos gatePos = center.offset(0, 0, -SHEPHERD_PEN_RADIUS);
+        if (tag.hasUUID(SHEPHERD_HERD_TARGET_KEY)) {
+            Entity saved = level.getEntity(tag.getUUID(SHEPHERD_HERD_TARGET_KEY));
+            if (!(saved instanceof Animal animal) || !animal.isAlive()
+                    || isInsideShepherdPen(village, animal.blockPosition())) {
+                closeShepherdGate(level, gatePos);
+                tag.remove(SHEPHERD_HERD_TARGET_KEY);
+                village.setShepherdNextHerdTick(now + 100L);
+                return;
+            }
+            setShepherdGate(level, gatePos, true);
+            BlockPos destination = center.offset(1, 0, 1);
+            if (animal.getNavigation().isDone()) {
+                var path = animal.getNavigation().createPath(destination, 0);
+                if (path != null && path.canReach()) animal.getNavigation().moveTo(path, 0.9D);
+                else if (now >= village.shepherdNextHerdTick()) {
+                    closeShepherdGate(level, gatePos);
+                    tag.remove(SHEPHERD_HERD_TARGET_KEY);
+                    village.setShepherdNextHerdTick(now + 400L);
+                }
+            }
+            return;
+        }
+
+        if (now < village.shepherdNextHerdTick()) return;
+        AABB search = new AABB(village.center()).inflate(22.0D, 10.0D, 22.0D);
+        List<Animal> candidates = level.getEntitiesOfClass(Animal.class, search,
+                animal -> (animal instanceof Sheep || animal.getType() == EntityType.COW)
+                        && animal.isAlive() && !animal.isLeashed() && !animal.isPassenger()
+                        && !animal.isBaby() && !isInsideShepherdPen(village, animal.blockPosition())
+                        && animal.distanceToSqr(center) <= 20.0D * 20.0D);
+        candidates.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(center)));
+        for (Animal animal : candidates) {
+            var path = animal.getNavigation().createPath(center.offset(1, 0, 1), 0);
+            if (path == null || !path.canReach()) continue;
+            tag.putUUID(SHEPHERD_HERD_TARGET_KEY, animal.getUUID());
+            setShepherdGate(level, gatePos, true);
+            animal.getNavigation().moveTo(path, 0.9D);
+            village.setShepherdNextHerdTick(now + 100L);
+            return;
+        }
+        village.setShepherdNextHerdTick(now + 400L);
+    }
+
+    private static void setShepherdGate(ServerLevel level, BlockPos gatePos, boolean open) {
+        if (!level.hasChunkAt(gatePos)) return;
+        BlockState state = level.getBlockState(gatePos);
+        if (state.is(Blocks.OAK_FENCE_GATE)
+                && state.hasProperty(BlockStateProperties.OPEN)
+                && state.getValue(BlockStateProperties.OPEN) != open) {
+            level.setBlock(gatePos, state.setValue(BlockStateProperties.OPEN, open), Block.UPDATE_ALL);
+        }
+    }
+
+    private static void closeShepherdGate(ServerLevel level, BlockPos gatePos) {
+        setShepherdGate(level, gatePos, false);
+    }
+
+    private static void shearOneSheep(ServerLevel level, VillageSavedData data,
+                                      VillageSavedData.Village village, AABB penBounds, long now) {
+        if (now < village.shepherdNextShearTick()) return;
+        List<Sheep> sheep = level.getEntitiesOfClass(Sheep.class, penBounds,
+                animal -> animal.isAlive() && !animal.isBaby() && !animal.isSheared());
+        sheep.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(village.shepherdPenCenter())));
+        for (Sheep animal : sheep) {
+            String woolId = "minecraft:" + animal.getColor().getName() + "_wool";
+            int capacity = Math.max(0, VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock(woolId));
+            int amount = Math.min(capacity, 1 + level.random.nextInt(3));
+            if (amount <= 0) break;
+            animal.setSheared(true);
+            village.addStock(woolId, amount);
+            level.playSound(null, animal.blockPosition(), SoundEvents.SHEEP_SHEAR,
+                    SoundSource.NEUTRAL, 0.8F, 0.9F + level.random.nextFloat() * 0.2F);
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                    animal.getX(), animal.getY() + 0.6D, animal.getZ(),
+                    3, 0.2D, 0.25D, 0.2D, 0.01D);
+            village.setShepherdNextShearTick(now + 200L);
+            data.markChanged();
+            return;
+        }
+        village.setShepherdNextShearTick(now + 100L);
+    }
+
+    private static void breedOneHerdAnimal(ServerLevel level, VillageSavedData data,
+                                           VillageSavedData.Village village, AABB penBounds, long now) {
+        if (now < village.shepherdNextBreedTick()) return;
+        if (tryBreedSpecies(level, data, village, penBounds, true)) {
+            village.setShepherdNextBreedTick(now + VillageHerdPolicy.BREED_INTERVAL_TICKS);
+        } else if (tryBreedSpecies(level, data, village, penBounds, false)) {
+            village.setShepherdNextBreedTick(now + VillageHerdPolicy.BREED_INTERVAL_TICKS);
+        } else {
+            village.setShepherdNextBreedTick(now + 600L);
+        }
+    }
+
+    private static boolean tryBreedSpecies(ServerLevel level, VillageSavedData data,
+                                           VillageSavedData.Village village, AABB penBounds,
+                                           boolean sheepSpecies) {
+        List<Animal> animals = level.getEntitiesOfClass(Animal.class, penBounds,
+                animal -> animal.isAlive() && !animal.isBaby()
+                        && (sheepSpecies ? animal instanceof Sheep : animal.getType() == EntityType.COW));
+        int nearbyCount = sheepSpecies
+                ? level.getEntitiesOfClass(Sheep.class,
+                    new AABB(village.center()).inflate(32.0D, 16.0D, 32.0D), Sheep::isAlive).size()
+                : level.getEntitiesOfClass(Animal.class,
+                    new AABB(village.center()).inflate(32.0D, 16.0D, 32.0D),
+                    animal -> animal.getType() == EntityType.COW && animal.isAlive()).size();
+        int cap = sheepSpecies ? VillageHerdPolicy.MAX_SHEEP : VillageHerdPolicy.MAX_COWS;
+        if (!VillageHerdPolicy.canBreed(nearbyCount, cap, village.stock("minecraft:wheat"))) return false;
+        Animal first = animals.stream().filter(Animal::canFallInLove).findFirst().orElse(null);
+        Animal second = animals.stream().filter(animal -> animal != first && animal.canFallInLove())
+                .findFirst().orElse(null);
+        if (first == null || second == null) return false;
+        if (!VillageStockManager.consume(level, data, village, "minecraft:wheat",
+                VillageHerdPolicy.BREED_WHEAT_COST)) return false;
+        AgeableMob offspring = first.getBreedOffspring(level, second);
+        if (offspring == null) {
+            village.addStock("minecraft:wheat", VillageHerdPolicy.BREED_WHEAT_COST);
+            data.markChanged();
+            return false;
+        }
+        offspring.setAge(-24000);
+        offspring.moveTo(first.getX(), first.getY(), first.getZ(),
+                level.random.nextFloat() * 360.0F, 0.0F);
+        if (!level.addFreshEntity(offspring)) {
+            village.addStock("minecraft:wheat", VillageHerdPolicy.BREED_WHEAT_COST);
+            data.markChanged();
+            return false;
+        }
+        first.setAge(6000);
+        second.setAge(6000);
+        data.addNews(village, sheepSpecies
+                ? "В загоне родился ягнёнок" : "В загоне родился телёнок");
+        data.markChanged();
+        return true;
+    }
+
     private static boolean canStoreDrops(VillageSavedData.Village village, List<ItemStack> drops) {
         if (village == null || drops == null) return false;
         Map<String, Integer> additions = new HashMap<>();
@@ -791,6 +1217,32 @@ public final class VillagerJobsManager {
         tag.putBoolean("vr_job_appearance", true);
     }
 
+    /** Reset transient movement state after the stuck-resident safety net returns a worker home. */
+    public static void onEmergencyTeleport(Villager villager) {
+        if (villager == null) return;
+        CompoundTag tag = villager.getPersistentData();
+        String role = tag.getString(ROLE_KEY);
+        villager.getNavigation().stop();
+        clearTarget(villager);
+        if (VillageJobPolicy.MINER.equals(role)) {
+            // Keep the persistent shaft and mined blocks, but resume from its entrance.
+            tag.putBoolean(MINE_ACTIVE_KEY, false);
+            tag.putBoolean(MINE_RETURNING_KEY, false);
+            tag.putInt(MINE_INDEX_KEY, 0);
+            tag.remove(MINE_PATH_FAILS_KEY);
+        } else if (VillageJobPolicy.HUNTER.equals(role)) {
+            tag.remove(HUNTER_TARGET_KEY);
+            tag.remove(HUNTER_NEXT_ATTACK_KEY);
+        } else if (VillageJobPolicy.SHEPHERD.equals(role)) {
+            tag.remove(SHEPHERD_HERD_TARGET_KEY);
+        }
+        tag.remove("vr_house_build_next_path_retry");
+        tag.remove("vr_job_next_search");
+        tag.remove("vr_forester_plant_target");
+        tag.remove("vr_forester_plant_approach");
+        tag.remove("vr_forester_plant_item");
+    }
+
     private static JobProfile profile(String role) {
         return switch (role) {
             case VillageJobPolicy.MINER ->
@@ -799,6 +1251,10 @@ public final class VillagerJobsManager {
                     new JobProfile("Лесник", VillagerProfession.FLETCHER, Items.IRON_AXE);
             case VillageJobPolicy.BUILDER ->
                     new JobProfile("Строитель", VillagerProfession.MASON, Items.IRON_SHOVEL);
+            case VillageJobPolicy.HUNTER ->
+                    new JobProfile("Охотник", VillagerProfession.FLETCHER, Items.IRON_AXE);
+            case VillageJobPolicy.SHEPHERD ->
+                    new JobProfile("Пастух", VillagerProfession.SHEPHERD, Items.SHEARS);
             default -> null;
         };
     }

@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VillageJobPolicyTest {
     @Test
-    void roleListContainsOnlyTheThreePlannedWorkerTypes() {
-        assertEquals(java.util.List.of("miner", "forester", "builder"), VillageJobPolicy.roles());
+    void roleListContainsOnlyTheFivePlannedWorkerTypes() {
+        assertEquals(java.util.List.of("miner", "forester", "builder", "hunter", "shepherd"),
+                VillageJobPolicy.roles());
         assertTrue(VillageJobPolicy.isValidRole(VillageJobPolicy.MINER));
         assertTrue(VillageJobPolicy.isValidRole(VillageJobPolicy.FORESTER));
         assertTrue(VillageJobPolicy.isValidRole(VillageJobPolicy.BUILDER));
+        assertTrue(VillageJobPolicy.isValidRole(VillageJobPolicy.HUNTER));
+        assertTrue(VillageJobPolicy.isValidRole(VillageJobPolicy.SHEPHERD));
         assertFalse(VillageJobPolicy.isValidRole("nitwit"));
         assertFalse(VillageJobPolicy.isValidRole(null));
     }
@@ -22,6 +25,12 @@ class VillageJobPolicyTest {
         assertEquals(1, VillageJobPolicy.slotsPerRole(17));
         assertEquals(2, VillageJobPolicy.slotsPerRole(18));
         assertEquals(2, VillageJobPolicy.slotsPerRole(200));
+        assertEquals(0, VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 5));
+        assertEquals(1, VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 17));
+        assertEquals(VillageJobPolicy.MAX_MINERS_PER_VILLAGE,
+                VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 200));
+        assertEquals(2, VillageJobPolicy.slotsForRole(VillageJobPolicy.SHEPHERD, 200));
+        assertEquals(6, VillageJobPolicy.MINER_LOCAL_SITE_RADIUS);
     }
 
     @Test
@@ -55,6 +64,10 @@ class VillageJobPolicyTest {
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.MINER));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.FORESTER));
         assertFalse(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.BUILDER));
+        assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.HUNTER));
+        assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.SHEPHERD));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.HUNTER, 2000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.SHEPHERD, 2000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation("farmer", 2000));
     }
 

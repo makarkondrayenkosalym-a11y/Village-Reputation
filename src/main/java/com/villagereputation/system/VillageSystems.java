@@ -33,6 +33,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.tags.PoiTypeTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.DustParticleOptions;
 import org.joml.Vector3f;
@@ -84,6 +85,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -2349,6 +2351,39 @@ public final class VillageSystems {
                 "Стража вызвана после двух нападений игрока на жителей",
                 "§cЖители позвали стражу, но она пока не смогла выйти на маршрут.",
                 "Жители вызвали стражу после нападения игрока, но она не смогла начать погоню");
+    }
+
+    @SubscribeEvent
+    public void onLivingDrops(LivingDropsEvent event) {
+        if (!(event.getEntity().level() instanceof ServerLevel level)
+                || !(event.getSource().getEntity() instanceof Villager hunter)) return;
+        VillageSavedData data = VillageSavedData.get(level);
+        VillageSavedData.Village village = data.villageForVillager(hunter);
+        if (village == null || !village.containsResident(hunter.getUUID())
+                || !VillageJobPolicy.HUNTER.equals(village.jobFor(hunter.getUUID()))) return;
+
+        boolean changed = false;
+        for (ItemEntity drop : event.getDrops()) {
+            if (drop == null || !drop.isAlive()) continue;
+            ItemStack original = drop.getItem();
+            if (original.isEmpty()) continue;
+            var id = BuiltInRegistries.ITEM.getKey(original.getItem());
+            if (id == null) continue;
+            int capacity = Math.max(0, VillageEconomyPolicy.MAX_STOCK_PER_ITEM
+                    - village.stock(id.toString()));
+            int accepted = Math.min(capacity, original.getCount());
+            if (accepted <= 0) continue;
+            ItemStack remainder = original.copy();
+            remainder.shrink(accepted);
+            village.addStock(id.toString(), accepted);
+            if (remainder.isEmpty()) drop.discard();
+            else drop.setItem(remainder);
+            changed = true;
+        }
+        if (changed) {
+            data.markChanged();
+            data.addNews(village, "Охотник принёс в деревню добычу");
+        }
     }
 
     @SubscribeEvent

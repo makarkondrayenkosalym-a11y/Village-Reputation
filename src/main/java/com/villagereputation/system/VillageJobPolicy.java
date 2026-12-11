@@ -7,6 +7,9 @@ public final class VillageJobPolicy {
     public static final String MINER = "miner";
     public static final String FORESTER = "forester";
     public static final String BUILDER = "builder";
+    public static final String HUNTER = "hunter";
+    public static final String SHEPHERD = "shepherd";
+    public static final int MAX_MINERS_PER_VILLAGE = 2;
     public static final int MINER_MIN_DEPTH = 4;
     public static final int MINER_MAX_DEPTH = 10;
     public static final int MINER_SITE_MIN_RADIUS = 44;
@@ -16,7 +19,7 @@ public final class VillageJobPolicy {
             MINER_MAX_DEPTH + MINER_MAX_GALLERY_STEPS + 1;
     public static final int MINER_MAX_BLOCKS_PER_TRIP = 64;
     public static final int MINER_SITE_SEPARATION = 36;
-    public static final int MINER_LOCAL_SITE_RADIUS = 12;
+    public static final int MINER_LOCAL_SITE_RADIUS = 6;
     public static final int MINER_SITE_RETRY_INTERVAL_TICKS = 200;
     public static final int MINER_MINE_COOLDOWN_TICKS = 20;
     public static final int FORESTER_PLANT_INTERVAL_TICKS = 600;
@@ -32,7 +35,8 @@ public final class VillageJobPolicy {
     public static final int MINER_MAX_EMPTY_STEPS = 1;
     public static final int MIN_TREE_LOGS = 2;
     public static final int MAX_TREE_LOGS = 48;
-    private static final List<String> ROLES = List.of(MINER, FORESTER, BUILDER);
+    private static final List<String> ROLES =
+            List.of(MINER, FORESTER, BUILDER, HUNTER, SHEPHERD);
 
     public static List<String> roles() { return ROLES; }
     public static boolean isValidRole(String role) { return role != null && ROLES.contains(role); }
@@ -41,6 +45,12 @@ public final class VillageJobPolicy {
     public static int slotsPerRole(int population) {
         if (population < 6) return 0;
         return population >= 18 ? 2 : 1;
+    }
+
+    /** The village may keep one mine per miner, with an absolute cap of two. */
+    public static int slotsForRole(String role, int population) {
+        int slots = slotsPerRole(population);
+        return MINER.equals(role) ? Math.min(MAX_MINERS_PER_VILLAGE, slots) : slots;
     }
 
     /** A mine is only created when its stair route reaches real stone after soil. */
@@ -97,7 +107,8 @@ public final class VillageJobPolicy {
 
     /** Mining and forestry need a more responsive work tick than construction. */
     public static boolean shouldRunFrequentWorkerTick(String role) {
-        return MINER.equals(role) || FORESTER.equals(role);
+        return MINER.equals(role) || FORESTER.equals(role)
+                || HUNTER.equals(role) || SHEPHERD.equals(role);
     }
 
     /** Daytime and evening shifts leave meeting and leisure windows undisturbed. */

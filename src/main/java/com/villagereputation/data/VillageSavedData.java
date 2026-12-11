@@ -531,6 +531,12 @@ public final class VillageSavedData extends SavedData {
         private int houseBuildCobblestoneAmount;
         private long houseBuildRetryTick;
         private long houseBuildNextAttemptTick;
+        private long shepherdPenCenter;
+        private boolean shepherdPenBuilt;
+        private boolean shepherdInitialSheepSpawned;
+        private long shepherdNextHerdTick;
+        private long shepherdNextBreedTick;
+        private long shepherdNextShearTick;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -698,6 +704,21 @@ public final class VillageSavedData extends SavedData {
         public void setHouseBuildRetryTick(long tick) { houseBuildRetryTick = Math.max(0L, tick); }
         public long houseBuildNextAttemptTick() { return Math.max(0L, houseBuildNextAttemptTick); }
         public void setHouseBuildNextAttemptTick(long tick) { houseBuildNextAttemptTick = Math.max(0L, tick); }
+        public boolean shepherdPenBuilt() { return shepherdPenBuilt; }
+        public BlockPos shepherdPenCenter() { return BlockPos.of(shepherdPenCenter); }
+        public void setShepherdPenCenter(BlockPos center) {
+            if (center == null) return;
+            shepherdPenCenter = center.asLong();
+            shepherdPenBuilt = true;
+        }
+        public boolean shepherdInitialSheepSpawned() { return shepherdInitialSheepSpawned; }
+        public void setShepherdInitialSheepSpawned(boolean value) { shepherdInitialSheepSpawned = value; }
+        public long shepherdNextHerdTick() { return Math.max(0L, shepherdNextHerdTick); }
+        public void setShepherdNextHerdTick(long value) { shepherdNextHerdTick = Math.max(0L, value); }
+        public long shepherdNextBreedTick() { return Math.max(0L, shepherdNextBreedTick); }
+        public void setShepherdNextBreedTick(long value) { shepherdNextBreedTick = Math.max(0L, value); }
+        public long shepherdNextShearTick() { return Math.max(0L, shepherdNextShearTick); }
+        public void setShepherdNextShearTick(long value) { shepherdNextShearTick = Math.max(0L, value); }
 
         public void startHouseBuild(String template, BlockPos origin, BlockPos center, UUID builder,
                                     VillageEconomyPolicy.HouseMaterialCost cost) {
@@ -1103,6 +1124,12 @@ public final class VillageSavedData extends SavedData {
             tag.putInt("houseBuildCobblestoneAmount", houseBuildCobblestoneAmount);
             tag.putLong("houseBuildRetryTick", houseBuildRetryTick);
             tag.putLong("houseBuildNextAttemptTick", houseBuildNextAttemptTick);
+            tag.putLong("shepherdPenCenter", shepherdPenCenter);
+            tag.putBoolean("shepherdPenBuilt", shepherdPenBuilt);
+            tag.putBoolean("shepherdInitialSheepSpawned", shepherdInitialSheepSpawned);
+            tag.putLong("shepherdNextHerdTick", shepherdNextHerdTick);
+            tag.putLong("shepherdNextBreedTick", shepherdNextBreedTick);
+            tag.putLong("shepherdNextShearTick", shepherdNextShearTick);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag buildingPermitsTag = new ListTag();
@@ -1295,6 +1322,12 @@ public final class VillageSavedData extends SavedData {
             village.houseBuildCobblestoneAmount = Math.max(0, tag.getInt("houseBuildCobblestoneAmount"));
             village.houseBuildRetryTick = Math.max(0L, tag.getLong("houseBuildRetryTick"));
             village.houseBuildNextAttemptTick = Math.max(0L, tag.getLong("houseBuildNextAttemptTick"));
+            village.shepherdPenCenter = tag.getLong("shepherdPenCenter");
+            village.shepherdPenBuilt = tag.getBoolean("shepherdPenBuilt");
+            village.shepherdInitialSheepSpawned = tag.getBoolean("shepherdInitialSheepSpawned");
+            village.shepherdNextHerdTick = Math.max(0L, tag.getLong("shepherdNextHerdTick"));
+            village.shepherdNextBreedTick = Math.max(0L, tag.getLong("shepherdNextBreedTick"));
+            village.shepherdNextShearTick = Math.max(0L, tag.getLong("shepherdNextShearTick"));
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
             ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);
