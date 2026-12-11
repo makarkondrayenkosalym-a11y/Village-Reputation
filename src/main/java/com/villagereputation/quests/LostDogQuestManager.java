@@ -21,6 +21,7 @@ import net.minecraft.world.phys.AABB;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 
 /** Vanilla wolf-based find-and-return quest. No marker reveals the dog's location. */
 public final class LostDogQuestManager {
