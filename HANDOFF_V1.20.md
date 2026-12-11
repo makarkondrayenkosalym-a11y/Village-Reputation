@@ -18,7 +18,7 @@ The conversation option `Что нового в деревне?` now opens a cli
 - Each headline opens a detail view.
 - Detail view has a clickable return link.
 - Previous/next links are only shown when those pages exist.
-- Commands are session-bound to the active villager conversation and an unguessable token. They validate the player, villager, village, dimension, range, token and expiration before displaying a page or detail. Old links stop working when the conversation advances or closes.
+- Commands are session-bound to the active villager conversation and an unguessable token. They validate the player, villager, village, dimension, range, token and expiration before displaying a page or detail. While browsing, each click refreshes a 60-second inactivity window; the whole conversation still has its existing 90-second cap. Old links stop working when the conversation advances or closes.
 - A new `newsDetails` NBT list is persisted beside the legacy `news` list.
 - Old worlds remain compatible: where an older save has headlines but no detail list, each detail falls back to contextual text generated from that headline. Existing village news is not wiped.
 - Common event types have contextual detail text (caravans, public events, fires, attacks, missing residents/animals, village jobs/contracts, births, deaths, gifts, theft, growth and trade).
