@@ -77,13 +77,20 @@ public final class VillageJobPolicy {
 
     /** Miners and foresters keep their attention on work during their scheduled shifts. */
     public static boolean shouldPrioritizeWorkOverConversation(String role, long dayTime) {
-        return (MINER.equals(role) || FORESTER.equals(role)) && isWorkTime(dayTime);
+        return isValidRole(role) && isWorkTime(dayTime);
+    }
+
+    /** Mining and forestry need a more responsive work tick than construction. */
+    public static boolean shouldRunFrequentWorkerTick(String role) {
+        return MINER.equals(role) || FORESTER.equals(role);
     }
 
     /** Daytime and evening shifts leave meeting and leisure windows undisturbed. */
     public static boolean isWorkTime(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
-        return (time >= 2000L && time < 10000L) || (time >= 11000L && time < 14000L);
+        // Vanilla villagers begin their meeting activity at 09:00; do not keep
+        // custom workers on shift during that social window.
+        return (time >= 2000L && time < 9000L) || (time >= 11000L && time < 14000L);
     }
 
     public static boolean shouldDeliver(int occupiedSlots, int totalItems, boolean workTime) {

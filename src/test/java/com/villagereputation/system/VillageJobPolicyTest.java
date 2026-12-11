@@ -28,8 +28,9 @@ class VillageJobPolicyTest {
     void workHoursRespectTheMeetingAndLeisurePeriods() {
         assertFalse(VillageJobPolicy.isWorkTime(1999));
         assertTrue(VillageJobPolicy.isWorkTime(2000));
-        assertTrue(VillageJobPolicy.isWorkTime(9999));
-        assertFalse(VillageJobPolicy.isWorkTime(10000));
+        assertTrue(VillageJobPolicy.isWorkTime(8999));
+        assertFalse(VillageJobPolicy.isWorkTime(9000));
+        assertFalse(VillageJobPolicy.isWorkTime(9999));
         assertFalse(VillageJobPolicy.isWorkTime(10999));
         assertTrue(VillageJobPolicy.isWorkTime(11000));
         assertTrue(VillageJobPolicy.isWorkTime(13999));
@@ -41,11 +42,15 @@ class VillageJobPolicyTest {
     void minersAndForestersCannotBePulledIntoConversationDuringWork() {
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 2000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 11000));
-        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 10000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 12000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 14000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 2000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 2000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 9000));
+        assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.MINER));
+        assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.FORESTER));
+        assertFalse(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.BUILDER));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation("farmer", 2000));
     }
 

@@ -1,12 +1,12 @@
-## Village Reputation 1.12 — persistent miner sites, faster forestry and reliable house building
+## Village Reputation 1.13 — активные рабочие, настенные факелы и лесопосадка
 
-- Miners keep one saved work zone each; a second miner uses a separate site. Depleted/blocked tunnels are rebuilt only near the saved location.
-- Miner shifts are longer (08:00–16:00 and 17:00–20:00 Minecraft time), and each trip is capped at 12 mined blocks.
-- Foresters plant available saplings twice as often.
-- Miners/foresters can leave a conversation at the start of their shift; builders periodically re-path and preserve stalled house-build progress without overwriting player blocks.
-- House template processing has a bounded per-tick scan budget and retries blocked placements.
+- Шахтёр ставит настенные факелы на боковую кромку прохода; каменная опора находится за пределами трёхблочной галереи, поэтому дальнейшая расчистка не должна их сбивать. Напольный fallback убран.
+- Рабочие сохраняют ванильную профессию и свою рабочую станцию. Во время смены они не отвлекаются на POI и социальные перемещения; в свободное время возвращается обычное поведение профессии.
+- Шахтёры и лесники обрабатывают задачу каждые 10 тиков вместо 20; смены не пересекаются с ванильными встречами жителей (09:00–11:00 игрового времени).
+- Лесник ищет место для посадки в радиусе до 24 блоков, прокладывает к нему путь и сажает саженец из запасов деревни даже без готовых деревьев поблизости.
+- Строитель и сохранение проектов домов из 1.12 остаются без изменений.
 
-See HANDOFF_V1.12.md and AUDIT_LOG_V1.12.md for compatibility, tests and remaining risks.
+See HANDOFF_V1.13.md and AUDIT_LOG_V1.13.md for compatibility, tests and remaining risks.
 
 ---
 

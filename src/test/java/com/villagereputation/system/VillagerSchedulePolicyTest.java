@@ -10,7 +10,7 @@ class VillagerSchedulePolicyTest {
         assertEquals(VillagerSchedulePolicy.Activity.SLEEP, VillagerSchedulePolicy.at(0, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.MORNING, VillagerSchedulePolicy.at(1000, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(2000, false, "minecraft:farmer", 50, false).activity());
-        assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(9000, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.MEETING, VillagerSchedulePolicy.at(9000, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.MEETING, VillagerSchedulePolicy.at(10000, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(11000, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(12000, false, "minecraft:farmer", 50, false).activity());
@@ -24,7 +24,7 @@ class VillagerSchedulePolicyTest {
         assertEquals(VillagerSchedulePolicy.Activity.SLEEP, VillagerSchedulePolicy.at(999, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.MORNING, VillagerSchedulePolicy.at(1999, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(8999, false, "minecraft:farmer", 50, false).activity());
-        assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(9999, false, "minecraft:farmer", 50, false).activity());
+        assertEquals(VillagerSchedulePolicy.Activity.MEETING, VillagerSchedulePolicy.at(9999, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.MEETING, VillagerSchedulePolicy.at(10999, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(11999, false, "minecraft:farmer", 50, false).activity());
         assertEquals(VillagerSchedulePolicy.Activity.WORK, VillagerSchedulePolicy.at(13999, false, "minecraft:farmer", 50, false).activity());
@@ -68,8 +68,8 @@ class VillagerSchedulePolicyTest {
     @Test
     void socialAndFamilyWindowsDoNotInterruptWorkerShifts() {
         assertFalse(VillagerSchedulePolicy.allowsSocializing(8999));
-        assertFalse(VillagerSchedulePolicy.allowsSocializing(9000));
-        assertFalse(VillagerSchedulePolicy.allowsSocializing(9999));
+        assertTrue(VillagerSchedulePolicy.allowsSocializing(9000));
+        assertTrue(VillagerSchedulePolicy.allowsSocializing(9999));
         assertTrue(VillagerSchedulePolicy.allowsSocializing(10000));
         assertTrue(VillagerSchedulePolicy.allowsSocializing(10999));
         assertFalse(VillagerSchedulePolicy.allowsSocializing(11000));

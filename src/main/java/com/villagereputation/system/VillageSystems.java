@@ -13,6 +13,7 @@ import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
+import com.villagereputation.system.VillageJobPolicy;
 import com.villagereputation.system.VillagerJobsManager;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
@@ -369,6 +370,8 @@ public final class VillageSystems {
                                                        VillageSavedData.Village village,
                                                        Villager villager) {
         if (villager.isBaby()) return;
+        if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(
+                village.jobFor(villager.getUUID()), level.getDayTime())) return;
         if (!VillagerSchedulePolicy.allowsFamilyInteraction(level.getDayTime())) return;
         processPartnerBehavior(level, data, village, villager);
         long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
@@ -564,7 +567,9 @@ public final class VillageSystems {
             processResidentRelationshipBehavior(level, data, village, villager);
         }
         if (guideVillagerToShelter(level, villager)) return;
-        if (villager.tickCount % 20 == 0) {
+        String customWorkerRole = village.jobFor(villager.getUUID());
+        int jobTickInterval = VillageJobPolicy.shouldRunFrequentWorkerTick(customWorkerRole) ? 10 : 20;
+        if (villager.tickCount % jobTickInterval == 0) {
             VillagerJobsManager.tick(level, data, village, villager);
         }
 
@@ -1579,6 +1584,8 @@ public final class VillageSystems {
     }
 
     private void socialize(ServerLevel level, VillageSavedData.Village village, Villager villager) {
+        if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(
+                village.jobFor(villager.getUUID()), level.getDayTime())) return;
         List<Villager> friends = level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(4.0D),
                 other -> other != villager && other.isAlive()
                         && village.containsResident(other.getUUID()));

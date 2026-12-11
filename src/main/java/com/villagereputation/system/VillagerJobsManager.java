@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
@@ -75,6 +76,9 @@ public final class VillagerJobsManager {
     private static final String FORESTER_ROOT_KEY = "vr_forester_tree_root";
     private static final String FORESTER_SAPLING_KEY = "vr_forester_tree_sapling";
     private static final String FORESTER_NEXT_CHOP_KEY = "vr_forester_next_chop";
+    private static final String FORESTER_PLANT_TARGET_KEY = "vr_forester_plant_target";
+    private static final String FORESTER_PLANT_APPROACH_KEY = "vr_forester_plant_approach";
+    private static final String FORESTER_PLANT_ITEM_KEY = "vr_forester_plant_item";
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -86,6 +90,7 @@ public final class VillagerJobsManager {
     private record JobProfile(String title, VillagerProfession skinProfession,
                               net.minecraft.world.item.Item tool) {}
     private record WorkTarget(BlockPos block, BlockPos approach) {}
+    private record PlantingPlan(BlockPos saplingPos, BlockPos approach, Item item) {}
     private record MinePlan(List<BlockPos> route, BlockPos target, Direction direction) {}
 
     /** Assign one or two of each role, only to loaded, adult, vanilla-unemployed residents. */
@@ -139,6 +144,14 @@ public final class VillagerJobsManager {
                 || !villager.isAlive() || villager.isBaby()) return;
         String role = village.jobFor(villager.getUUID());
         if (!VillageJobPolicy.isValidRole(role)) return;
+
+        // Keep the worker's vanilla profession, but stop its brain from choosing
+        // a workstation or meeting target while the custom shift is active.
+        if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(role, level.getDayTime())) {
+            villager.getBrain().eraseMemory(MemoryModuleType.JOB_SITE);
+            villager.getBrain().eraseMemory(MemoryModuleType.POTENTIAL_JOB_SITE);
+            villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        }
 
         CompoundTag tag = villager.getPersistentData();
         if (!role.equals(tag.getString(ROLE_KEY))) tag.putString(ROLE_KEY, role);
@@ -261,10 +274,10 @@ public final class VillagerJobsManager {
             if (!legacyCargo.isEmpty()) return;
         }
 
-        if (workTime && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
-            tag.putLong("vr_job_next_plant", level.getGameTime() + VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
-            if (plantOneSaplingFromStock(level, data, village, villager)) return;
-        }
+        // Planting is a saved navigation task and can take the forester away from trees.
+        // Never interrupt a tree already being felled.
+        if (workTime && !tag.getBoolean(FORESTER_FELLING_KEY)
+                && tickForesterPlanting(level, data, village, villager)) return;
 
         // The saved tree-felling job pauses outside the resident's scheduled shift.
         if (!workTime) return;
@@ -472,59 +485,178 @@ public final class VillagerJobsManager {
         tag.remove(FORESTER_NEXT_CHOP_KEY);
     }
 
-    private static boolean plantOneSaplingFromStock(ServerLevel level, VillageSavedData data,
-                                                     VillageSavedData.Village village, Villager villager) {
-        List<Item> saplings = List.of(Items.OAK_SAPLING, Items.SPRUCE_SAPLING, Items.BIRCH_SAPLING,
-                Items.JUNGLE_SAPLING, Items.ACACIA_SAPLING, Items.DARK_OAK_SAPLING,
-                Items.CHERRY_SAPLING, Items.MANGROVE_PROPAGULE);
-        BlockPos origin = villager.blockPosition();
-        for (Item item : saplings) {
-            var id = BuiltInRegistries.ITEM.getKey(item);
-            if (id == null || village.stock(id.toString()) <= 0 || !(item instanceof BlockItem blockItem)) {
-                continue;
+    private static boolean tickForesterPlanting(ServerLevel level, VillageSavedData data,
+                                                    VillageSavedData.Village village, Villager villager) {
+        CompoundTag tag = villager.getPersistentData();
+        long now = level.getGameTime();
+
+        if (!tag.contains(FORESTER_PLANT_TARGET_KEY)
+                || !tag.contains(FORESTER_PLANT_APPROACH_KEY)
+                || tag.getString(FORESTER_PLANT_ITEM_KEY).isBlank()) {
+            if (now < tag.getLong("vr_job_next_plant")) return false;
+            PlantingPlan plan = findForesterPlantingPlan(level, village, villager);
+            if (plan == null) {
+                // Retry periodically, but keep chopping if no safe loaded clearing exists.
+                tag.putLong("vr_job_next_plant", now + 200L);
+                return false;
             }
-            BlockState sapling = blockItem.getBlock().defaultBlockState();
-            for (int dx = -5; dx <= 5; dx++) {
-                for (int dz = -5; dz <= 5; dz++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        BlockPos pos = origin.offset(dx, dy, dz);
-                        BlockPos soil = pos.below();
-                        if (!level.hasChunkAt(pos) || !level.hasChunkAt(soil)
-                                || !level.getBlockState(pos).isAir()
-                                || nearVillagePoi(level, pos, 5)
-                                || !isSuitableSaplingSoil(level, soil)
-                                || !sapling.canSurvive(level, pos)) continue;
-                        boolean tooCloseToTree = false;
-                        for (int x = -2; x <= 2 && !tooCloseToTree; x++) {
-                            for (int y = -1; y <= 3 && !tooCloseToTree; y++) {
-                                for (int z = -2; z <= 2; z++) {
-                                    BlockPos nearby = pos.offset(x, y, z);
-                                    if (level.hasChunkAt(nearby)
-                                            && (level.getBlockState(nearby).is(BlockTags.LOGS)
-                                                || level.getBlockState(nearby).is(BlockTags.SAPLINGS))) {
-                                        tooCloseToTree = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (tooCloseToTree
-                                || !VillageStockManager.consume(level, data, village, id.toString(), 1)) continue;
-                        if (!level.setBlock(pos, sapling, Block.UPDATE_ALL)) {
-                            village.addStock(id.toString(), 1);
-                            data.markChanged();
-                            return false;
-                        }
-                        data.markChanged();
-                        level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
-                                pos.getX() + 0.5D, pos.getY() + 0.7D, pos.getZ() + 0.5D,
-                                2, 0.2D, 0.15D, 0.2D, 0.01D);
-                        return true;
-                    }
+            var itemId = BuiltInRegistries.ITEM.getKey(plan.item());
+            if (itemId == null) return false;
+            tag.putLong(FORESTER_PLANT_TARGET_KEY, plan.saplingPos().asLong());
+            tag.putLong(FORESTER_PLANT_APPROACH_KEY, plan.approach().asLong());
+            tag.putString(FORESTER_PLANT_ITEM_KEY, itemId.toString());
+            villager.getNavigation().stop();
+        }
+
+        BlockPos saplingPos = BlockPos.of(tag.getLong(FORESTER_PLANT_TARGET_KEY));
+        BlockPos approach = BlockPos.of(tag.getLong(FORESTER_PLANT_APPROACH_KEY));
+        Item item = foresterSaplings().stream()
+                .filter(candidate -> {
+                    var id = BuiltInRegistries.ITEM.getKey(candidate);
+                    return id != null && id.toString().equals(tag.getString(FORESTER_PLANT_ITEM_KEY));
+                })
+                .findFirst().orElse(Items.AIR);
+        var itemId = BuiltInRegistries.ITEM.getKey(item);
+        if (!(item instanceof BlockItem blockItem) || itemId == null
+                || village.stock(tag.getString(FORESTER_PLANT_ITEM_KEY)) <= 0
+                || !isSafeForesterPlantingSpot(level, village, saplingPos,
+                        blockItem.getBlock().defaultBlockState())
+                || !isWalkableForesterApproach(level, approach)) {
+            clearForesterPlantingTarget(tag);
+            tag.putLong("vr_job_next_plant", now + 200L);
+            return false;
+        }
+
+        if (villager.distanceToSqr(approach.getX() + 0.5D, approach.getY(),
+                approach.getZ() + 0.5D) <= 4.0D) {
+            String id = itemId.toString();
+            if (!VillageStockManager.consume(level, data, village, id, 1)) {
+                clearForesterPlantingTarget(tag);
+                tag.putLong("vr_job_next_plant", now + 200L);
+                return false;
+            }
+            if (!level.setBlock(saplingPos, blockItem.getBlock().defaultBlockState(), Block.UPDATE_ALL)) {
+                village.addStock(id, 1);
+                data.markChanged();
+                clearForesterPlantingTarget(tag);
+                tag.putLong("vr_job_next_plant", now + 200L);
+                return false;
+            }
+
+            data.markChanged();
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                    saplingPos.getX() + 0.5D, saplingPos.getY() + 0.7D, saplingPos.getZ() + 0.5D,
+                    2, 0.2D, 0.15D, 0.2D, 0.01D);
+            villager.swing(InteractionHand.MAIN_HAND);
+            clearForesterPlantingTarget(tag);
+            tag.putLong("vr_job_next_plant", now + VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
+            return true;
+        }
+
+        if (villager.getNavigation().isDone()) {
+            var path = villager.getNavigation().createPath(approach, 0);
+            if (path == null || !path.canReach()) {
+                clearForesterPlantingTarget(tag);
+                tag.putLong("vr_job_next_plant", now + 200L);
+                return false;
+            }
+            villager.getNavigation().moveTo(path, 0.88D);
+        }
+        // Keep the worker focused on reaching the planting site instead of selecting a tree.
+        return true;
+    }
+
+    private static PlantingPlan findForesterPlantingPlan(ServerLevel level,
+                                                          VillageSavedData.Village village,
+                                                          Villager villager) {
+        BlockPos origin = villager.blockPosition();
+        List<BlockPos> candidates = new ArrayList<>();
+        int radius = 24;
+        for (int dx = -radius; dx <= radius; dx += 2) {
+            for (int dz = -radius; dz <= radius; dz += 2) {
+                if (dx * dx + dz * dz > radius * radius) continue;
+                BlockPos column = origin.offset(dx, 0, dz);
+                if (!level.hasChunkAt(column)) continue;
+                BlockPos surface = level.getHeightmapPos(
+                        Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+                if (level.hasChunkAt(surface) && level.hasChunkAt(surface.below())) {
+                    candidates.add(surface.immutable());
                 }
             }
         }
-        return false;
+        candidates.sort(Comparator.comparingDouble(pos -> pos.distSqr(origin)));
+
+        Item plantingItem = null;
+        for (Item item : foresterSaplings()) {
+            var id = BuiltInRegistries.ITEM.getKey(item);
+            if (id != null && village.stock(id.toString()) > 0) {
+                plantingItem = item;
+                break;
+            }
+        }
+        if (!(plantingItem instanceof BlockItem blockItem)) return null;
+
+        BlockState sapling = blockItem.getBlock().defaultBlockState();
+        int checked = 0;
+        for (BlockPos pos : candidates) {
+            if (checked++ >= 24) break;
+            if (!isSafeForesterPlantingSpot(level, village, pos, sapling)) continue;
+            for (Direction side : HORIZONTAL) {
+                BlockPos approach = pos.relative(side);
+                if (!isWalkableForesterApproach(level, approach)) continue;
+                double distanceToApproach = villager.distanceToSqr(
+                        approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
+                var path = villager.getNavigation().createPath(approach, 0);
+                if (distanceToApproach <= 4.0D || path != null && path.canReach()) {
+                    return new PlantingPlan(pos.immutable(), approach.immutable(), plantingItem);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<Item> foresterSaplings() {
+        return List.of(Items.OAK_SAPLING, Items.SPRUCE_SAPLING, Items.BIRCH_SAPLING,
+                Items.JUNGLE_SAPLING, Items.ACACIA_SAPLING, Items.DARK_OAK_SAPLING,
+                Items.CHERRY_SAPLING, Items.MANGROVE_PROPAGULE);
+    }
+
+    private static boolean isSafeForesterPlantingSpot(ServerLevel level,
+                                                       VillageSavedData.Village village,
+                                                       BlockPos pos, BlockState sapling) {
+        if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.below())
+                || !(level.getBlockState(pos).isAir() || level.getBlockState(pos).canBeReplaced())
+                || nearVillagePoi(level, pos, 5)
+                || !isSuitableSaplingSoil(level, pos.below())
+                || !sapling.canSurvive(level, pos)) return false;
+
+        // Leave at least one free block around a new sapling to avoid planting inside an old tree.
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 2; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    BlockPos nearby = pos.offset(x, y, z);
+                    if (!level.hasChunkAt(nearby)) continue;
+                    BlockState state = level.getBlockState(nearby);
+                    if (state.is(BlockTags.LOGS) || state.is(BlockTags.SAPLINGS)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isWalkableForesterApproach(ServerLevel level, BlockPos approach) {
+        if (!level.hasChunkAt(approach) || !level.hasChunkAt(approach.above())
+                || !level.hasChunkAt(approach.below())) return false;
+        return level.getBlockState(approach).isAir()
+                && level.getBlockState(approach.above()).isAir()
+                && level.getFluidState(approach).isEmpty()
+                && level.getBlockState(approach.below()).isSolid();
+    }
+
+    private static void clearForesterPlantingTarget(CompoundTag tag) {
+        tag.remove(FORESTER_PLANT_TARGET_KEY);
+        tag.remove(FORESTER_PLANT_APPROACH_KEY);
+        tag.remove(FORESTER_PLANT_ITEM_KEY);
     }
 
     private static boolean canStoreDrops(VillageSavedData.Village village, List<ItemStack> drops) {
@@ -768,7 +900,7 @@ public final class VillagerJobsManager {
             tag.putBoolean(MINE_RETURNING_KEY, true);
             return;
         }
-        placeMineTorch(level, data, village, villager, current, index, route.size(), tag);
+        placeMineTorch(level, data, village, villager, current, routeDirection, index, route.size(), tag);
 
         if (index < route.size() - 1) {
             BlockPos next = route.get(index + 1);
@@ -1210,43 +1342,41 @@ public final class VillagerJobsManager {
 
     private static void placeMineTorch(ServerLevel level, VillageSavedData data,
                                         VillageSavedData.Village village, Villager villager,
-                                        BlockPos feet, int routeIndex, int routeSize,
-                                        CompoundTag tag) {
+                                        BlockPos feet, Direction tunnelDirection,
+                                        int routeIndex, int routeSize, CompoundTag tag) {
         if (!VillageJobPolicy.shouldPlaceMineTorch(routeIndex, routeSize)
                 || routeIndex <= tag.getInt(MINE_LAST_TORCH_INDEX_KEY)) return;
 
-        // Record the attempt even when the village has no torch stock; the worker
-        // should not retry the same placement every entity tick.
+        // Put the torch on the gallery's inner edge. The supporting block is one
+        // block farther out than the 3-wide excavation, so later clearing won't remove it.
         tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
-        if (!level.hasChunkAt(feet)
-                || !level.getBlockState(feet).isAir()
-                || level.getBlockEntity(feet) != null) return;
+        if (tunnelDirection == null) return;
 
-        for (Direction side : HORIZONTAL) {
-            BlockPos support = feet.relative(side);
-            if (!level.hasChunkAt(support)) continue;
-            BlockState supportState = level.getBlockState(support);
-            if (!supportState.isFaceSturdy(level, support, side.getOpposite())) continue;
+        Direction side = tunnelDirection.getClockWise();
+        for (Direction wallSide : new Direction[]{side, side.getOpposite()}) {
+            BlockPos torchPos = feet.relative(wallSide);
+            BlockPos supportPos = torchPos.relative(wallSide);
+            if (!level.hasChunkAt(torchPos) || !level.hasChunkAt(supportPos)
+                    || !level.getBlockState(torchPos).isAir()
+                    || level.getBlockEntity(torchPos) != null) continue;
+
+            BlockState supportState = level.getBlockState(supportPos);
+            if (!supportState.isFaceSturdy(level, supportPos, wallSide.getOpposite())) continue;
 
             BlockState torch = Blocks.WALL_TORCH.defaultBlockState()
-                    .setValue(BlockStateProperties.HORIZONTAL_FACING, side.getOpposite());
-            if (!torch.canSurvive(level, feet)
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, wallSide.getOpposite());
+            if (!torch.canSurvive(level, torchPos)
                     || !VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) continue;
-            if (level.setBlock(feet, torch, Block.UPDATE_ALL)) return;
+            if (level.setBlock(torchPos, torch, Block.UPDATE_ALL)) {
+                villager.swing(InteractionHand.MAIN_HAND);
+                return;
+            }
             village.addStock("minecraft:torch", 1);
             data.markChanged();
             return;
         }
 
-        // A floor torch is a safe fallback when the tunnel walls are irregular.
-        BlockState floorTorch = Blocks.TORCH.defaultBlockState();
-        if (floorTorch.canSurvive(level, feet)
-                && VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) {
-            if (!level.setBlock(feet, floorTorch, Block.UPDATE_ALL)) {
-                village.addStock("minecraft:torch", 1);
-                data.markChanged();
-            }
-        }
+        // Never put a torch on the floor where the widened tunnel can break it.
     }
 
     /**
