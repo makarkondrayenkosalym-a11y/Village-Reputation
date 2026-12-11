@@ -15,7 +15,7 @@
 - The player needs reputation strictly greater than 60 (minimum 61).
 - The player needs 10 emeralds in inventory.
 - The interaction remains Shift + right-click on the mayor.
-- No active, recently completed, or historical village order is checked.
+- No active, recently completed, or historical village order is checked. Shift + right-click on the mayor is routed to permit purchase before unrelated dog, find-person or supply-order handlers; the exact target of a find-person order remains available.
 
 ## Compatibility
 
