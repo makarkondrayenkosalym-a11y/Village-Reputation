@@ -3294,6 +3294,19 @@ public final class VillageSystems {
             }
         }
 
+        // Permit purchase takes priority over unrelated active orders when the player
+        // crouch-clicks the mayor. The exact resident requested by a find-person task
+        // remains interactable so that quest can still be completed normally.
+        boolean isActiveFindTarget = "find".equals(tag.getString("vr_order_type"))
+                && tag.hasUUID("vr_order_target")
+                && villager.getUUID().equals(tag.getUUID("vr_order_target"));
+        if (player.isCrouching() && village.isMayor(villager.getUUID()) && !isActiveFindTarget) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            commissionMayorHouse(level, data, village, player, villager);
+            return;
+        }
+
         if ("dog".equals(tag.getString("vr_order_type"))
                 && village.id().equals(tag.getString("vr_order_village"))) {
             event.setCanceled(true);
@@ -3339,12 +3352,6 @@ public final class VillageSystems {
         if (village.id().equals(tag.getString("vr_order_village"))
                 && !tag.getString("vr_order_item").isEmpty()) {
             deliverVillageSupplyOrder(level, data, village, player, villager, tag);
-            return;
-        }
-
-        // The mayor commissions an actual vanilla village house for 10 emeralds.
-        if (village.isMayor(villager.getUUID())) {
-            commissionMayorHouse(level, data, village, player, villager);
             return;
         }
 
