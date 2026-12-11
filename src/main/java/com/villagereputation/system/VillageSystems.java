@@ -15,6 +15,7 @@ import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
 import com.villagereputation.system.VillageJobPolicy;
 import com.villagereputation.system.VillagerJobsManager;
+import com.villagereputation.system.VillagerStuckManager;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerLifecycle;
 import com.villagereputation.villagers.VillagerDialogue;
@@ -560,6 +561,7 @@ public final class VillageSystems {
                 if (VillagerConversation.isLocked(villager)) return;
             }
         }
+        if (VillagerStuckManager.tick(level, data, village, villager)) return;
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
         if (villager.tickCount % 200 == 0) {
