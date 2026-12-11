@@ -3425,8 +3425,6 @@ public final class VillageSystems {
         player.displayClientMessage(Component.literal("§a✓ " + category + " выполнен! Получено "
                 + rewardAmount + " × " + orderItemName(rewardItemId) + " и +" + reward
                 + " репутации. Запасы деревни пополнены."), false);
-        tag.putBoolean("vr_village_task_completed_" + village.id(), true);
-        player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
         clearVillageOrder(level, tag);
         data.markChanged();
     }
