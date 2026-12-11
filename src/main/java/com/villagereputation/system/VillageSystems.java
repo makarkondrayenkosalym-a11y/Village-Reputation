@@ -10,6 +10,7 @@ import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.network.TravelPacket;
 import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
+import com.villagereputation.quests.LostDogQuestManager;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
@@ -193,6 +194,8 @@ public final class VillageSystems {
             data.markChanged();
             return;
         }
+
+        if (LostDogQuestManager.onEntityJoin(level, joined)) return;
 
         if (joined instanceof net.minecraft.world.entity.monster.Pillager pillager) {
             String raidId = pillager.getPersistentData().getString("vr_raid_event_id");
@@ -2393,6 +2396,7 @@ public final class VillageSystems {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
 
         Entity victim = event.getEntity();
+        LostDogQuestManager.onEntityDeath(level, victim);
         if (victim instanceof ServerPlayer deadPlayer) {
             VillagerConversation.close(deadPlayer, null);
         }
@@ -2619,6 +2623,7 @@ public final class VillageSystems {
         if (player.tickCount % 10 == 0) {
             updateExpulsionProgress(level, data, player);
             updateFindTargetMarker(level, player);
+            LostDogQuestManager.tick(level, data, player);
         }
         if (player.tickCount % 40 != 0) return;
         VillageSavedData.Village village = data.findNearest(level.dimension(), player.blockPosition(), data.villageRadius());
@@ -2654,6 +2659,19 @@ public final class VillageSystems {
                     + "\nПодойди к нему — над ним появится красная метка"
                     + "\nНажми ПКМ по нужному жителю"
                     + "\nНаграда: +" + Math.max(1, orderTag.getInt("vr_order_reward")) + " репутации";
+        } else if (village.id().equals(orderTag.getString("vr_order_village"))
+                && "dog".equals(orderTag.getString("vr_order_type"))
+                && orderTag.hasUUID("vr_order_dog")) {
+            long daysLeft = Math.max(0L, orderTag.getLong("vr_order_expire_day")
+                    - level.getDayTime() / 24000L);
+            orderSummary = "Задание: найти пропавшую собаку"
+                    + "\nКличка: " + orderTag.getString("vr_order_dog_name")
+                    + "\nХозяин: " + orderTag.getString("vr_order_giver_name")
+                    + (orderTag.getBoolean("vr_order_dog_found")
+                        ? "\nСобака найдена. Вернись вместе с ней к хозяину."
+                        : "\nИсследуй окрестности деревни и найди собаку сам.")
+                    + "\nНаграда: +" + Math.max(1, orderTag.getInt("vr_order_reward")) + " репутации"
+                    + "\nОсталось: " + daysLeft + " игровых дн.";
         } else if (village.id().equals(orderTag.getString("vr_order_village"))
                 && !orderTag.getString("vr_order_item").isEmpty()) {
             String orderItem = orderTag.getString("vr_order_item");
@@ -3113,8 +3131,10 @@ public final class VillageSystems {
             int reputation = village.getReputation(player.getUUID());
             List<Villager> possibleTargets = level.getEntitiesOfClass(Villager.class,
                     new AABB(village.center()).inflate(48.0D, 16.0D, 48.0D),
-                    resident -> resident.isAlive() && !resident.isBaby());
-            if (!possibleTargets.isEmpty() && level.random.nextInt(5) == 0) {
+                    resident -> resident.isAlive() && !resident.isBaby()
+                            && village.containsResident(resident.getUUID()));
+            int questRoll = level.random.nextInt(10);
+            if (!possibleTargets.isEmpty() && questRoll < 2) {
                 Villager target = possibleTargets.get(level.random.nextInt(possibleTargets.size()));
                 VillagerIdentity.initialize(target);
                 int deadline = Math.max(2, VillageQuestDifficulty.deadlineDays(reputation));
@@ -3131,6 +3151,9 @@ public final class VillageSystems {
                         + VillagerIdentity.name(target) + ". Подойди поближе — над ним появится красная метка, "
                         + "затем нажми ПКМ по нему. Награда: +5 репутации. Срок: " + deadline + " игровых дн."), false);
                 data.addNews(village, "Жители попросили игрока найти " + VillagerIdentity.name(target));
+                return;
+            }
+            if (questRoll == 2 && LostDogQuestManager.tryStart(level, data, village, player, reputation)) {
                 return;
             }
 
@@ -3211,7 +3234,8 @@ public final class VillageSystems {
         };
     }
 
-    private void clearVillageOrder(CompoundTag tag) {
+    private void clearVillageOrder(ServerLevel level, CompoundTag tag) {
+        LostDogQuestManager.cancel(level, tag);
         tag.remove("vr_order_village");
         tag.remove("vr_order_type");
         tag.remove("vr_order_target");
@@ -3224,6 +3248,24 @@ public final class VillageSystems {
         tag.remove("vr_order_reward_amount");
         tag.remove("vr_order_expire_day");
         tag.remove("vr_order_tier");
+        tag.remove("vr_order_dog");
+        tag.remove("vr_order_dog_name");
+        tag.remove("vr_order_giver");
+        tag.remove("vr_order_giver_name");
+        tag.remove("vr_order_dog_found");
+    }
+
+    @SubscribeEvent
+    public void onLostDogInteract(PlayerInteractEvent.EntityInteract event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(event.getTarget() instanceof Wolf wolf)
+                || player.level().isClientSide
+                || event.getHand() != InteractionHand.MAIN_HAND) return;
+        ServerLevel level = player.serverLevel();
+        if (LostDogQuestManager.onDogInteract(level, VillageSavedData.get(level), player, wolf)) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
     }
 
     @SubscribeEvent
@@ -3250,6 +3292,16 @@ public final class VillageSystems {
                     village.getReputation(player.getUUID()), "greeting", 20L * 45L)) {
                 villagerTag.putBoolean(greetingKey, true);
             }
+        }
+
+        if ("dog".equals(tag.getString("vr_order_type"))
+                && village.id().equals(tag.getString("vr_order_village"))) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            player.displayClientMessage(Component.literal("§eНайди собаку "
+                    + tag.getString("vr_order_dog_name") + " и приведи её к "
+                    + tag.getString("vr_order_giver_name") + "."), true);
+            return;
         }
 
         // A person-search assignment is completed by right-clicking the exact resident.
