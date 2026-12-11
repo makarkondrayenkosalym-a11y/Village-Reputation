@@ -44,10 +44,12 @@ class VillageJobPolicyTest {
     void minersAndForestersCannotBePulledIntoConversationDuringWork() {
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 2000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 11000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 10000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 10000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 12000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 14000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 14000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 15999));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 16000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 2000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 9000));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.MINER));
@@ -83,8 +85,8 @@ class VillageJobPolicyTest {
         assertTrue(VillageJobPolicy.shouldPlaceMineTorch(11, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(3, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(0, 12));
-        assertFalse(VillageJobPolicy.shouldEndMineTrip(11));
-        assertTrue(VillageJobPolicy.shouldEndMineTrip(12));
+        assertFalse(VillageJobPolicy.shouldEndMineTrip(63));
+        assertTrue(VillageJobPolicy.shouldEndMineTrip(64));
         assertEquals(91, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
         assertEquals(80, VillageJobPolicy.MINER_MAX_GALLERY_STEPS);
         assertEquals(64, VillageJobPolicy.MINER_MAX_BLOCKS_PER_TRIP);
