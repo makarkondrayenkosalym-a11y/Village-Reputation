@@ -600,7 +600,7 @@ public final class VillagerJobsManager {
         BlockState sapling = blockItem.getBlock().defaultBlockState();
         int checked = 0;
         for (BlockPos pos : candidates) {
-            if (checked++ >= 24) break;
+            if (checked++ >= 48) break;
             if (!isSafeForesterPlantingSpot(level, village, pos, sapling)) continue;
             for (Direction side : HORIZONTAL) {
                 BlockPos approach = pos.relative(side);
