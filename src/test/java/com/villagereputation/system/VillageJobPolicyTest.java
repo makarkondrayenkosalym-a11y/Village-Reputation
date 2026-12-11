@@ -38,6 +38,15 @@ class VillageJobPolicyTest {
         assertEquals(100, VillageJobPolicy.HUNTER_SEARCH_INTERVAL_TICKS);
         assertEquals(40, VillageJobPolicy.HUNTER_VILLAGE_RADIUS);
         assertEquals(24, VillageJobPolicy.HUNTER_LOCAL_RADIUS);
+        assertEquals(18, VillageJobPolicy.HUNTER_PATROL_MIN_RADIUS);
+        assertEquals(36, VillageJobPolicy.HUNTER_PATROL_MAX_RADIUS);
+        assertEquals(96, VillageJobPolicy.HUNTER_PATROL_SEARCH_ATTEMPTS);
+        assertEquals(1_800L, VillageJobPolicy.HUNTER_PATROL_INTERVAL_TICKS);
+        assertEquals(120, VillageJobPolicy.HUNTER_PATROL_WAIT_TICKS);
+        assertTrue(VillageJobPolicy.isHunterPatrolArea(18L * 18L));
+        assertTrue(VillageJobPolicy.isHunterPatrolArea(36L * 36L));
+        assertFalse(VillageJobPolicy.isHunterPatrolArea(17L * 17L));
+        assertFalse(VillageJobPolicy.isHunterPatrolArea(37L * 37L));
         assertEquals(6, VillageJobPolicy.MINER_LOCAL_SITE_RADIUS);
     }
 
@@ -102,10 +111,15 @@ class VillageJobPolicyTest {
     void minesAreKeptAwayFromHomesAndUseBoundedIlluminatedTrips() {
         assertFalse(VillageJobPolicy.isMineSiteFarEnough(43 * 43));
         assertTrue(VillageJobPolicy.isMineSiteFarEnough(44 * 44));
+        assertTrue(VillageJobPolicy.shouldPlaceMineTorch(2, 12));
         assertTrue(VillageJobPolicy.shouldPlaceMineTorch(4, 12));
+        assertTrue(VillageJobPolicy.shouldPlaceMineTorch(6, 12));
         assertTrue(VillageJobPolicy.shouldPlaceMineTorch(11, 12));
+        assertFalse(VillageJobPolicy.shouldPlaceMineTorch(1, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(3, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(0, 12));
+        assertEquals(2, VillageJobPolicy.MINER_TORCH_INTERVAL);
+        assertEquals(64, VillageJobPolicy.MINER_TORCH_STARTER_SUPPLY);
         assertFalse(VillageJobPolicy.shouldEndMineTrip(63));
         assertTrue(VillageJobPolicy.shouldEndMineTrip(64));
         assertEquals(91, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
