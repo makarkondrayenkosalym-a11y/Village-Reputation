@@ -60,7 +60,7 @@ public final class VillageJobPolicy {
     }
 
     /** Keep two assigned miners at separate permanent work zones. */
-    public static boolean isMineSiteSeparated(long distanceSquared) {
+    public static boolean isMineSiteSeparated(double distanceSquared) {
         return distanceSquared >= (long) MINER_SITE_SEPARATION * MINER_SITE_SEPARATION;
     }
 
