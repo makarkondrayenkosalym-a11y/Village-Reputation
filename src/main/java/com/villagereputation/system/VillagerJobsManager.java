@@ -809,7 +809,7 @@ public final class VillagerJobsManager {
                 hunter.getNavigation().stop();
                 if (now >= tag.getLong(HUNTER_NEXT_ATTACK_KEY)) {
                     tag.putLong(HUNTER_NEXT_ATTACK_KEY, now + 20L);
-                    target.hurt(level.damageSources().mobAttack(hunter), 2.5F);
+                    target.hurt(level.damageSources().mobAttack(hunter), 6.0F);
                     hunter.swing(InteractionHand.MAIN_HAND);
                     if (!target.isAlive()) tag.remove(HUNTER_TARGET_KEY);
                 }
@@ -913,6 +913,10 @@ public final class VillagerJobsManager {
 
         int gathered = addHunterHuntingLoot(level, data, village);
         if (gathered > 0) {
+            hunter.swing(InteractionHand.MAIN_HAND);
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                    hunter.getX(), hunter.getY() + 1.0D, hunter.getZ(),
+                    3, 0.25D, 0.25D, 0.25D, 0.02D);
             data.addNews(village, VillagerIdentity.name(hunter) + " вернулся из леса с добычей");
         }
         tag.putBoolean(HUNTER_PATROL_RETURNING_KEY, true);
