@@ -50,9 +50,9 @@ import java.util.UUID;
  */
 public final class VillageExpansionManager {
     private static final int MAX_ADDITIONAL_BUILDINGS = 24;
-    private static final long EXPANSION_INTERVAL = 6_000L;
+    private static final long EXPANSION_INTERVAL = 3_600L;
     private static final int PLACEMENT_ATTEMPTS = 40;
-    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 400L;
+    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 200L;
     private static final int HOUSE_BLOCKS_PER_TICK = 24;
     private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 192;
     private static final long HOUSE_BLOCK_RETRY_TICKS = 1_200L;
@@ -118,7 +118,7 @@ public final class VillageExpansionManager {
         long now = level.getGameTime();
         long next = village.nextExpansionTick();
         if (next < 0L) {
-            village.setNextExpansionTick(now + 6_000L);
+            village.setNextExpansionTick(now + EXPANSION_INTERVAL);
             data.markChanged();
             return false;
         }
@@ -131,7 +131,7 @@ public final class VillageExpansionManager {
         }
         if (now < next) return false;
 
-        // Failed placement is retried after five in-game minutes, not every tick.
+        // Failed placement is retried after three in-game minutes, not every tick.
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
         data.markChanged();
 
