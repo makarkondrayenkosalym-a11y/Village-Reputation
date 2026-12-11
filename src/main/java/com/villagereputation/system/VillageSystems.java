@@ -2578,6 +2578,136 @@ public final class VillageSystems {
         }
     }
 
+    /**
+     * Stores a short-lived personal memory of a witnessed murder on every
+     * currently loaded resident in the settlement. Residents outside the
+     * killer's immediate range keep the memory and react if the player
+     * approaches them later; no unloaded chunk is forced to load.
+     */
+    private void notifyVillagersOfMurder(ServerLevel level, VillageSavedData.Village village,
+                                         ServerPlayer killer, Villager deceased,
+                                         int reputationBeforeKilling) {
+        if (village == null || killer == null || deceased == null) return;
+
+        long now = level.getGameTime();
+        AABB villageArea = new AABB(village.center()).inflate(80.0D, 24.0D, 80.0D);
+        List<Villager> residents = level.getEntitiesOfClass(Villager.class, villageArea,
+                resident -> resident.isAlive() && resident != deceased
+                        && village.containsResident(resident.getUUID()));
+        AABB incidentArea = deceased.getBoundingBox().inflate(32.0D, 16.0D, 32.0D);
+        for (Villager witness : level.getEntitiesOfClass(Villager.class, incidentArea,
+                resident -> resident.isAlive() && resident != deceased
+                        && village.containsResident(resident.getUUID()))) {
+            if (residents.stream().noneMatch(resident -> resident.getUUID().equals(witness.getUUID()))) {
+                residents.add(witness);
+            }
+        }
+
+        for (Villager resident : residents) {
+            CompoundTag memory = resident.getPersistentData();
+            memory.putUUID("vr_murder_fear_player", killer.getUUID());
+            memory.putString("vr_murder_fear_village", village.id());
+            memory.putInt("vr_murder_fear_reputation", Math.max(0, Math.min(100, reputationBeforeKilling)));
+            memory.putLong("vr_murder_fear_until", now + VILLAGER_MURDER_FEAR_TICKS);
+            memory.putLong("vr_murder_next_flee", now + level.random.nextInt(6));
+            memory.putLong("vr_murder_next_speech", now + 30L + level.random.nextInt(70));
+            VillagerConversation.interruptForWork(resident);
+            resident.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.72F + level.random.nextFloat() * 0.18F);
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER,
+                    resident.getX(), resident.getY() + 1.0D, resident.getZ(),
+                    2, 0.22D, 0.28D, 0.22D, 0.01D);
+            resident.getLookControl().setLookAt(killer, 12.0F, 20.0F);
+            if (resident.distanceToSqr(killer) <= VILLAGER_MURDER_FEAR_RADIUS_SQR) {
+                memory.putLong("vr_murder_next_flee", now + 30L);
+                fleeFromPlayer(resident, killer);
+            }
+        }
+
+        String deceasedName = VillagerIdentity.name(deceased);
+        String headline = "Жители стали свидетелями убийства " + deceasedName;
+        String attitude = VillagerMurderReactionPolicy.mayBeTreatedAsAccident(reputationBeforeKilling)
+                ? "До этого игрок пользовался доверием, поэтому некоторые жители надеются, что всё произошло случайно."
+                : "Свидетели испугались игрока и считают его опасным.";
+        dataSafeAddMurderNews(level, village, headline,
+                killer.getGameProfile().getName() + " убил жителя " + deceasedName + ". "
+                        + residents.size() + " жителей получили память об убийстве. "
+                        + attitude + " В течение полутора минут они будут избегать убийцу, а при встрече могут высказать страх или возмущение.");
+
+        level.playSound(null, deceased.blockPosition(), SoundEvents.VILLAGER_NO,
+                net.minecraft.sounds.SoundSource.NEUTRAL, 0.9F, 0.72F);
+        for (ServerPlayer listener : level.players()) {
+            if (listener.isAlive() && listener.distanceToSqr(deceased) <= 128.0D * 128.0D) {
+                listener.sendSystemMessage(Component.literal("§c⚠ Жители увидели, как " 
+                        + killer.getGameProfile().getName() + " убил " + deceasedName
+                        + ". Поселение охватила тревога."));
+            }
+        }
+    }
+
+    private void dataSafeAddMurderNews(ServerLevel level, VillageSavedData.Village village,
+                                       String headline, String details) {
+        VillageSavedData.get(level).addNews(village, headline, details);
+    }
+
+    /**
+     * Residents run away while the killer is close and occasionally speak
+     * directly to players nearby. The line tier is based on reputation before
+     * the death penalty, so trusted players get shocked, doubtful reactions
+     * rather than an instant switch to the hostile script.
+     */
+    private boolean processMurderFear(ServerLevel level, VillageSavedData.Village village,
+                                      Villager villager) {
+        CompoundTag memory = villager.getPersistentData();
+        long now = level.getGameTime();
+        long until = memory.getLong("vr_murder_fear_until");
+        if (until <= 0L) return false;
+        if (now >= until || !village.id().equals(memory.getString("vr_murder_fear_village"))) {
+            memory.remove("vr_murder_fear_player");
+            memory.remove("vr_murder_fear_village");
+            memory.remove("vr_murder_fear_reputation");
+            memory.remove("vr_murder_fear_until");
+            memory.remove("vr_murder_next_flee");
+            memory.remove("vr_murder_next_speech");
+            villager.setSprinting(false);
+            return false;
+        }
+        if (!memory.hasUUID("vr_murder_fear_player")) return false;
+        ServerPlayer killer = level.getServer().getPlayerList()
+                .getPlayer(memory.getUUID("vr_murder_fear_player"));
+        if (killer == null || !killer.isAlive() || killer.serverLevel() != level) return false;
+
+        double distance = villager.distanceToSqr(killer);
+        if (distance > VILLAGER_MURDER_FEAR_RADIUS_SQR) return false;
+
+        villager.getLookControl().setLookAt(killer, 12.0F, 20.0F);
+        if (now >= memory.getLong("vr_murder_next_flee")) {
+            memory.putLong("vr_murder_next_flee", now + 30L);
+            fleeFromPlayer(villager, killer);
+        }
+
+        if (!villager.isBaby() && now >= memory.getLong("vr_murder_next_speech")) {
+            memory.putLong("vr_murder_next_speech", now + 160L + level.random.nextInt(101));
+            int reputationBeforeKilling = memory.getInt("vr_murder_fear_reputation");
+            String reaction = VillagerMurderReactionPolicy.reaction(
+                    reputationBeforeKilling, level.random.nextInt(4));
+            Component speech = Component.literal("§c" + VillagerIdentity.name(villager)
+                    + ": «" + reaction + "»");
+            for (ServerPlayer listener : level.players()) {
+                if (listener.isAlive() && listener.distanceToSqr(villager) <= 28.0D * 28.0D) {
+                    listener.sendSystemMessage(speech);
+                }
+            }
+            villager.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.7F + level.random.nextFloat() * 0.2F);
+        }
+
+        if (villager.tickCount % 40 == 0) {
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER,
+                    villager.getX(), villager.getY() + 1.0D, villager.getZ(),
+                    1, 0.18D, 0.25D, 0.18D, 0.008D);
+        }
+        return true;
+    }
+
     private void notifyVillagersOfLoss(ServerLevel level, VillageSavedData.Village village, Villager deceased) {
         // A miner can die far below ground, dozens of blocks from the village.
         // Mourning is therefore announced to the settlement, not only to entities
