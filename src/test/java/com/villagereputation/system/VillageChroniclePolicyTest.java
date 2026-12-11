@@ -25,4 +25,16 @@ class VillageChroniclePolicyTest {
         assertEquals(4, VillageChroniclePolicy.startIndex(1));
         assertEquals(5, VillageChroniclePolicy.endExclusive(1, 5));
     }
+
+    @Test
+    void commonVillageEventsReceiveUsefulDetailText() {
+        assertTrue(VillageChroniclePolicy.defaultDetails("К деревне прибыл караван")
+                .contains("торговцы"));
+        assertTrue(VillageChroniclePolicy.defaultDetails("В деревне начался небольшой пожар")
+                .contains("потушить огонь"));
+        assertTrue(VillageChroniclePolicy.defaultDetails("Житель получил подарок")
+                .contains("отношения"));
+        assertTrue(VillageChroniclePolicy.defaultDetails("Жители выдали контракт «Строительство»")
+                .contains("выполнить"));
+    }
 }
