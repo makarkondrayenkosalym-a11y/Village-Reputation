@@ -12,9 +12,16 @@ Advancement JSON Minecraft 1.20.1 и серверная выдача. Новые
 - Искупление привязано к ID деревни, в которой репутация достигала 0.
 - Счётчики/ID хранятся в persistent NBT игрока; открытия — стандартной системой Minecraft.
 - Скрытые достижения используют hidden=true; дети привязаны к root, criterion unlock.
+- В JAR проверено 15 advancement JSON (root + 14 детей), все файлы успешно разобраны стандартным JSON parser. Обе achievement class присутствуют.
 
-## Автотесты
-Добавлен `VillageAchievementPolicyTest` для границ репутации, заданий, убийств и числа деревень. Результат CI будет добавлен после сборки.
+## Автотесты и CI
+- Добавлен `VillageAchievementPolicyTest` для границ репутации, заданий, убийств и числа деревень.
+- Workflow run #522: https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48847568665
+- Job `150204059746`: `success`.
+- `:compileJava`, `:reobfJar`, `:test`, `:build` завершились успешно; `BUILD SUCCESSFUL in 21s`.
+- JAR `village_reputation-1.22.jar`, 451,144 bytes.
+- SHA-256: `eb5b82f8e2d5804c6aad1504e405b74947597034018dcf19df9a86303f8d6795`.
+- Built source commit: `b85878bd21a7b2683e8b412a56fd70ccd5b49525`.
 
 ## Ручная проверка
 Minecraft клиент/мир ещё не запускался. См. игровой чек-лист в `HANDOFF_V1.22.md`.
@@ -24,4 +31,4 @@ Minecraft клиент/мир ещё не запускался. См. игров
 - Убийство вдали от известной деревни не засчитывается.
 - Проверка внешнего вида вкладки и уведомлений требует ручного запуска клиента.
 
-Целевая среда: Forge 47.2.0 / Minecraft 1.20.1 / Java 17. Итоговый статус — после CI и ручной проверки.
+Целевая среда: Forge 47.2.0 / Minecraft 1.20.1 / Java 17.
