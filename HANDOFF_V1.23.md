@@ -5,7 +5,8 @@
 - Minecraft 1.20.1 / Forge 47.2.0 / Java 17
 - Версия мода: 1.23
 - Рабочая ветка: `feature/v1.23-expanded-achievements`
-- База: `1467b5e45855216e9ff84f962b658b2074262e1a` (`feature/v1.22-village-achievements`).
+- Исходный код, который собран CI: `8c3e55234cce6e89cba49cc1b2072affe80ea551`
+- Последующие коммиты ветки меняли только HANDOFF/AUDIT.
 
 ## Содержание
 - Всего 34 пользовательских достижения: предыдущие 14 и 20 новых.
@@ -25,7 +26,17 @@
 - `VillageEventManager.finish`: типизированная выдача достижений за десять видов просьб/событий.
 - Логика выдачи: `achievements/VillageAchievements.java`; чистые пороги: `VillageAchievementPolicy.java`.
 
-## Ручная проверка в игре — обязательна
+## Результаты CI и JAR
+- Workflow run #523: https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48853875886
+- Run ID: `48853875886`; job ID: `150226287311`; результат: `success`.
+- Успешно выполнены: `:compileJava`, `:reobfJar`, `:test`, `:build`; `BUILD SUCCESSFUL in 23s`.
+- Artifact ID: `16559313179`; artifact name: `Village-Reputation-8c3e55234cce6e89cba49cc1b2072affe80ea551`.
+- JAR: `village_reputation-1.23.jar`, 467,494 bytes.
+- JAR SHA-256: `7851a9b6657646da757aa5acdc49d65666416f534dbf43d826550e66803e985c`.
+- Внутри JAR проверено: `mods.toml version="1.23"`, ровно 40 advancement JSON (34 достижения + 5 категорий + root). Проверены JSON-синтаксис, parent-ссылки, координаты x/y, criterion `unlock`, обе локализации и наличие achievement-классов.
+- Файл скачан и проверен: `/mnt/data/Village-Reputation-1.23.jar`.
+
+## Ручная проверка в игре — обязательна, ещё НЕ выполнена
 1. Войти в мир: вкладка «Жизнь деревни» и пять разделов должны быть видны сразу, без выполнения задания.
 2. Найти и вернуть кошку один раз, затем ещё четыре раза; проверить ступени.
 3. Вернуть пропавшую собаку и проверить отдельное достижение.
@@ -43,6 +54,3 @@
 - Уникальные деревни считаются по сохранённому внутреннему ID поселения.
 - События считают успех только в общем методе finish после проверки условий.
 - Убийство и самооборона используют логику версии 1.22 без изменения.
-
-## CI / JAR
-Ожидает workflow после push. Внести URL run, результат build/test, artifact ID, точное имя JAR и SHA-256 после сборки.
