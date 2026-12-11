@@ -74,7 +74,7 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - main не менялся.
 - Существующие PR не объединялись и не редактировались.
 - Новый PR не создавался.
-- Точная сборка и результат GitHub Actions указываются после проверки CI.
+- Успешная итоговая сборка и точные данные JAR указаны в разделе «Финальная проверка» ниже.
 
 ## Продолжение в новом чате
 Прочитать этот файл и AUDIT_LOG_V1.14.md, проверить GitHub Actions для последнего commit ветки и получить итоговый JAR. Не менять main, не открывать PR и не объединять существующие PR без отдельного разрешения пользователя.
@@ -90,11 +90,11 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Commit `39eb584fa6e9fd7d1a07666100ae53c88ca7e760`, run `48738371618`: compile passed and 76 of 77 tests passed. One remaining stale assertion still expected builder shift to end at 15:00; corrected in test-only commit `a9c46af741b5318a547eab607231a8a0ab3d96e6`.
 
 **Final validation confirmed on 11 December 2026:**
-- GitHub Actions run **48738710918** succeeded for source/doc branch commit `d1ba3c1ab73ef94c0eb6cf89b8b2e361f2251efa`.
+- GitHub Actions run **48739269619** succeeded for final source/workflow commit `7e02b8992aa9205a85eadfd9af5d1062eee65549`.
 - `gradle --no-daemon clean build` completed successfully, including compilation, tests and reobfuscation.
-- The build artifact was uploaded successfully: artifact ID `16498172436`.
-- All **77 unit tests passed**. Earlier failed runs listed below were intermediate commits with a compile-visibility error or stale test assertions; these were corrected before this successful run.
-- Final local JAR checked: `Village-Reputation-1.14.jar`, 386046 bytes. Exact SHA-256 for the latest branch artifact will be appended after the final build run.
+- Build artifact uploaded successfully: artifact ID `16497094210`.
+- All **77 unit tests passed**.
+- Final local JAR checked: `Village-Reputation-1.14.jar`, 386046 bytes, SHA-256 `26544ab3e513b6c80836c691cb0f2f76d10dc92dfb52a74daf18b1557c0dfe9f`.
 
 The Minecraft world itself was not run by CI. Real villager navigation, wall torch placement, tree growth and house placement still require a test in a copy of the user's world.
 
@@ -102,7 +102,7 @@ The Minecraft world itself was not run by CI. Real villager navigation, wall tor
 
 The worker's outfit is currently obtained by assigning a real vanilla villager profession: miner=toolsmith, forester=fletcher, builder=mason. During shifts the mod clears worksite-related Brain memories, but it does not globally remove vanilla trade offers or separate clothes from profession. If the user still requires workers not to trade, a separate follow-up is needed to block trading for assigned workers while preserving their visual appearance; do not claim this is already done.
 
-Last source-code commit validated before this workflow adjustment: `d1ba3c1ab73ef94c0eb6cf89b8b2e361f2251efa`. A final workflow-path-filter build is running after this documentation/workflow update; query the branch and Actions before continuing.
+Last full build verified commit: `7e02b8992aa9205a85eadfd9af5d1062eee65549`. A later commit updates only the two Markdown logs; documentation-only commits are ignored by CI.
 
 
 ## CI workflow adjustment
