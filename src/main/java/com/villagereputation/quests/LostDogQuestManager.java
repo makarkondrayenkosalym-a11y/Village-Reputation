@@ -233,7 +233,7 @@ public final class LostDogQuestManager {
         player.displayClientMessage(Component.literal("§a✓ Собака возвращена хозяину! +"
                 + reward + " репутации."), false);
         clearPlayerDogTask(tag);
-        VillageAchievements.recordQuestCompletion(player);
+        VillageAchievements.recordLostDogCompletion(player, village.id());
         data.markChanged();
     }
 

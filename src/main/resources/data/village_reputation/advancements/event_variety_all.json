@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:events",
+  "display": {
+    "icon": {
+      "item": "minecraft:enchanted_book"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.event_variety_all.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.event_variety_all.description"
+    },
+    "frame": "challenge",
+    "x": 8,
+    "y": 10,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

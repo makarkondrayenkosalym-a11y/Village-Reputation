@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:secrets",
   "display": {
     "icon": {
       "item": "minecraft:iron_sword"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.murderer_hidden.description"
     },
     "frame": "challenge",
+    "x": 2,
+    "y": 4,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

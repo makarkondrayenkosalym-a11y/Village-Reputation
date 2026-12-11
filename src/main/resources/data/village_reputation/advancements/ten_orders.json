@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:orders",
   "display": {
     "icon": {
       "item": "minecraft:diamond"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.ten_orders.description"
     },
     "frame": "goal",
+    "x": -1,
+    "y": 6,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": false

@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:reputation",
   "display": {
     "icon": {
       "item": "minecraft:enchanted_golden_apple"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.redemption_legendary.description"
     },
     "frame": "challenge",
+    "x": 6,
+    "y": 4,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

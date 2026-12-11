@@ -1902,6 +1902,13 @@ public final class VillageSystems {
     }
 
     @SubscribeEvent
+    public void onPlayerLogin(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            VillageAchievements.ensureRoot(player);
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerLogout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             VillagerConversation.close(player, null);
@@ -3536,7 +3543,7 @@ public final class VillageSystems {
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
                 "Найден житель по просьбе деревни");
-        VillageAchievements.recordQuestCompletion(player);
+        VillageAchievements.recordVillageQuestCompletion(player, village.id(), "find_order");
         VillagerPersonality.remember(target, player.getUUID(), 8);
         target.getLookControl().setLookAt(player, 10.0F, 20.0F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + 1.0D,
@@ -3587,7 +3594,7 @@ public final class VillageSystems {
         village.adjustEconomy(3, 2, 1, 3);
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
-        VillageAchievements.recordQuestCompletion(player);
+        VillageAchievements.recordVillageQuestCompletion(player, village.id(), "supply_order");
         if (rewardItem != Items.AIR) {
             ItemStack rewardStack = new ItemStack(rewardItem, rewardAmount);
             if (!player.getInventory().add(rewardStack) && !rewardStack.isEmpty()) {

@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:reputation",
   "display": {
     "icon": {
       "item": "minecraft:barrier"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.outcast.description"
     },
     "frame": "challenge",
+    "x": 0,
+    "y": 4,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

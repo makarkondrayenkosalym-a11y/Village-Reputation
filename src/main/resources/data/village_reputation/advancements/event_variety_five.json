@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:events",
+  "display": {
+    "icon": {
+      "item": "minecraft:book"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.event_variety_five.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.event_variety_five.description"
+    },
+    "frame": "goal",
+    "x": 6,
+    "y": 10,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

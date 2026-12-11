@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:orders",
   "display": {
     "icon": {
       "item": "minecraft:nether_star"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.fifty_orders.description"
     },
     "frame": "challenge",
+    "x": 3,
+    "y": 6,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": false

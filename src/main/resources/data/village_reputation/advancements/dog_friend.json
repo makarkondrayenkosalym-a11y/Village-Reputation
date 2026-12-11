@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:care",
+  "display": {
+    "icon": {
+      "item": "minecraft:bone"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.dog_friend.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.dog_friend.description"
+    },
+    "frame": "goal",
+    "x": -2,
+    "y": 8,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

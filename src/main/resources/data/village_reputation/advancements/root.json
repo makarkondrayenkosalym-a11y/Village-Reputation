@@ -10,6 +10,8 @@
       "translate": "advancements.village_reputation.root.description"
     },
     "background": "minecraft:textures/gui/advancements/backgrounds/adventure.png",
+    "x": 0,
+    "y": 0,
     "show_toast": false,
     "announce_to_chat": false
   },

@@ -1,5 +1,5 @@
 {
-  "parent": "village_reputation:root",
+  "parent": "village_reputation:secrets",
   "display": {
     "icon": {
       "item": "minecraft:wither_skeleton_skull"
@@ -11,6 +11,8 @@
       "translate": "advancements.village_reputation.serial_killer_hidden.description"
     },
     "frame": "challenge",
+    "x": 4,
+    "y": 4,
     "show_toast": true,
     "announce_to_chat": false,
     "hidden": true

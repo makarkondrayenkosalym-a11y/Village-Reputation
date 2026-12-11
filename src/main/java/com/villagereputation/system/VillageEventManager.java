@@ -866,7 +866,7 @@ public final class VillageEventManager {
         }
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
-        VillageAchievements.recordQuestCompletion(player);
+        VillageAchievements.recordEventCompletion(player, tag.getString("vr_event_type"), village.id());
         data.addNews(village, reason);
         village.adjustEconomy(1, 1, 0, 2);
         level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_CELEBRATE,

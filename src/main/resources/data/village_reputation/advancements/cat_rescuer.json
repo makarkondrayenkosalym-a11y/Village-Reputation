@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:care",
+  "display": {
+    "icon": {
+      "item": "minecraft:cod"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.cat_rescuer.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.cat_rescuer.description"
+    },
+    "frame": "task",
+    "x": -6,
+    "y": 8,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

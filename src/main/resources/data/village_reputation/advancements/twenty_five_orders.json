@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:orders",
+  "display": {
+    "icon": {
+      "item": "minecraft:diamond_block"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.twenty_five_orders.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.twenty_five_orders.description"
+    },
+    "frame": "goal",
+    "x": 1,
+    "y": 6,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

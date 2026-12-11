@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:bone"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.care.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.care.description"
+    },
+    "x": 0,
+    "y": 2,
+    "show_toast": false,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

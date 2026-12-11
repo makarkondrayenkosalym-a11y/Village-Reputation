@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:orders",
+  "display": {
+    "icon": {
+      "item": "minecraft:gold_ingot"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.five_orders.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.five_orders.description"
+    },
+    "frame": "task",
+    "x": -3,
+    "y": 6,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

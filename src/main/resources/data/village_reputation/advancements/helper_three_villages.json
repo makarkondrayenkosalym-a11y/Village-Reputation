@@ -1,0 +1,25 @@
+{
+  "parent": "village_reputation:orders",
+  "display": {
+    "icon": {
+      "item": "minecraft:compass"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.helper_three_villages.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.helper_three_villages.description"
+    },
+    "frame": "goal",
+    "x": 5,
+    "y": 6,
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}
