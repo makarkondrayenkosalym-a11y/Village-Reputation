@@ -79,6 +79,7 @@ public final class VillagerJobsManager {
     private static final String MINE_EXHAUSTED_KEY = "vr_miner_exhausted";
     private static final String MINE_TRIP_BLOCKS_KEY = "vr_miner_trip_blocks";
     private static final String MINE_LAST_TORCH_INDEX_KEY = "vr_miner_last_torch_index";
+    private static final String MINE_TORCH_RESERVE_KEY = "vr_miner_torch_reserve";
     private static final String MINE_NEXT_DIG_KEY = "vr_miner_next_dig";
     private static final String FORESTER_FELLING_KEY = "vr_forester_felling";
     private static final String FORESTER_LOGS_KEY = "vr_forester_tree_logs";
@@ -94,6 +95,12 @@ public final class VillagerJobsManager {
     private static final String MINE_PATH_FAILS_KEY = "vr_miner_path_fails";
     private static final String HUNTER_TARGET_KEY = "vr_hunter_target";
     private static final String HUNTER_NEXT_ATTACK_KEY = "vr_hunter_next_attack";
+    private static final String HUNTER_PATROL_TARGET_KEY = "vr_hunter_patrol_target";
+    private static final String HUNTER_PATROL_RETURNING_KEY = "vr_hunter_patrol_returning";
+    private static final String HUNTER_PATROL_WAIT_KEY = "vr_hunter_patrol_wait_until";
+    private static final String HUNTER_NEXT_PATROL_KEY = "vr_hunter_next_patrol";
+    private static final String HUNTER_LAST_PATROL_KEY = "vr_hunter_last_patrol";
+    private static final String HUNTER_PATROL_PATH_RETRY_KEY = "vr_hunter_patrol_path_retry";
     private static final String SHEPHERD_HERD_TARGET_KEY = "vr_shepherd_herd_target";
     private static final int HUNTER_VILLAGE_RADIUS = VillageJobPolicy.HUNTER_VILLAGE_RADIUS;
     private static final int HUNTER_LOCAL_RADIUS = VillageJobPolicy.HUNTER_LOCAL_RADIUS;
@@ -744,6 +751,18 @@ public final class VillagerJobsManager {
                                    VillageSavedData.Village village, Villager hunter,
                                    boolean workTime) {
         CompoundTag tag = hunter.getPersistentData();
+        long now = level.getGameTime();
+
+        // A patrol always ends with a return to the village, even if the work shift ends
+        // while the hunter is in the forest.
+        if (tag.contains(HUNTER_PATROL_TARGET_KEY)) {
+            if (!workTime) {
+                tag.putBoolean(HUNTER_PATROL_RETURNING_KEY, true);
+                tag.remove(HUNTER_PATROL_WAIT_KEY);
+            }
+            if (tickHunterPatrol(level, data, village, hunter, workTime, now)) return;
+        }
+
         if (!workTime) {
             hunter.getNavigation().stop();
             tag.remove(HUNTER_TARGET_KEY);
@@ -751,7 +770,6 @@ public final class VillagerJobsManager {
         }
 
         collectNearbyBones(level, data, village, hunter);
-        long now = level.getGameTime();
         LivingEntity target = null;
         if (tag.hasUUID(HUNTER_TARGET_KEY)) {
             Entity saved = level.getEntity(tag.getUUID(HUNTER_TARGET_KEY));
@@ -762,8 +780,7 @@ public final class VillagerJobsManager {
             }
         }
 
-        if (target == null) {
-            if (now < tag.getLong("vr_hunter_next_search")) return;
+        if (target == null && now >= tag.getLong("vr_hunter_next_search")) {
             AABB search = new AABB(village.center()).inflate(HUNTER_VILLAGE_RADIUS, 12.0D,
                     HUNTER_VILLAGE_RADIUS);
             List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, search,
@@ -782,30 +799,226 @@ public final class VillagerJobsManager {
                 break;
             }
             if (target == null) {
-                hunter.getNavigation().stop();
                 tag.putLong("vr_hunter_next_search",
                         now + VillageJobPolicy.HUNTER_SEARCH_INTERVAL_TICKS);
-                return;
             }
         }
 
-        if (hunter.distanceToSqr(target) <= 3.2D * 3.2D) {
-            hunter.getNavigation().stop();
-            if (now >= tag.getLong(HUNTER_NEXT_ATTACK_KEY)) {
-                tag.putLong(HUNTER_NEXT_ATTACK_KEY, now + 20L);
-                target.hurt(level.damageSources().mobAttack(hunter), 2.5F);
-                hunter.swing(InteractionHand.MAIN_HAND);
-                if (!target.isAlive()) tag.remove(HUNTER_TARGET_KEY);
+        if (target != null) {
+            if (hunter.distanceToSqr(target) <= 3.2D * 3.2D) {
+                hunter.getNavigation().stop();
+                if (now >= tag.getLong(HUNTER_NEXT_ATTACK_KEY)) {
+                    tag.putLong(HUNTER_NEXT_ATTACK_KEY, now + 20L);
+                    target.hurt(level.damageSources().mobAttack(hunter), 2.5F);
+                    hunter.swing(InteractionHand.MAIN_HAND);
+                    if (!target.isAlive()) tag.remove(HUNTER_TARGET_KEY);
+                }
+            } else if (hunter.getNavigation().isDone()) {
+                var path = hunter.getNavigation().createPath(target, 0);
+                if (path != null && path.canReach()) {
+                    hunter.getNavigation().moveTo(path, 0.95D);
+                } else {
+                    tag.remove(HUNTER_TARGET_KEY);
+                    tag.putLong("vr_hunter_next_search", now + 100L);
+                }
             }
-        } else if (hunter.getNavigation().isDone()) {
-            var path = hunter.getNavigation().createPath(target, 0);
-            if (path != null && path.canReach()) {
-                hunter.getNavigation().moveTo(path, 0.95D);
-            } else {
-                tag.remove(HUNTER_TARGET_KEY);
-                tag.putLong("vr_hunter_next_search", now + 100L);
+            return;
+        }
+
+        if (now < tag.getLong(HUNTER_NEXT_PATROL_KEY)) return;
+        BlockPos patrol = findHunterPatrolLocation(level, village, hunter);
+        if (patrol == null) {
+            tag.putLong(HUNTER_NEXT_PATROL_KEY, now + 200L);
+            return;
+        }
+        var path = hunter.getNavigation().createPath(patrol, 0);
+        if (path == null || !path.canReach()) {
+            tag.putLong(HUNTER_NEXT_PATROL_KEY, now + 200L);
+            return;
+        }
+        tag.putLong(HUNTER_PATROL_TARGET_KEY, patrol.asLong());
+        tag.putLong(HUNTER_LAST_PATROL_KEY, patrol.asLong());
+        tag.remove(HUNTER_PATROL_WAIT_KEY);
+        tag.remove(HUNTER_PATROL_PATH_RETRY_KEY);
+        hunter.getNavigation().moveTo(path, 0.86D);
+    }
+
+    private static boolean tickHunterPatrol(ServerLevel level, VillageSavedData data,
+                                            VillageSavedData.Village village, Villager hunter,
+                                            boolean workTime, long now) {
+        CompoundTag tag = hunter.getPersistentData();
+        boolean returning = tag.getBoolean(HUNTER_PATROL_RETURNING_KEY);
+        if (returning) {
+            BlockPos home = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    village.center());
+            if (hunter.distanceToSqr(home.getX() + 0.5D, home.getY(), home.getZ() + 0.5D) <= 36.0D) {
+                hunter.getNavigation().stop();
+                tag.remove(HUNTER_PATROL_TARGET_KEY);
+                tag.remove(HUNTER_PATROL_RETURNING_KEY);
+                tag.remove(HUNTER_PATROL_WAIT_KEY);
+                tag.remove(HUNTER_PATROL_PATH_RETRY_KEY);
+                tag.putLong(HUNTER_NEXT_PATROL_KEY,
+                        now + VillageJobPolicy.HUNTER_PATROL_INTERVAL_TICKS);
+                return true;
+            }
+            if (hunter.getNavigation().isDone() && now >= tag.getLong(HUNTER_PATROL_PATH_RETRY_KEY)) {
+                var path = hunter.getNavigation().createPath(home, 0);
+                if (path != null && path.canReach()) {
+                    hunter.getNavigation().moveTo(path, 0.86D);
+                    tag.remove(HUNTER_PATROL_PATH_RETRY_KEY);
+                } else {
+                    tag.putLong(HUNTER_PATROL_PATH_RETRY_KEY, now + 100L);
+                }
+            }
+            return true;
+        }
+
+        if (!workTime) {
+            tag.putBoolean(HUNTER_PATROL_RETURNING_KEY, true);
+            tag.remove(HUNTER_PATROL_WAIT_KEY);
+            return true;
+        }
+
+        BlockPos target = BlockPos.of(tag.getLong(HUNTER_PATROL_TARGET_KEY));
+        if (!level.hasChunkAt(target) || !isSafeHunterPatrolSpot(level, target)) {
+            hunter.getNavigation().stop();
+            tag.remove(HUNTER_PATROL_TARGET_KEY);
+            tag.remove(HUNTER_PATROL_WAIT_KEY);
+            tag.remove(HUNTER_PATROL_RETURNING_KEY);
+            tag.putLong(HUNTER_NEXT_PATROL_KEY, now + 200L);
+            return true;
+        }
+
+        if (hunter.distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D) > 4.0D) {
+            if (hunter.getNavigation().isDone()) {
+                var path = hunter.getNavigation().createPath(target, 0);
+                if (path != null && path.canReach()) {
+                    hunter.getNavigation().moveTo(path, 0.86D);
+                } else {
+                    tag.remove(HUNTER_PATROL_TARGET_KEY);
+                    tag.remove(HUNTER_PATROL_WAIT_KEY);
+                    tag.putLong(HUNTER_NEXT_PATROL_KEY, now + 200L);
+                }
+            }
+            return true;
+        }
+
+        hunter.getNavigation().stop();
+        if (!tag.contains(HUNTER_PATROL_WAIT_KEY)) {
+            tag.putLong(HUNTER_PATROL_WAIT_KEY,
+                    now + VillageJobPolicy.HUNTER_PATROL_WAIT_TICKS + level.random.nextInt(100));
+            return true;
+        }
+        if (now < tag.getLong(HUNTER_PATROL_WAIT_KEY)) return true;
+
+        int gathered = addHunterHuntingLoot(level, data, village);
+        if (gathered > 0) {
+            data.addNews(village, VillagerIdentity.name(hunter) + " вернулся из леса с добычей");
+        }
+        tag.putBoolean(HUNTER_PATROL_RETURNING_KEY, true);
+        tag.remove(HUNTER_PATROL_WAIT_KEY);
+        hunter.getNavigation().stop();
+        return true;
+    }
+
+    private static BlockPos findHunterPatrolLocation(ServerLevel level,
+                                                      VillageSavedData.Village village,
+                                                      Villager hunter) {
+        CompoundTag tag = hunter.getPersistentData();
+        BlockPos previous = tag.contains(HUNTER_LAST_PATROL_KEY)
+                ? BlockPos.of(tag.getLong(HUNTER_LAST_PATROL_KEY)) : null;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean requireWoodland = pass == 0;
+            List<BlockPos> candidates = new ArrayList<>();
+            for (int attempt = 0; attempt < VillageJobPolicy.HUNTER_PATROL_SEARCH_ATTEMPTS; attempt++) {
+                double angle = level.random.nextDouble() * Math.PI * 2.0D;
+                int distance = VillageJobPolicy.HUNTER_PATROL_MIN_RADIUS
+                        + level.random.nextInt(VillageJobPolicy.HUNTER_PATROL_MAX_RADIUS
+                        - VillageJobPolicy.HUNTER_PATROL_MIN_RADIUS + 1);
+                int x = village.center().getX() + (int) Math.round(Math.cos(angle) * distance);
+                int z = village.center().getZ() + (int) Math.round(Math.sin(angle) * distance);
+                BlockPos column = new BlockPos(x, village.center().getY(), z);
+                if (!level.hasChunkAt(column)) continue;
+                BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+                if (!VillageJobPolicy.isHunterPatrolArea(surface.distSqr(village.center()))
+                        || !isSafeHunterPatrolSpot(level, surface)
+                        || nearVillagePoi(level, surface, 5)
+                        || (previous != null && previous.distSqr(surface) < 8L * 8L)
+                        || (requireWoodland && !hasHunterForestCover(level, surface))) continue;
+                var path = hunter.getNavigation().createPath(surface, 0);
+                if (path == null || !path.canReach()) continue;
+                candidates.add(surface.immutable());
+            }
+            if (!candidates.isEmpty()) {
+                candidates.sort(Comparator.comparingDouble(pos -> hunter.distanceToSqr(
+                        pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D)));
+                return candidates.get(0);
             }
         }
+        return null;
+    }
+
+    private static boolean isSafeHunterPatrolSpot(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.above()) || !level.hasChunkAt(pos.below())
+                || !level.getFluidState(pos).isEmpty()) return false;
+        BlockState feet = level.getBlockState(pos);
+        BlockState head = level.getBlockState(pos.above());
+        if ((!feet.isAir() && !(feet.canBeReplaced()
+                && feet.getCollisionShape(level, pos).isEmpty()))
+                || (!head.isAir() && !(head.canBeReplaced()
+                && head.getCollisionShape(level, pos.above()).isEmpty()))
+                || feet.is(Blocks.FIRE) || feet.is(Blocks.SOUL_FIRE)) return false;
+        BlockState floor = level.getBlockState(pos.below());
+        return floor.isFaceSturdy(level, pos.below(), Direction.UP)
+                && !floor.is(Blocks.MAGMA_BLOCK)
+                && !floor.is(Blocks.CAMPFIRE)
+                && !floor.is(Blocks.SOUL_CAMPFIRE);
+    }
+
+    private static boolean hasHunterForestCover(ServerLevel level, BlockPos pos) {
+        int cover = 0;
+        for (int dx = -4; dx <= 4; dx += 2) {
+            for (int dz = -4; dz <= 4; dz += 2) {
+                for (int dy = 1; dy <= 5; dy += 2) {
+                    BlockPos sample = pos.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(sample)) continue;
+                    BlockState state = level.getBlockState(sample);
+                    if (state.is(BlockTags.LEAVES)) cover++;
+                    else if (state.is(BlockTags.LOGS)) cover += 2;
+                    if (cover >= 4) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int addHunterHuntingLoot(ServerLevel level, VillageSavedData data,
+                                            VillageSavedData.Village village) {
+        List<Item> meatTypes = List.of(Items.BEEF, Items.PORKCHOP, Items.MUTTON,
+                Items.CHICKEN, Items.RABBIT);
+        Item meat = meatTypes.get(level.random.nextInt(meatTypes.size()));
+        int gathered = addHunterStock(data, village, meat, 2 + level.random.nextInt(3));
+        if (level.random.nextInt(3) == 0) {
+            gathered += addHunterStock(data, village, Items.LEATHER, 1);
+        }
+        if (level.random.nextInt(3) == 0) {
+            gathered += addHunterStock(data, village, Items.BONE, 1);
+        }
+        return gathered;
+    }
+
+    private static int addHunterStock(VillageSavedData data, VillageSavedData.Village village,
+                                      Item item, int requested) {
+        var itemId = BuiltInRegistries.ITEM.getKey(item);
+        if (itemId == null || requested <= 0) return 0;
+        String key = itemId.toString();
+        int accepted = Math.min(requested, Math.max(0,
+                VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock(key)));
+        if (accepted > 0) {
+            village.addStock(key, accepted);
+            data.markChanged();
+        }
+        return accepted;
     }
 
     private static boolean isHuntableTarget(Entity entity, VillageSavedData.Village village) {
@@ -887,7 +1100,8 @@ public final class VillagerJobsManager {
         if (!village.shepherdPenBuilt()) {
             CompoundTag tag = shepherd.getPersistentData();
             if (now < tag.getLong("vr_shepherd_next_pen_attempt")) return;
-            tag.putLong("vr_shepherd_next_pen_attempt", now + 600L);
+            tag.putLong("vr_shepherd_next_pen_attempt",
+                    now + VillageHerdPolicy.PEN_SEARCH_INTERVAL_TICKS);
             BlockPos center = findShepherdPenLocation(level, village);
             if (center == null || !buildShepherdPen(level, center)) return;
             village.setShepherdPenCenter(center);
@@ -921,23 +1135,31 @@ public final class VillagerJobsManager {
     private static BlockPos findShepherdPenLocation(ServerLevel level,
                                                      VillageSavedData.Village village) {
         BlockPos origin = village.center();
-        for (int attempt = 0; attempt < 64; attempt++) {
+        for (int attempt = 0; attempt < VillageHerdPolicy.PEN_SEARCH_ATTEMPTS; attempt++) {
             double angle = level.random.nextDouble() * Math.PI * 2.0D;
-            int distance = 12 + level.random.nextInt(13);
+            int distance = 10 + level.random.nextInt(21);
             int x = origin.getX() + (int) Math.round(Math.cos(angle) * distance);
             int z = origin.getZ() + (int) Math.round(Math.sin(angle) * distance);
             BlockPos column = new BlockPos(x, origin.getY(), z);
             if (!level.hasChunkAt(column)) continue;
             BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
             BlockPos center = new BlockPos(x, surface.getY(), z);
-            if (center.distSqr(origin) < 10L * 10L
+            if (center.distSqr(origin) < 8L * 8L
                     || center.distSqr(origin) > 30L * 30L
-                    || village.hasExpandedBuildingNear(center, 12)
-                    || nearVillagePoi(level, center, 8)
+                    || village.hasExpandedBuildingNear(center, 10)
+                    || nearVillagePoi(level, center, 5)
                     || !isClearShepherdPenArea(level, center)) continue;
             return center.immutable();
         }
         return null;
+    }
+
+    private static boolean isShepherdClearableAir(ServerLevel level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.isAir() || (state.canBeReplaced()
+                && level.getFluidState(pos).isEmpty()
+                && state.getCollisionShape(level, pos).isEmpty()
+                && !state.is(Blocks.FIRE) && !state.is(Blocks.SOUL_FIRE));
     }
 
     private static boolean isClearShepherdPenArea(ServerLevel level, BlockPos center) {
@@ -945,14 +1167,16 @@ public final class VillagerJobsManager {
             for (int dz = -3; dz <= 3; dz++) {
                 BlockPos feet = center.offset(dx, 0, dz);
                 BlockPos floor = feet.below();
-                if (!level.hasChunkAt(feet) || !level.hasChunkAt(floor)
-                        || !level.getBlockState(feet).isAir()
-                        || !level.getBlockState(feet.above()).isAir()
-                        || !level.getFluidState(feet).isEmpty()) return false;
+                if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.above())
+                        || !level.hasChunkAt(floor)
+                        || !isShepherdClearableAir(level, feet)
+                        || !isShepherdClearableAir(level, feet.above())) return false;
                 BlockState ground = level.getBlockState(floor);
                 if (!ground.isFaceSturdy(level, floor, Direction.UP)
-                        || !(ground.is(BlockTags.DIRT) || ground.is(Blocks.GRASS_BLOCK)
-                            || ground.is(Blocks.COARSE_DIRT) || ground.is(Blocks.PODZOL))) return false;
+                        || ground.is(Blocks.MAGMA_BLOCK)
+                        || ground.is(Blocks.CAMPFIRE)
+                        || ground.is(Blocks.SOUL_CAMPFIRE)
+                        || ground.is(Blocks.CACTUS)) return false;
             }
         }
         AABB bounds = new AABB(center.getX() - 3, center.getY(), center.getZ() - 3,
@@ -961,7 +1185,23 @@ public final class VillagerJobsManager {
                 LivingEntity::isAlive).isEmpty();
     }
 
+    private static void clearShepherdPenVegetation(ServerLevel level, BlockPos center) {
+        for (int dx = -SHEPHERD_PEN_RADIUS; dx <= SHEPHERD_PEN_RADIUS; dx++) {
+            for (int dz = -SHEPHERD_PEN_RADIUS; dz <= SHEPHERD_PEN_RADIUS; dz++) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)) continue;
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.isAir() && isShepherdClearableAir(level, pos)) {
+                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                    }
+                }
+            }
+        }
+    }
+
     private static boolean buildShepherdPen(ServerLevel level, BlockPos center) {
+        clearShepherdPenVegetation(level, center);
         List<BlockPos> fencePositions = new ArrayList<>();
         BlockPos gatePos = center.offset(0, 0, -SHEPHERD_PEN_RADIUS);
         for (int dx = -SHEPHERD_PEN_RADIUS; dx <= SHEPHERD_PEN_RADIUS; dx++) {
@@ -1277,6 +1517,11 @@ public final class VillagerJobsManager {
         } else if (VillageJobPolicy.HUNTER.equals(role)) {
             tag.remove(HUNTER_TARGET_KEY);
             tag.remove(HUNTER_NEXT_ATTACK_KEY);
+            tag.remove(HUNTER_PATROL_TARGET_KEY);
+            tag.remove(HUNTER_PATROL_RETURNING_KEY);
+            tag.remove(HUNTER_PATROL_WAIT_KEY);
+            tag.remove(HUNTER_PATROL_PATH_RETRY_KEY);
+            tag.putLong(HUNTER_NEXT_PATROL_KEY, 0L);
         } else if (VillageJobPolicy.SHEPHERD.equals(role)) {
             tag.remove(SHEPHERD_HERD_TARGET_KEY);
         }
@@ -1296,7 +1541,7 @@ public final class VillagerJobsManager {
             case VillageJobPolicy.BUILDER ->
                     new JobProfile("Строитель", VillagerProfession.MASON, Items.IRON_SHOVEL);
             case VillageJobPolicy.HUNTER ->
-                    new JobProfile("Охотник", VillagerProfession.BUTCHER, Items.IRON_AXE);
+                    new JobProfile("Охотник", VillagerProfession.BUTCHER, Items.IRON_SWORD);
             case VillageJobPolicy.SHEPHERD ->
                     new JobProfile("Пастух", VillagerProfession.SHEPHERD, Items.SHEARS);
             default -> null;
@@ -1317,6 +1562,9 @@ public final class VillagerJobsManager {
                                    VillageSavedData.Village village, Villager villager,
                                    SimpleContainer cargo, boolean workTime) {
         CompoundTag tag = villager.getPersistentData();
+        if (!tag.contains(MINE_TORCH_RESERVE_KEY)) {
+            tag.putInt(MINE_TORCH_RESERVE_KEY, VillageJobPolicy.MINER_TORCH_STARTER_SUPPLY);
+        }
         List<BlockPos> route = readMineRoute(tag);
         boolean routeReady = route.size() >= MINE_MIN_DEPTH + 1
                 && route.size() <= VillageJobPolicy.MINER_MAX_ROUTE_CELLS;
@@ -1930,14 +2178,27 @@ public final class VillagerJobsManager {
             BlockState torch = Blocks.WALL_TORCH.defaultBlockState()
                     .setValue(BlockStateProperties.HORIZONTAL_FACING, wallSide.getOpposite());
             if (!torch.canSurvive(level, torchPos)) continue;
-            if (!reuseStandingTorch
-                    && !VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) continue;
+            boolean usedVillageStock = false;
+            boolean usedTorchReserve = false;
+            if (!reuseStandingTorch) {
+                usedVillageStock = VillageStockManager.consume(
+                        level, data, village, "minecraft:torch", 1);
+                if (!usedVillageStock) {
+                    int reserve = Math.max(0, tag.getInt(MINE_TORCH_RESERVE_KEY));
+                    if (reserve <= 0) continue;
+                    tag.putInt(MINE_TORCH_RESERVE_KEY, reserve - 1);
+                    usedTorchReserve = true;
+                }
+            }
             if (level.setBlock(torchPos, torch, Block.UPDATE_ALL)) {
                 tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
                 villager.swing(InteractionHand.MAIN_HAND);
                 return;
             }
-            if (!reuseStandingTorch) {
+            if (usedTorchReserve) {
+                tag.putInt(MINE_TORCH_RESERVE_KEY,
+                        tag.getInt(MINE_TORCH_RESERVE_KEY) + 1);
+            } else if (usedVillageStock) {
                 village.addStock("minecraft:torch", 1);
                 data.markChanged();
             }
