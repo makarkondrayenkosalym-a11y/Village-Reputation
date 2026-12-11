@@ -102,7 +102,7 @@ public final class LostDogQuestManager {
     }
 
     private static BlockPos findDogPosition(ServerLevel level, BlockPos center) {
-        for (int attempt = 0; attempt < 48; attempt++) {
+        for (int attempt = 0; attempt < LostDogQuestPolicy.SPAWN_ATTEMPTS; attempt++) {
             double angle = level.random.nextDouble() * Math.PI * 2.0D;
             int distance = LostDogQuestPolicy.MIN_SPAWN_DISTANCE
                     + level.random.nextInt(LostDogQuestPolicy.MAX_SPAWN_DISTANCE
