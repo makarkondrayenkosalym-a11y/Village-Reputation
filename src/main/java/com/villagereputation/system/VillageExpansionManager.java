@@ -242,7 +242,8 @@ public final class VillageExpansionManager {
                     targetZ - size.getZ() / 2);
             BlockPos buildingCenter = origin.offset(size.getX() / 2, 0, size.getZ() / 2);
 
-            if (village.hasExpandedBuildingNear(buildingCenter, 22)) continue;
+            if (village.hasExpandedBuildingNear(buildingCenter, 22)
+                    || nearActiveConstruction(village, buildingCenter, 22)) continue;
             if (!isAreaClear(level, origin, size, baseY)) continue;
 
             int poiRadius = Math.max(8, Math.max(size.getX(), size.getZ()) / 2 + 3);
@@ -362,6 +363,7 @@ public final class VillageExpansionManager {
                     targetZ - size.getZ() / 2);
             BlockPos buildingCenter = origin.offset(size.getX() / 2, 0, size.getZ() / 2);
             if (village.hasExpandedBuildingNear(buildingCenter, 22)
+                    || nearActiveConstruction(village, buildingCenter, 22)
                     || !isAreaClear(level, origin, size, baseY)) continue;
 
             int poiRadius = Math.max(8, Math.max(size.getX(), size.getZ()) / 2 + 3);
@@ -383,9 +385,6 @@ public final class VillageExpansionManager {
             if (!consumeHouseMaterials(level, data, village, cost)) return false;
 
             village.startHouseBuild(id.toString(), origin, buildingCenter, builder.getUUID(), cost);
-            data.addNews(village, housesOnly
-                    ? "Строители начали возводить новый дом"
-                    : "Строители начали возводить ферму или рабочее здание");
             data.markChanged();
             builder.getLookControl().setLookAt(buildingCenter.getX() + 0.5D,
                     buildingCenter.getY() + 1.0D, buildingCenter.getZ() + 0.5D, 10.0F, 20.0F);
@@ -716,6 +715,13 @@ public final class VillageExpansionManager {
     }
 
 
+    private static boolean nearActiveConstruction(VillageSavedData.Village village,
+                                                   BlockPos center, int radius) {
+        if (village == null || center == null || !village.hasHouseBuild()) return false;
+        BlockPos activeCenter = village.houseBuildCenter();
+        return activeCenter.distSqr(center) < (double) radius * radius;
+    }
+
     /** Finds a loaded, flat, natural site without removing player blocks or village POIs. */
     private static BlockPos findExpansionSite(ServerLevel level, VillageSavedData.Village village,
                                               Vec3i size, int minDistance, int maxDistance) {
@@ -732,6 +738,7 @@ public final class VillageExpansionManager {
                     targetZ - size.getZ() / 2);
             BlockPos center = origin.offset(size.getX() / 2, 0, size.getZ() / 2);
             if (village.hasExpandedBuildingNear(center, 14)
+                    || nearActiveConstruction(village, center, 18)
                     || !isAreaClear(level, origin, size, baseY)) continue;
 
             int poiRadius = Math.max(5, Math.max(size.getX(), size.getZ()) / 2 + 2);
