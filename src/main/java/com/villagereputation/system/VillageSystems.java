@@ -3153,7 +3153,7 @@ public final class VillageSystems {
                 data.addNews(village, "Жители попросили игрока найти " + VillagerIdentity.name(target));
                 return;
             }
-            if (questRoll == 2 && LostDogQuestManager.tryStart(level, data, village, player, reputation)) {
+            if (LostDogQuestPolicy.shouldOfferDogQuest(questRoll)\n                    && LostDogQuestManager.tryStart(level, data, village, player, reputation)) {
                 return;
             }
 
