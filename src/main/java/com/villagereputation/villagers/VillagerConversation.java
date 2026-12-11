@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.system.VillageEventManager;
+import com.villagereputation.system.VillageChroniclePolicy;
 import com.villagereputation.system.ExpulsionPolicy;
 import com.villagereputation.system.VillageJobPolicy;
 import net.minecraft.commands.CommandSourceStack;
