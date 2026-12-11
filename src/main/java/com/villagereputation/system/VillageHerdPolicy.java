@@ -7,6 +7,8 @@ public final class VillageHerdPolicy {
     public static final int MAX_COWS = 4;
     public static final int BREED_WHEAT_COST = 2;
     public static final long BREED_INTERVAL_TICKS = 12_000L;
+    public static final int PEN_SEARCH_ATTEMPTS = 160;
+    public static final long PEN_SEARCH_INTERVAL_TICKS = 200L;
 
     public static boolean shouldSpawnStarterSheep(int currentSheep, boolean alreadySeeded) {
         return !alreadySeeded && currentSheep == 0;
