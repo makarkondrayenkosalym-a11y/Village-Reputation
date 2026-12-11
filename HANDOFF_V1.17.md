@@ -52,9 +52,15 @@ Baseline `main`: `754e13cdc9c8b3c9dc3319f86370dbb197057db4` (не изменят
 - Версия мода в `gradle.properties` и `META-INF/mods.toml`: **1.17**.
 - Целевая среда: Minecraft 1.20.1, Forge 47.2.0, Java 17.
 - Сборка должна выполняться командой: `gradle --no-daemon clean build`.
-- CI Run на SHA `c56762236c91d2881a6ebf6dd2f922a125e42916` был запущен, пока ветка ещё продолжала получать документационные изменения. Перед передачей обязательно проверить финальный HEAD и запустить/дождаться CI именно для последнего source commit или для последнего commit ветки.
-- JUnit policy tests расширены: охотничий радиус патруля, границы поиска, шаг факелов и резерв шахтёра, интервал поиска загона.
-- **Сборка и unit tests не подтверждают фактическое поведение AI в живом Minecraft.** Не заявлять, что клиент/мир запущен или что все профессии проверены вручную.
+- GitHub Actions run **48763356485** (run number 470) на source SHA `c56762236c91d2881a6ebf6dd2f922a125e42916`: **success**.
+- Выполнена команда `gradle --no-daemon clean build`; `:compileJava`, `:compileTestJava`, `:test`, `:check`, `:build` и `:reobfJar` завершились успешно.
+- GitHub artifact ID: **16511507761**.
+- Собранный JAR: `village_reputation-1.17.jar`, **417673 bytes**, SHA-256 `9cccc649d1319524880614c67d03edaf322b400a60826848159318e5e698ca43`.
+- ZIP-артефакт: `Village-Reputation-c56762236c91d2881a6ebf6dd2f922a125e42916`, 405731 bytes, SHA-256 `89fa27a8a51d78b196d3bbd1ac4341d2d6f874bb8a23bc36bed593a0b24893a7`.
+- В JAR проверен `META-INF/mods.toml`: modId `village_reputation`, version `1.17`, Minecraft `[1.20.1,1.20.2)`, Forge `[47,)`.
+- После проверенного source SHA менялись только документационные файлы; исполняемый код не менялся.
+- JUnit policy tests расширены: охотничий радиус патруля и границы поиска, шаг факелов и резерв шахтёра, интервал поиска загона.
+- **Сборка и unit tests не подтверждают фактическое поведение AI в живом Minecraft.** Клиент/мир не запускался; все профессии нужно проверить вручную по чек-листу ниже.
 
 ## Обязательный игровой smoke test
 
