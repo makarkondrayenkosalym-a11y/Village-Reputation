@@ -88,7 +88,7 @@ public final class VillageJobPolicy {
     /** Daytime and evening shifts leave meeting and leisure windows undisturbed. */
     public static boolean isWorkTime(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
-        // Vanilla villagers begin their meeting activity at 09:00; do not keep
+        // Vanilla villagers begin their meeting activity at 15:00; do not keep
         // custom workers on shift during that social window.
         return (time >= 2000L && time < 9000L) || (time >= 11000L && time < 14000L);
     }
