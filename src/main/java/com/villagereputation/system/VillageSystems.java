@@ -2703,7 +2703,8 @@ public final class VillageSystems {
             Component speech = Component.literal("§c" + VillagerIdentity.name(villager)
                     + ": «" + reaction + "»");
             for (ServerPlayer listener : level.players()) {
-                if (listener.isAlive() && listener.distanceToSqr(villager) <= 28.0D * 28.0D) {
+                if (listener.isAlive() && (listener == killer
+                        || listener.distanceToSqr(villager) <= 28.0D * 28.0D)) {
                     listener.sendSystemMessage(speech);
                 }
             }
