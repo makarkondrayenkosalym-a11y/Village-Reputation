@@ -2611,6 +2611,7 @@ public final class VillageSystems {
             memory.putLong("vr_murder_fear_until", now + VILLAGER_MURDER_FEAR_TICKS);
             memory.putLong("vr_murder_next_flee", now + level.random.nextInt(6));
             memory.putLong("vr_murder_next_speech", now + 30L + level.random.nextInt(70));
+            memory.putBoolean("vr_murder_has_pleaded", false);
             VillagerConversation.interruptForWork(resident);
             resident.playSound(SoundEvents.VILLAGER_NO, 0.65F, 0.72F + level.random.nextFloat() * 0.18F);
             level.sendParticles(ParticleTypes.ANGRY_VILLAGER,
@@ -2668,6 +2669,7 @@ public final class VillageSystems {
             memory.remove("vr_murder_fear_until");
             memory.remove("vr_murder_next_flee");
             memory.remove("vr_murder_next_speech");
+            memory.remove("vr_murder_has_pleaded");
             villager.setSprinting(false);
             return false;
         }
@@ -2688,8 +2690,16 @@ public final class VillageSystems {
         if (!villager.isBaby() && now >= memory.getLong("vr_murder_next_speech")) {
             memory.putLong("vr_murder_next_speech", now + 160L + level.random.nextInt(101));
             int reputationBeforeKilling = memory.getInt("vr_murder_fear_reputation");
-            String reaction = VillagerMurderReactionPolicy.reaction(
-                    reputationBeforeKilling, level.random.nextInt(4));
+            // The first time a frightened resident speaks to the killer, they beg
+            // to be spared. Later lines mix pleas with anger and shocked disbelief.
+            boolean hasPleaded = memory.getBoolean("vr_murder_has_pleaded");
+            boolean isPleading = !hasPleaded || level.random.nextInt(3) == 0;
+            String reaction = isPleading
+                    ? VillagerMurderReactionPolicy.pleadingReaction(
+                            reputationBeforeKilling, level.random.nextInt(4))
+                    : VillagerMurderReactionPolicy.reaction(
+                            reputationBeforeKilling, level.random.nextInt(4));
+            if (isPleading) memory.putBoolean("vr_murder_has_pleaded", true);
             Component speech = Component.literal("§c" + VillagerIdentity.name(villager)
                     + ": «" + reaction + "»");
             for (ServerPlayer listener : level.players()) {
