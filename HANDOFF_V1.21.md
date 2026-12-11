@@ -51,7 +51,17 @@ The final v1.21 GitHub Actions run should be checked for:
 - `:build`
 - successful JAR artifact upload
 
-Update this file with the final workflow run ID, head SHA, artifact ID, and verified downloadable JAR filename once the run finishes. Do not claim in-game validation unless it has actually been performed.
+- Final workflow: https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48777337990
+- Final workflow run ID: `48777337990` (build completed successfully).
+- Built source commit: `3ed034c611229287aaabb9e695eaccfce17aed87`.
+- Workflow artifact ID: `16519717699`.
+- Artifact's internal JAR name: `village_reputation-1.21.jar` (438,615 bytes).
+- Verified delivered JAR name: `Village-Reputation-1.21.jar`.
+- SHA-256: `8749107dc0bc1fe6063e43ab83e90f97ab3545170f07b5d4ab95a59c9f30b98b`.
+- Confirmed `META-INF/mods.toml` inside the JAR contains `version="1.21"`.
+- CI completed: `:compileJava`, `:reobfJar`, `:compileTestJava`, `:test`, `:build`; `BUILD SUCCESSFUL in 26s`.
+- No compile or automated-test errors remain in this source commit.
+- Live Minecraft/world validation is still outstanding. Do not claim in-game validation unless it has actually been performed.
 
 ## Manual game checklist still required
 Use a copied world.
