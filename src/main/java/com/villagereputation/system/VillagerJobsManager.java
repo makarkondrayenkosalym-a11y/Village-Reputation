@@ -643,14 +643,18 @@ public final class VillagerJobsManager {
                 && route.size() <= VillageJobPolicy.MINER_MAX_ROUTE_CELLS;
         boolean active = tag.getBoolean(MINE_ACTIVE_KEY) && routeReady;
 
+        long now = level.getGameTime();
         BlockPos mineSite = tag.contains(MINE_SITE_KEY)
                 ? BlockPos.of(tag.getLong(MINE_SITE_KEY)) : null;
         if (mineSite == null && routeReady) {
             // Migrate existing workers without moving their established mine.
             mineSite = route.get(0).immutable();
             tag.putLong(MINE_SITE_KEY, mineSite.asLong());
+            if (tag.getLong("vr_job_next_search") - now
+                    > VillageJobPolicy.MINER_SITE_RETRY_INTERVAL_TICKS) {
+                tag.putLong("vr_job_next_search", now + MINE_SEARCH_INTERVAL);
+            }
         }
-        long now = level.getGameTime();
         if (mineSite == null && tag.getLong("vr_job_next_search") - now
                 > VillageJobPolicy.MINER_SITE_RETRY_INTERVAL_TICKS) {
             // Drop the former one-day relocation cooldown when upgrading old worlds.
