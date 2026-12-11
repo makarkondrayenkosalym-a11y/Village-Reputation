@@ -343,8 +343,12 @@ public final class VillageSavedData extends SavedData {
     }
 
     public void addNews(Village village, String message) {
-        if (village == null) return;
-        village.addNews(message);
+        addNews(village, message, message);
+    }
+
+    public void addNews(Village village, String message, String details) {
+        if (village == null || message == null || message.isBlank()) return;
+        village.addNews(message, details);
         setDirty();
     }
 
@@ -505,6 +509,7 @@ public final class VillageSavedData extends SavedData {
         private final Map<String, Integer> relationships = new LinkedHashMap<>();
         private final Map<String, FamilyLink> familyLinks = new LinkedHashMap<>();
         private final List<String> news = new ArrayList<>();
+        private final List<String> newsDetails = new ArrayList<>();
         private final List<RepairEntry> repairs = new ArrayList<>();
         private int food = 55;
         private int wealth = 50;
@@ -770,6 +775,7 @@ public final class VillageSavedData extends SavedData {
             if (template != null && !template.isBlank()) expandedBuildingTemplates.add(template);
         }
         public List<String> latestNews() { return List.copyOf(news); }
+        public List<String> latestNewsDetails() { return List.copyOf(newsDetails); }
         public int relationshipCount() { return relationships.size(); }
         public int familyLinkCount() { return familyLinks.size(); }
         public List<RepairEntry> repairs() { return repairs; }
@@ -1082,8 +1088,15 @@ public final class VillageSavedData extends SavedData {
         }
 
         public void addNews(String message) {
+            addNews(message, message);
+        }
+
+        public void addNews(String message, String details) {
+            if (message == null || message.isBlank()) return;
             news.add(0, message);
+            newsDetails.add(0, details == null || details.isBlank() ? message : details);
             while (news.size() > 12) news.remove(news.size() - 1);
+            while (newsDetails.size() > news.size()) newsDetails.remove(newsDetails.size() - 1);
         }
 
         public void queueRepair(BlockPos pos, String blockId) {
@@ -1239,6 +1252,9 @@ public final class VillageSavedData extends SavedData {
             ListTag newsTag = new ListTag();
             for (String item : news) newsTag.add(StringTag.valueOf(item));
             tag.put("news", newsTag);
+            ListTag newsDetailsTag = new ListTag();
+            for (String item : newsDetails) newsDetailsTag.add(StringTag.valueOf(item));
+            tag.put("newsDetails", newsDetailsTag);
 
             ListTag repairTag = new ListTag();
             for (RepairEntry repair : repairs) {
@@ -1442,7 +1458,14 @@ public final class VillageSavedData extends SavedData {
             }
 
             ListTag newsTag = tag.getList("news", Tag.TAG_STRING);
-            for (int i = 0; i < newsTag.size(); i++) village.news.add(newsTag.getString(i));
+            ListTag newsDetailsTag = tag.getList("newsDetails", Tag.TAG_STRING);
+            for (int i = 0; i < newsTag.size() && i < VillageChroniclePolicy.MAX_ENTRIES; i++) {
+                String headline = newsTag.getString(i);
+                village.news.add(headline);
+                // Older saves only stored headlines. Treat those as their own detail text.
+                String details = i < newsDetailsTag.size() ? newsDetailsTag.getString(i) : headline;
+                village.newsDetails.add(details.isBlank() ? headline : details);
+            }
 
             ListTag repairTag = tag.getList("repairs", Tag.TAG_COMPOUND);
             for (int i = 0; i < repairTag.size(); i++) {
