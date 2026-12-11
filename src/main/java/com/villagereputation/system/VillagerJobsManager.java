@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -1025,8 +1026,10 @@ public final class VillagerJobsManager {
                 animal -> (animal instanceof Sheep || animal.getType() == EntityType.COW)
                         && animal.isAlive() && !animal.isLeashed() && !animal.isPassenger()
                         && !animal.isBaby() && !isInsideShepherdPen(village, animal.blockPosition())
-                        && animal.distanceToSqr(center) <= 20.0D * 20.0D);
-        candidates.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(center)));
+                        && animal.distanceToSqr(center.getX() + 0.5D, center.getY() + 0.5D,
+                                center.getZ() + 0.5D) <= 20.0D * 20.0D);
+        candidates.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(
+                center.getX() + 0.5D, center.getY() + 0.5D, center.getZ() + 0.5D)));
         for (Animal animal : candidates) {
             var path = animal.getNavigation().createPath(center.offset(1, 0, 1), 0);
             if (path == null || !path.canReach()) continue;
@@ -1058,7 +1061,10 @@ public final class VillagerJobsManager {
         if (now < village.shepherdNextShearTick()) return;
         List<Sheep> sheep = level.getEntitiesOfClass(Sheep.class, penBounds,
                 animal -> animal.isAlive() && !animal.isBaby() && !animal.isSheared());
-        sheep.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(village.shepherdPenCenter())));
+        sheep.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(
+                village.shepherdPenCenter().getX() + 0.5D,
+                village.shepherdPenCenter().getY() + 0.5D,
+                village.shepherdPenCenter().getZ() + 0.5D)));
         for (Sheep animal : sheep) {
             String woolId = "minecraft:" + animal.getColor().getName() + "_wool";
             int capacity = Math.max(0, VillageEconomyPolicy.MAX_STOCK_PER_ITEM - village.stock(woolId));
