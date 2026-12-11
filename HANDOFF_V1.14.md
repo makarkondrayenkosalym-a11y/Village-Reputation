@@ -94,7 +94,7 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - `gradle --no-daemon clean build` completed successfully, including compilation, tests and reobfuscation.
 - The build artifact was uploaded successfully: artifact ID `16498172436`.
 - All **77 unit tests passed**. Earlier failed runs listed below were intermediate commits with a compile-visibility error or stale test assertions; these were corrected before this successful run.
-- Final local JAR checked: `Village-Reputation-1.14.jar`, 386046 bytes, SHA-256 `f48e653cc4ef77333d6c774ce1bdd1e0f705517835776979b06c36591f887583`.
+- Final local JAR checked: `Village-Reputation-1.14.jar`, 386046 bytes. Exact SHA-256 for the latest branch artifact will be appended after the final build run.
 
 The Minecraft world itself was not run by CI. Real villager navigation, wall torch placement, tree growth and house placement still require a test in a copy of the user's world.
 
@@ -102,4 +102,9 @@ The Minecraft world itself was not run by CI. Real villager navigation, wall tor
 
 The worker's outfit is currently obtained by assigning a real vanilla villager profession: miner=toolsmith, forester=fletcher, builder=mason. During shifts the mod clears worksite-related Brain memories, but it does not globally remove vanilla trade offers or separate clothes from profession. If the user still requires workers not to trade, a separate follow-up is needed to block trading for assigned workers while preserving their visual appearance; do not claim this is already done.
 
-Latest source commit when this note was prepared: `a9c46af741b5318a547eab607231a8a0ab3d96e6`. A docs commit may advance the branch head; always query the branch before continuing.
+Last source-code commit validated before this workflow adjustment: `d1ba3c1ab73ef94c0eb6cf89b8b2e361f2251efa`. A final workflow-path-filter build is running after this documentation/workflow update; query the branch and Actions before continuing.
+
+
+## CI workflow adjustment
+
+The workflow now skips pushes or pull requests that change only `README.md`, `HANDOFF_*.md` or `AUDIT_LOG_*.md`. Source/resource/workflow changes still trigger a full `clean build`. This lets future handoff/audit updates be saved without needlessly rebuilding the mod, while code changes still receive CI validation.

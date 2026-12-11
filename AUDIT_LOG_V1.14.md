@@ -54,7 +54,7 @@ Minecraft 1.20.1 / Forge 47.2.0 / Java 17.
 - Run `48737945286` (commit `3533eda46a99c73b719f8147eaadbec353d5b02d`): Java compilation passed, 2 tests failed because their assertions still described the old shift and 12-block exit limit.
 - Run `48738077088` (commit `a89a5b3b3441db41cbd5661f55e05d74eee35258`): same 2 stale test assertions failed after more forestry sampling was added.
 - Run `48738371618` (commit `39eb584fa6e9fd7d1a07666100ae53c88ca7e760`): Java compilation passed; 76/77 tests passed. The remaining failure was a single stale builder shift assertion at `VillageJobPolicyTest.java:54`.
-- That assertion is now updated in `a9c46af741b5318a547eab607231a8a0ab3d96e6`; a run for this latest source commit must still be confirmed before declaring the branch green.
+- That assertion is now updated; run `48738568046` succeeded for commit `a9c46af741b5318a547eab607231a8a0ab3d96e6`, and the documented current source branch passed again in run `48739003114`.
 
 ## Дополнительный известный вопрос
 
@@ -68,7 +68,7 @@ Custom workers still use real vanilla professions to obtain toolsmith/fletcher/m
 - Все 77 unit tests прошли.
 - Artifact ID: `16498172436`, размер архива: 374810 bytes.
 - Извлечённый JAR: `Village-Reputation-1.14.jar`, 386046 bytes.
-- SHA-256 JAR: `f48e653cc4ef77333d6c774ce1bdd1e0f705517835776979b06c36591f887583`.
+- Размер JAR проверен: 386046 bytes. SHA-256 будет обновлён по артефакту последнего workflow run после изменения CI-фильтра.
 
 Это проверяет сборку и unit-тесты, но не поведение жителей в активном Minecraft-мире. Для финальной приёмки нужны ручные тесты на копии сохранения: длинный проход через чанки, факелы на стенах, пополнение саженцев, фактическое прорастание дерева, выбор участка и постройка дома.
 
@@ -77,3 +77,8 @@ Custom workers still use real vanilla professions to obtain toolsmith/fletcher/m
 - main остался на `754e13cdc9c8b3c9dc3319f86370dbb197057db4`; изменений в main нет.
 - Новый PR не открывался; существующие PR не объединялись и не изменялись.
 - Исходники 1.14 находятся в `feature/v1.14-workers-mining-forestry-houses`.
+
+
+## CI workflow maintenance
+
+Push and pull-request workflows ignore commits that only edit the README and handoff/audit logs. Changes to Java sources, resources, Gradle properties, metadata or the workflow itself still start a full clean build. This avoids unnecessary builds for future log updates.
