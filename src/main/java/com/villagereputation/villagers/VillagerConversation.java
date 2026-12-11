@@ -154,7 +154,27 @@ public final class VillagerConversation {
                                                             StringArgumentType.getString(context, "villager"),
                                                             StringArgumentType.getString(context, "token"),
                                                             IntegerArgumentType.getInteger(context, "choice"));
-                                                }))))));
+                                                })))))
+                .then(Commands.literal("news")
+                        .then(Commands.argument("villager", StringArgumentType.word())
+                                .then(Commands.argument("token", StringArgumentType.word())
+                                        .then(Commands.argument("page", IntegerArgumentType.integer(0, 2))
+                                                .executes(context -> browseNews(
+                                                        (ServerPlayer) context.getSource().getEntity(),
+                                                        StringArgumentType.getString(context, "villager"),
+                                                        StringArgumentType.getString(context, "token"),
+                                                        IntegerArgumentType.getInteger(context, "page")))))))
+                .then(Commands.literal("newsdetail")
+                        .then(Commands.argument("villager", StringArgumentType.word())
+                                .then(Commands.argument("token", StringArgumentType.word())
+                                        .then(Commands.argument("entry", IntegerArgumentType.integer(0, 11))
+                                                .then(Commands.argument("page", IntegerArgumentType.integer(0, 2))
+                                                        .executes(context -> showNewsDetail(
+                                                                (ServerPlayer) context.getSource().getEntity(),
+                                                                StringArgumentType.getString(context, "villager"),
+                                                                StringArgumentType.getString(context, "token"),
+                                                                IntegerArgumentType.getInteger(context, "entry"),
+                                                                IntegerArgumentType.getInteger(context, "page")))))))));
     }
 
     public static int reply(ServerPlayer player, String villagerIdText, String token, int choice) {
@@ -196,6 +216,8 @@ public final class VillagerConversation {
 
         tag.putBoolean(WAITING, false);
         tag.remove(PROMPT_TOKEN);
+        tag.remove("vr_news_token");
+        tag.remove("vr_news_page");
         hold(villager, player);
         int reputation = village.getReputation(player.getUUID());
         int personalReputation = personalReputation(villager, player, reputation);
@@ -219,13 +241,8 @@ public final class VillagerConversation {
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
             }
             case 2 -> {
-                String response = VillagerDialogue.pickConversation(level.random, personalReputation, "village_gossip");
-                if (response == null) response = "Пока ничего необычного.";
-                var news = village.latestNews();
-                if (!news.isEmpty() && level.random.nextBoolean()) {
-                    response += " Кстати, " + news.get(0) + ".";
-                }
-                say(player, villager, "§e" + response);
+                say(player, villager, "§eУ нас много чего произошло. Вот последние записи деревенской хроники.");
+                openNewsPage(player, villager, village, 0);
             }
             case 3 -> {
                 VillagerPersonality.remember(villager, player.getUUID(), 1);
@@ -361,6 +378,128 @@ public final class VillagerConversation {
                             .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
             player.sendSystemMessage(option);
         }
+    }
+
+    private record NewsSession(Villager villager, VillageSavedData.Village village) {}
+
+    private static void openNewsPage(ServerPlayer player, Villager villager,
+                                     VillageSavedData.Village village, int page) {
+        String token = UUID.randomUUID().toString();
+        player.getPersistentData().putString("vr_news_token", token);
+        player.getPersistentData().putInt("vr_news_page", page);
+        showNewsPage(player, villager, village, page, token);
+    }
+
+    private static int browseNews(ServerPlayer player, String villagerIdText, String token, int page) {
+        NewsSession session = validateNewsSession(player, villagerIdText, token);
+        if (session == null) return 0;
+        List<String> headlines = session.village().latestNews();
+        if (!VillageChroniclePolicy.isValidPage(page, headlines.size())) {
+            player.sendSystemMessage(Component.literal("§8Этой страницы хроники больше нет."));
+            return 0;
+        }
+        player.getPersistentData().putInt("vr_news_page", page);
+        showNewsPage(player, session.villager(), session.village(), page, token);
+        return 1;
+    }
+
+    private static int showNewsDetail(ServerPlayer player, String villagerIdText, String token,
+                                      int entryIndex, int page) {
+        NewsSession session = validateNewsSession(player, villagerIdText, token);
+        if (session == null) return 0;
+        List<String> headlines = session.village().latestNews();
+        if (entryIndex < 0 || entryIndex >= headlines.size()
+                || !VillageChroniclePolicy.isValidPage(page, headlines.size())
+                || entryIndex < VillageChroniclePolicy.startIndex(page)
+                || entryIndex >= VillageChroniclePolicy.endExclusive(page, headlines.size())) {
+            player.sendSystemMessage(Component.literal("§8Эта запись хроники больше недоступна."));
+            return 0;
+        }
+
+        List<String> details = session.village().latestNewsDetails();
+        String detail = entryIndex < details.size() ? details.get(entryIndex) : headlines.get(entryIndex);
+        player.sendSystemMessage(Component.literal("§6— Подробности события " + (entryIndex + 1)
+                + " из " + headlines.size()));
+        say(player, session.villager(), "§e" + headlines.get(entryIndex));
+        player.sendSystemMessage(Component.literal("§7" + detail));
+        player.sendSystemMessage(newsLink("← Вернуться к списку событий",
+                "/villagechat news " + session.villager().getUUID() + " " + token + " " + page,
+                ChatFormatting.GOLD));
+        return 1;
+    }
+
+    private static NewsSession validateNewsSession(ServerPlayer player, String villagerIdText, String token) {
+        if (player == null || !player.isAlive()) return null;
+        UUID villagerId;
+        try {
+            villagerId = UUID.fromString(villagerIdText);
+        } catch (IllegalArgumentException exception) {
+            player.sendSystemMessage(Component.literal("§8Эта ссылка на хронику устарела."));
+            return null;
+        }
+
+        CompoundTag tag = player.getPersistentData();
+        ServerLevel level = player.serverLevel();
+        if (!tag.hasUUID(TARGET) || !tag.getUUID(TARGET).equals(villagerId)
+                || !token.equals(tag.getString("vr_news_token"))
+                || !level.dimension().location().toString().equals(tag.getString(DIMENSION))
+                || level.getGameTime() > tag.getLong(EXPIRES)) {
+            player.sendSystemMessage(Component.literal("§8Эта ссылка на хронику устарела. Спроси жителя ещё раз."));
+            return null;
+        }
+
+        Entity entity = level.getEntity(villagerId);
+        if (!(entity instanceof Villager villager) || !villager.isAlive() || villager.isBaby()
+                || player.distanceToSqr(villager) > 81.0D) {
+            close(player, "§7Житель ушёл слишком далеко. Разговор завершён.");
+            return null;
+        }
+
+        VillageSavedData.Village village = VillageSavedData.get(level).getVillage(tag.getString(VILLAGE));
+        if (village == null || !village.dimension().equals(level.dimension().location().toString())
+                || !village.containsResident(villager.getUUID())) {
+            close(player, "§7Поселение больше не найдено. Разговор завершён.");
+            return null;
+        }
+        return new NewsSession(villager, village);
+    }
+
+    private static void showNewsPage(ServerPlayer player, Villager villager,
+                                     VillageSavedData.Village village, int page, String token) {
+        List<String> headlines = village.latestNews();
+        int pageCount = VillageChroniclePolicy.pageCount(headlines.size());
+        if (pageCount == 0) {
+            player.sendSystemMessage(Component.literal("§7В хронике пока нет записей. Загляни позже."));
+            return;
+        }
+        if (!VillageChroniclePolicy.isValidPage(page, headlines.size())) return;
+
+        player.sendSystemMessage(Component.literal("§6— Хроника деревни · страница "
+                + (page + 1) + "/" + pageCount + " —"));
+        int end = VillageChroniclePolicy.endExclusive(page, headlines.size());
+        for (int index = VillageChroniclePolicy.startIndex(page); index < end; index++) {
+            String headline = headlines.get(index);
+            String command = "/villagechat newsdetail " + villager.getUUID() + " " + token
+                    + " " + index + " " + page;
+            player.sendSystemMessage(newsLink((index + 1) + ". " + headline, command, ChatFormatting.YELLOW));
+        }
+        if (page > 0) {
+            player.sendSystemMessage(newsLink("← Предыдущие события",
+                    "/villagechat news " + villager.getUUID() + " " + token + " " + (page - 1),
+                    ChatFormatting.GOLD));
+        }
+        if (page + 1 < pageCount) {
+            player.sendSystemMessage(newsLink("Следующие события →",
+                    "/villagechat news " + villager.getUUID() + " " + token + " " + (page + 1),
+                    ChatFormatting.GOLD));
+        }
+        player.sendSystemMessage(Component.literal("§8Нажми на запись, чтобы узнать подробности."));
+    }
+
+    private static Component newsLink(String label, String command, ChatFormatting color) {
+        return Component.literal("  [" + label + "]")
+                .withStyle(style -> style.withColor(color).withUnderlined(true)
+                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
     }
 
     private static void scheduleNextPrompt(ServerPlayer player, long now) {
@@ -612,6 +751,8 @@ public final class VillagerConversation {
         tag.remove(PROMPT_PENDING);
         tag.remove(WAITING);
         tag.remove(PROMPT_TOKEN);
+        tag.remove("vr_news_token");
+        tag.remove("vr_news_page");
     }
 
     private VillagerConversation() {}
