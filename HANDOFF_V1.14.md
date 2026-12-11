@@ -89,7 +89,14 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 - Commit `a89a5b3b3441db41cbd5661f55e05d74eee35258`, run `48738077088`: compile passed, same two stale policy test failures.
 - Commit `39eb584fa6e9fd7d1a07666100ae53c88ca7e760`, run `48738371618`: compile passed and 76 of 77 tests passed. One remaining stale assertion still expected builder shift to end at 15:00; corrected in test-only commit `a9c46af741b5318a547eab607231a8a0ab3d96e6`.
 
-**Next step:** confirm that GitHub Actions runs for the latest branch head and reports clean build success, 77 passing tests, and uploaded JAR. Do not treat any earlier failed run as final validation.
+**Final validation confirmed on 11 December 2026:**
+- GitHub Actions run **48738710918** succeeded for source/doc branch commit `d1ba3c1ab73ef94c0eb6cf89b8b2e361f2251efa`.
+- `gradle --no-daemon clean build` completed successfully, including compilation, tests and reobfuscation.
+- The build artifact was uploaded successfully: artifact ID `16498172436`.
+- All **77 unit tests passed**. Earlier failed runs listed below were intermediate commits with a compile-visibility error or stale test assertions; these were corrected before this successful run.
+- Final local JAR checked: `Village-Reputation-1.14.jar`, 386046 bytes, SHA-256 `f48e653cc4ef77333d6c774ce1bdd1e0f705517835776979b06c36591f887583`.
+
+The Minecraft world itself was not run by CI. Real villager navigation, wall torch placement, tree growth and house placement still require a test in a copy of the user's world.
 
 ## Existing profession/trade caveat from v1.13
 

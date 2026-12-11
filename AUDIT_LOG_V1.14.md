@@ -59,3 +59,21 @@ Minecraft 1.20.1 / Forge 47.2.0 / Java 17.
 ## Дополнительный известный вопрос
 
 Custom workers still use real vanilla professions to obtain toolsmith/fletcher/mason outfits. Removing workstation memories during the shift is not the same as disabling trades. The current version has not yet implemented a trade prohibition for assigned custom workers.
+
+
+## Финальный результат CI (11 декабря 2026)
+
+- Успешный GitHub Actions run: [48738710918](https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48738710918), commit `d1ba3c1ab73ef94c0eb6cf89b8b2e361f2251efa`.
+- `clean build`, Java-компиляция, тесты, reobf и upload artifact завершились успешно.
+- Все 77 unit tests прошли.
+- Artifact ID: `16498172436`, размер архива: 374810 bytes.
+- Извлечённый JAR: `Village-Reputation-1.14.jar`, 386046 bytes.
+- SHA-256 JAR: `f48e653cc4ef77333d6c774ce1bdd1e0f705517835776979b06c36591f887583`.
+
+Это проверяет сборку и unit-тесты, но не поведение жителей в активном Minecraft-мире. Для финальной приёмки нужны ручные тесты на копии сохранения: длинный проход через чанки, факелы на стенах, пополнение саженцев, фактическое прорастание дерева, выбор участка и постройка дома.
+
+## Статус репозитория
+
+- main остался на `754e13cdc9c8b3c9dc3319f86370dbb197057db4`; изменений в main нет.
+- Новый PR не открывался; существующие PR не объединялись и не изменялись.
+- Исходники 1.14 находятся в `feature/v1.14-workers-mining-forestry-houses`.
