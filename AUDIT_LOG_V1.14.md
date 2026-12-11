@@ -46,3 +46,16 @@ Minecraft 1.20.1 / Forge 47.2.0 / Java 17.
 - В 1.13 длина галереи составляла 24 шага, а выход — 12 блоков; увеличено.
 - В 1.13 посадка зависела от саженцев в общих запасах деревни; теперь запас личный и возобновляемый.
 - В 1.13 дом стартовал только с 20% шансом на редкой проверке расширения; теперь строитель проверяет возможность самостоятельно регулярно.
+
+
+## Дополнение: история CI в этой ветке
+
+- Run `48737566850` (commit `76b1ba6bd792f7d7d29d1a08422c8d9efcbf48db`): compile error — method to start building houses had private visibility; fixed by exposing it to worker manager.
+- Run `48737945286` (commit `3533eda46a99c73b719f8147eaadbec353d5b02d`): Java compilation passed, 2 tests failed because their assertions still described the old shift and 12-block exit limit.
+- Run `48738077088` (commit `a89a5b3b3441db41cbd5661f55e05d74eee35258`): same 2 stale test assertions failed after more forestry sampling was added.
+- Run `48738371618` (commit `39eb584fa6e9fd7d1a07666100ae53c88ca7e760`): Java compilation passed; 76/77 tests passed. The remaining failure was a single stale builder shift assertion at `VillageJobPolicyTest.java:54`.
+- That assertion is now updated in `a9c46af741b5318a547eab607231a8a0ab3d96e6`; a run for this latest source commit must still be confirmed before declaring the branch green.
+
+## Дополнительный известный вопрос
+
+Custom workers still use real vanilla professions to obtain toolsmith/fletcher/mason outfits. Removing workstation memories during the shift is not the same as disabling trades. The current version has not yet implemented a trade prohibition for assigned custom workers.

@@ -78,3 +78,21 @@ Minecraft Java 1.20.1 · Forge 47.2.0 · Java 17
 
 ## Продолжение в новом чате
 Прочитать этот файл и AUDIT_LOG_V1.14.md, проверить GitHub Actions для последнего commit ветки и получить итоговый JAR. Не менять main, не открывать PR и не объединять существующие PR без отдельного разрешения пользователя.
+
+
+## Дополнение: проверка CI и исправленные ошибки
+
+Проверка GitHub Actions в процессе работы выявила три промежуточные ошибки; их не скрывать и не считать текущим результатом:
+
+- Commit `76b1ba6bd792f7d7d29d1a08422c8d9efcbf48db`, run `48737566850`: compile failed because `tryStartHouseConstruction` was private. Исправлено: метод стал public в последующем коммите.
+- Commit `3533eda46a99c73b719f8147eaadbec353d5b02d`, run `48737945286`: compile passed, but two unit tests still expected old work schedule / 12-block mine trip.
+- Commit `a89a5b3b3441db41cbd5661f55e05d74eee35258`, run `48738077088`: compile passed, same two stale policy test failures.
+- Commit `39eb584fa6e9fd7d1a07666100ae53c88ca7e760`, run `48738371618`: compile passed and 76 of 77 tests passed. One remaining stale assertion still expected builder shift to end at 15:00; corrected in test-only commit `a9c46af741b5318a547eab607231a8a0ab3d96e6`.
+
+**Next step:** confirm that GitHub Actions runs for the latest branch head and reports clean build success, 77 passing tests, and uploaded JAR. Do not treat any earlier failed run as final validation.
+
+## Existing profession/trade caveat from v1.13
+
+The worker's outfit is currently obtained by assigning a real vanilla villager profession: miner=toolsmith, forester=fletcher, builder=mason. During shifts the mod clears worksite-related Brain memories, but it does not globally remove vanilla trade offers or separate clothes from profession. If the user still requires workers not to trade, a separate follow-up is needed to block trading for assigned workers while preserving their visual appearance; do not claim this is already done.
+
+Latest source commit when this note was prepared: `a9c46af741b5318a547eab607231a8a0ab3d96e6`. A docs commit may advance the branch head; always query the branch before continuing.
