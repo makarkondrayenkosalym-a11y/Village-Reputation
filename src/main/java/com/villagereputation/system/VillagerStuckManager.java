@@ -10,6 +10,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.Path;
@@ -41,7 +42,8 @@ public final class VillagerStuckManager {
         boolean eligible = VillagerStuckPolicy.shouldTrack(activePath,
                 VillagerConversation.isLocked(villager), villager.isSleeping(),
                 brain.hasMemoryValue(MemoryModuleType.IS_PANICKING),
-                brain.hasMemoryValue(MemoryModuleType.HURT_BY),
+                brain.hasMemoryValue(MemoryModuleType.HURT_BY)
+                        || brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET),
                 villager.isPassenger(),
                 brain.hasMemoryValue(MemoryModuleType.INTERACTION_TARGET),
                 villager.isInWater());
@@ -116,13 +118,16 @@ public final class VillagerStuckManager {
                     BlockPos head = feet.above();
                     if (!level.hasChunkAt(feet) || !level.hasChunkAt(floor)
                             || !level.hasChunkAt(head)) continue;
+                    BlockState feetState = level.getBlockState(feet);
+                    BlockState headState = level.getBlockState(head);
                     if (!level.getFluidState(feet).isEmpty()
                             || !level.getFluidState(head).isEmpty()
-                            || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-                            || !level.getBlockState(head).getCollisionShape(level, head).isEmpty()) continue;
+                            || !feetState.getCollisionShape(level, feet).isEmpty()
+                            || !headState.getCollisionShape(level, head).isEmpty()
+                            || isHazardous(feetState) || isHazardous(headState)) continue;
                     BlockState floorState = level.getBlockState(floor);
                     if (!floorState.isFaceSturdy(level, floor, Direction.UP)
-                            || floorState.is(BlockTags.FIRE)
+                            || isHazardous(floorState)
                             || !level.getFluidState(floor).isEmpty()) continue;
                     AABB occupied = new AABB(feet.getX(), feet.getY(), feet.getZ(),
                             feet.getX() + 1.0D, feet.getY() + 2.0D, feet.getZ() + 1.0D);
@@ -133,6 +138,13 @@ public final class VillagerStuckManager {
             }
         }
         return null;
+    }
+
+    private static boolean isHazardous(BlockState state) {
+        return state.is(BlockTags.FIRE) || state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(Blocks.CACTUS) || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.POWDER_SNOW);
     }
 
     private static void saveObservation(net.minecraft.nbt.CompoundTag tag, Villager villager,

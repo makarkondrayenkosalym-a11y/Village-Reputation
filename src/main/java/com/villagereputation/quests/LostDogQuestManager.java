@@ -133,7 +133,8 @@ public final class LostDogQuestManager {
         var tag = wolf.getPersistentData();
         if (!tag.contains(VILLAGE_TAG)) return false;
         if (wolf.isTame()) {
-            clearWolfQuestMarker(wolf);
+            // Keep the quest marker while the player is still returning the dog;
+            // it lets the death handler close the active quest if the wolf dies.
             return false;
         }
         long day = level.getDayTime() / 24000L;
@@ -225,7 +226,10 @@ public final class LostDogQuestManager {
         if (playerTag == null || !"dog".equals(playerTag.getString("vr_order_type"))) return;
         if (level != null && playerTag.hasUUID(DOG_ID)) {
             Entity dogEntity = level.getEntity(playerTag.getUUID(DOG_ID));
-            if (dogEntity instanceof Wolf dog && !dog.isTame()) dog.discard();
+            if (dogEntity instanceof Wolf dog) {
+                if (dog.isTame()) clearWolfQuestMarker(dog);
+                else dog.discard();
+            }
         }
         clearPlayerDogTask(playerTag);
     }

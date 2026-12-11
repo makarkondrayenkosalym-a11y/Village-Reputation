@@ -29,7 +29,12 @@ class VillageJobPolicyTest {
         assertEquals(1, VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 17));
         assertEquals(VillageJobPolicy.MAX_MINERS_PER_VILLAGE,
                 VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 200));
+        assertEquals(0, VillageJobPolicy.slotsForRole(VillageJobPolicy.HUNTER, 9));
+        assertEquals(0, VillageJobPolicy.slotsForRole(VillageJobPolicy.SHEPHERD, 9));
+        assertEquals(1, VillageJobPolicy.slotsForRole(VillageJobPolicy.HUNTER, 10));
+        assertEquals(1, VillageJobPolicy.slotsForRole(VillageJobPolicy.SHEPHERD, 17));
         assertEquals(2, VillageJobPolicy.slotsForRole(VillageJobPolicy.SHEPHERD, 200));
+        assertEquals(10, VillageJobPolicy.NEW_WORKER_MIN_POPULATION);
         assertEquals(100, VillageJobPolicy.HUNTER_SEARCH_INTERVAL_TICKS);
         assertEquals(40, VillageJobPolicy.HUNTER_VILLAGE_RADIUS);
         assertEquals(24, VillageJobPolicy.HUNTER_LOCAL_RADIUS);

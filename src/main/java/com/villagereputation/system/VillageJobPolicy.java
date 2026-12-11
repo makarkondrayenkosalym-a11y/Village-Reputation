@@ -10,6 +10,7 @@ public final class VillageJobPolicy {
     public static final String HUNTER = "hunter";
     public static final String SHEPHERD = "shepherd";
     public static final int MAX_MINERS_PER_VILLAGE = 2;
+    public static final int NEW_WORKER_MIN_POPULATION = 10;
     public static final int HUNTER_SEARCH_INTERVAL_TICKS = 100;
     public static final int HUNTER_VILLAGE_RADIUS = 40;
     public static final int HUNTER_LOCAL_RADIUS = 24;
@@ -53,6 +54,8 @@ public final class VillageJobPolicy {
     /** The village may keep one mine per miner, with an absolute cap of two. */
     public static int slotsForRole(String role, int population) {
         int slots = slotsPerRole(population);
+        if ((HUNTER.equals(role) || SHEPHERD.equals(role))
+                && population < NEW_WORKER_MIN_POPULATION) return 0;
         return MINER.equals(role) ? Math.min(MAX_MINERS_PER_VILLAGE, slots) : slots;
     }
 
