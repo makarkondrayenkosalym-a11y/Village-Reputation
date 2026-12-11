@@ -14,6 +14,11 @@ public final class VillageJobPolicy {
     public static final int HUNTER_SEARCH_INTERVAL_TICKS = 100;
     public static final int HUNTER_VILLAGE_RADIUS = 40;
     public static final int HUNTER_LOCAL_RADIUS = 24;
+    public static final int HUNTER_PATROL_MIN_RADIUS = 18;
+    public static final int HUNTER_PATROL_MAX_RADIUS = 36;
+    public static final int HUNTER_PATROL_SEARCH_ATTEMPTS = 96;
+    public static final long HUNTER_PATROL_INTERVAL_TICKS = 1_800L;
+    public static final int HUNTER_PATROL_WAIT_TICKS = 120;
     public static final int MINER_MIN_DEPTH = 4;
     public static final int MINER_MAX_DEPTH = 10;
     public static final int MINER_SITE_MIN_RADIUS = 44;
@@ -29,7 +34,8 @@ public final class VillageJobPolicy {
     public static final int FORESTER_PLANT_INTERVAL_TICKS = 600;
     public static final int FORESTER_MIN_TREE_DISTANCE = 8;
     public static final int FORESTER_MAX_PLANT_DISTANCE = 40;
-    public static final int MINER_TORCH_INTERVAL = 4;
+    public static final int MINER_TORCH_INTERVAL = 2;
+    public static final int MINER_TORCH_STARTER_SUPPLY = 64;
     public static final int MINER_MAX_ORE_VEIN_BLOCKS = 8;
     public static final int MINER_ENTRANCE_WIDTH = 3;
     public static final int MINER_ENTRANCE_HEIGHT = 3;
@@ -67,6 +73,12 @@ public final class VillageJobPolicy {
                 && soilBlocks >= MINER_MIN_SOIL_BLOCKS
                 && stoneBlocks >= MINER_MIN_STONE_BLOCKS
                 && emptySteps >= 0 && emptySteps <= MINER_MAX_EMPTY_STEPS;
+    }
+
+    /** Keep a hunter's scouting route outside homes but inside the village work radius. */
+    public static boolean isHunterPatrolArea(double distanceSquared) {
+        return distanceSquared >= (long) HUNTER_PATROL_MIN_RADIUS * HUNTER_PATROL_MIN_RADIUS
+                && distanceSquared <= (long) HUNTER_PATROL_MAX_RADIUS * HUNTER_PATROL_MAX_RADIUS;
     }
 
     /** Keep forestry outside the dense POI ring but within the forester's work area. */
