@@ -862,7 +862,18 @@ public final class VillagerJobsManager {
     private static void tickShepherd(ServerLevel level, VillageSavedData data,
                                      VillageSavedData.Village village, Villager shepherd,
                                      boolean workTime) {
-        if (!workTime) return;
+        if (!workTime) {
+            if (village.shepherdPenBuilt()) {
+                BlockPos gatePos = village.shepherdPenCenter().offset(0, 0, -SHEPHERD_PEN_RADIUS);
+                CompoundTag tag = shepherd.getPersistentData();
+                if (tag.hasUUID(SHEPHERD_HERD_TARGET_KEY)) {
+                    Entity target = level.getEntity(tag.getUUID(SHEPHERD_HERD_TARGET_KEY));
+                    if (target instanceof Animal animal) animal.getNavigation().stop();
+                }
+                closeShepherdGate(level, gatePos);
+            }
+            return;
+        }
         // A single shepherd coordinates the shared enclosure; a second assigned
         // shepherd is a reserve and never builds duplicate pens or breeds twice.
         List<Villager> shepherds = level.getEntitiesOfClass(Villager.class,
@@ -890,10 +901,16 @@ public final class VillagerJobsManager {
                 new AABB(village.center()).inflate(32.0D, 16.0D, 32.0D), Sheep::isAlive);
         if (!village.shepherdInitialSheepSpawned()) {
             if (VillageHerdPolicy.shouldSpawnStarterSheep(sheepInArea.size(), false)) {
-                spawnStarterSheep(level, penCenter);
+                int spawned = spawnStarterSheep(level, penCenter);
+                if (spawned > 0) {
+                    village.setShepherdInitialSheepSpawned(true);
+                    data.markChanged();
+                }
+            } else {
+                // A nearby existing flock is enough; do not generate a second one.
+                village.setShepherdInitialSheepSpawned(true);
+                data.markChanged();
             }
-            village.setShepherdInitialSheepSpawned(true);
-            data.markChanged();
         }
 
         herdOneNearbyAnimal(level, shepherd, village, penCenter, now);
@@ -991,7 +1008,8 @@ public final class VillagerJobsManager {
                 center.getX() + 2.5D, center.getY() + 5.0D, center.getZ() + 2.5D);
     }
 
-    private static void spawnStarterSheep(ServerLevel level, BlockPos center) {
+    private static int spawnStarterSheep(ServerLevel level, BlockPos center) {
+        int spawned = 0;
         for (int i = 0; i < VillageHerdPolicy.STARTER_SHEEP; i++) {
             Sheep sheep = EntityType.SHEEP.create(level);
             if (sheep == null) continue;
@@ -999,8 +1017,10 @@ public final class VillagerJobsManager {
             sheep.moveTo(center.getX() + 0.5D + offset, center.getY(),
                     center.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
             sheep.setPersistenceRequired();
-            level.addFreshEntity(sheep);
+            if (level.addFreshEntity(sheep)) spawned++;
+            else sheep.discard();
         }
+        return spawned;
     }
 
     private static void herdOneNearbyAnimal(ServerLevel level, Villager shepherd,
