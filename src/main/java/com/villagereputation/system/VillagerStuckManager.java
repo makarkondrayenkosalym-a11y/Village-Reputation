@@ -34,6 +34,12 @@ public final class VillagerStuckManager {
                 || !villager.isAlive() || villager.tickCount % VillagerStuckPolicy.SAMPLE_INTERVAL_TICKS != 0) {
             return false;
         }
+        // Do not teleport a resident while the murder-memory behaviour is
+        // deliberately steering them away from the player who killed a neighbour.
+        if (villager.getPersistentData().getLong("vr_murder_fear_until") > level.getGameTime()) {
+            clearObservation(villager.getPersistentData());
+            return false;
+        }
 
         var brain = villager.getBrain();
         Path path = villager.getNavigation().getPath();
