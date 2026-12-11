@@ -9,7 +9,7 @@ The mayor no longer requires the player to complete a village task before sellin
 To obtain the permit:
 1. Have at least 61 reputation in that village (the check remains strictly greater than 60).
 2. Have 10 emeralds in the inventory.
-3. Crouch and right-click the village mayor.
+3. Crouch and right-click the village mayor. This permit interaction takes priority over unrelated active orders; the exact villager required by a find-person task remains interactable.
 
 The mayor consumes 10 emeralds, records the permanent permit in village saved data, and confirms that the player may freely place blocks in that village.
 
