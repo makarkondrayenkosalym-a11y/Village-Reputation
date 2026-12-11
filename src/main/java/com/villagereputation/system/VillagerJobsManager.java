@@ -25,6 +25,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.BlockItem;
@@ -94,8 +95,8 @@ public final class VillagerJobsManager {
     private static final String HUNTER_TARGET_KEY = "vr_hunter_target";
     private static final String HUNTER_NEXT_ATTACK_KEY = "vr_hunter_next_attack";
     private static final String SHEPHERD_HERD_TARGET_KEY = "vr_shepherd_herd_target";
-    private static final int HUNTER_VILLAGE_RADIUS = 40;
-    private static final int HUNTER_LOCAL_RADIUS = 24;
+    private static final int HUNTER_VILLAGE_RADIUS = VillageJobPolicy.HUNTER_VILLAGE_RADIUS;
+    private static final int HUNTER_LOCAL_RADIUS = VillageJobPolicy.HUNTER_LOCAL_RADIUS;
     private static final int SHEPHERD_PEN_RADIUS = 3;
     private static final Map<String, Long> NEXT_ASSIGNMENT_CHECK = new HashMap<>();
     private static final Direction[] HORIZONTAL = {
@@ -751,42 +752,39 @@ public final class VillagerJobsManager {
 
         collectNearbyBones(level, data, village, hunter);
         long now = level.getGameTime();
-        Animal target = null;
+        LivingEntity target = null;
         if (tag.hasUUID(HUNTER_TARGET_KEY)) {
             Entity saved = level.getEntity(tag.getUUID(HUNTER_TARGET_KEY));
-            if (saved instanceof Animal animal && isHuntableAnimal(animal)
-                    && animal.isAlive() && !animal.isBaby()
-                    && animal.blockPosition().distSqr(village.center())
-                        <= (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS
-                    && !isInsideShepherdPen(village, animal.blockPosition())) {
-                target = animal;
+            if (isHuntableTarget(saved, village)) {
+                target = (LivingEntity) saved;
             } else {
                 tag.remove(HUNTER_TARGET_KEY);
             }
         }
 
         if (target == null) {
+            if (now < tag.getLong("vr_hunter_next_search")) return;
             AABB search = new AABB(village.center()).inflate(HUNTER_VILLAGE_RADIUS, 12.0D,
                     HUNTER_VILLAGE_RADIUS);
-            List<Animal> candidates = level.getEntitiesOfClass(Animal.class, search,
-                    animal -> isHuntableAnimal(animal) && animal.isAlive() && !animal.isBaby()
-                            && animal.blockPosition().distSqr(village.center()) >= 14L * 14L
-                            && animal.blockPosition().distSqr(village.center())
-                                <= (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS
-                            && hunter.distanceToSqr(animal) <= (long) HUNTER_LOCAL_RADIUS * HUNTER_LOCAL_RADIUS
-                            && !isInsideShepherdPen(village, animal.blockPosition())
-                            && !animal.isLeashed() && !animal.isPassenger());
+            List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, search,
+                    candidate -> isHuntableTarget(candidate, village)
+                            && candidate.blockPosition().distSqr(village.center()) >= 14L * 14L
+                            && candidate.distanceToSqr(hunter) <=
+                                (long) HUNTER_LOCAL_RADIUS * HUNTER_LOCAL_RADIUS);
             candidates.sort(Comparator.comparingDouble(hunter::distanceToSqr));
-            for (Animal candidate : candidates) {
+            for (LivingEntity candidate : candidates) {
                 var path = hunter.getNavigation().createPath(candidate, 0);
                 if (path == null || !path.canReach()) continue;
                 target = candidate;
                 tag.putUUID(HUNTER_TARGET_KEY, target.getUUID());
+                tag.remove("vr_hunter_next_search");
                 hunter.getNavigation().moveTo(path, 0.95D);
                 break;
             }
             if (target == null) {
                 hunter.getNavigation().stop();
+                tag.putLong("vr_hunter_next_search",
+                        now + VillageJobPolicy.HUNTER_SEARCH_INTERVAL_TICKS);
                 return;
             }
         }
@@ -808,6 +806,19 @@ public final class VillagerJobsManager {
                 tag.putLong("vr_hunter_next_search", now + 100L);
             }
         }
+    }
+
+    private static boolean isHuntableTarget(Entity entity, VillageSavedData.Village village) {
+        if (!(entity instanceof LivingEntity target) || !target.isAlive()
+                || target.isPassenger() || target.isVehicle()
+                || target.blockPosition().distSqr(village.center())
+                    > (long) HUNTER_VILLAGE_RADIUS * HUNTER_VILLAGE_RADIUS
+                || isInsideShepherdPen(village, target.blockPosition())) return false;
+        if (target instanceof Animal animal) {
+            return isHuntableAnimal(animal) && !animal.isBaby() && !animal.isLeashed();
+        }
+        // Skeletons are a limited source of the bones requested from the hunter.
+        return target instanceof AbstractSkeleton;
     }
 
     private static boolean isHuntableAnimal(Animal animal) {
@@ -1031,14 +1042,20 @@ public final class VillagerJobsManager {
         candidates.sort(Comparator.comparingDouble(animal -> animal.distanceToSqr(
                 center.getX() + 0.5D, center.getY() + 0.5D, center.getZ() + 0.5D)));
         for (Animal animal : candidates) {
-            var path = animal.getNavigation().createPath(center.offset(1, 0, 1), 0);
-            if (path == null || !path.canReach()) continue;
-            tag.putUUID(SHEPHERD_HERD_TARGET_KEY, animal.getUUID());
+            // Open the gate before path creation so the animal's pathfinder sees
+            // an actual passage rather than a closed fence-gate collision.
             setShepherdGate(level, gatePos, true);
+            var path = animal.getNavigation().createPath(center.offset(1, 0, 1), 0);
+            if (path == null || !path.canReach()) {
+                closeShepherdGate(level, gatePos);
+                continue;
+            }
+            tag.putUUID(SHEPHERD_HERD_TARGET_KEY, animal.getUUID());
             animal.getNavigation().moveTo(path, 0.9D);
             village.setShepherdNextHerdTick(now + 100L);
             return;
         }
+        closeShepherdGate(level, gatePos);
         village.setShepherdNextHerdTick(now + 400L);
     }
 
@@ -1258,7 +1275,7 @@ public final class VillagerJobsManager {
             case VillageJobPolicy.BUILDER ->
                     new JobProfile("Строитель", VillagerProfession.MASON, Items.IRON_SHOVEL);
             case VillageJobPolicy.HUNTER ->
-                    new JobProfile("Охотник", VillagerProfession.FLETCHER, Items.IRON_AXE);
+                    new JobProfile("Охотник", VillagerProfession.BUTCHER, Items.IRON_AXE);
             case VillageJobPolicy.SHEPHERD ->
                     new JobProfile("Пастух", VillagerProfession.SHEPHERD, Items.SHEARS);
             default -> null;

@@ -30,6 +30,9 @@ class VillageJobPolicyTest {
         assertEquals(VillageJobPolicy.MAX_MINERS_PER_VILLAGE,
                 VillageJobPolicy.slotsForRole(VillageJobPolicy.MINER, 200));
         assertEquals(2, VillageJobPolicy.slotsForRole(VillageJobPolicy.SHEPHERD, 200));
+        assertEquals(100, VillageJobPolicy.HUNTER_SEARCH_INTERVAL_TICKS);
+        assertEquals(40, VillageJobPolicy.HUNTER_VILLAGE_RADIUS);
+        assertEquals(24, VillageJobPolicy.HUNTER_LOCAL_RADIUS);
         assertEquals(6, VillageJobPolicy.MINER_LOCAL_SITE_RADIUS);
     }
 

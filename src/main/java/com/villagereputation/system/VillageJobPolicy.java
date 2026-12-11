@@ -10,6 +10,9 @@ public final class VillageJobPolicy {
     public static final String HUNTER = "hunter";
     public static final String SHEPHERD = "shepherd";
     public static final int MAX_MINERS_PER_VILLAGE = 2;
+    public static final int HUNTER_SEARCH_INTERVAL_TICKS = 100;
+    public static final int HUNTER_VILLAGE_RADIUS = 40;
+    public static final int HUNTER_LOCAL_RADIUS = 24;
     public static final int MINER_MIN_DEPTH = 4;
     public static final int MINER_MAX_DEPTH = 10;
     public static final int MINER_SITE_MIN_RADIUS = 44;
