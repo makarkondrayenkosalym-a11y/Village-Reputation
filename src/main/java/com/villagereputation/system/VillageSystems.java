@@ -11,7 +11,6 @@ import com.villagereputation.network.TravelPacket;
 import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.quests.LostDogQuestManager;
-import com.villagereputation.quests.LostDogQuestPolicy;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
@@ -3154,8 +3153,7 @@ public final class VillageSystems {
                 data.addNews(village, "Жители попросили игрока найти " + VillagerIdentity.name(target));
                 return;
             }
-            if (LostDogQuestPolicy.shouldOfferDogQuest(questRoll)
-                    && LostDogQuestManager.tryStart(level, data, village, player, reputation)) {
+            if (questRoll == 2 && LostDogQuestManager.tryStart(level, data, village, player, reputation)) {
                 return;
             }
 
@@ -3371,8 +3369,6 @@ public final class VillageSystems {
         data.addNews(village, "Игрок нашёл жителя " + VillagerIdentity.name(target));
         player.displayClientMessage(Component.literal("§a✓ Ты нашёл " + VillagerIdentity.name(target)
                 + "! +" + reward + " репутации."), false);
-        tag.putBoolean("vr_village_task_completed_" + village.id(), true);
-        player.displayClientMessage(Component.literal("§6Теперь мэр может рассмотреть твою просьбу о разрешении на строительство."), false);
         clearVillageOrder(level, tag);
         data.markChanged();
     }
@@ -3443,20 +3439,15 @@ public final class VillageSystems {
             player.displayClientMessage(Component.literal("§aУ тебя уже есть постоянное разрешение на строительство в этой деревне."), true);
             return;
         }
-        if (!player.getPersistentData().getBoolean("vr_village_task_completed_" + village.id())) {
-            player.displayClientMessage(Component.literal("§eСначала выполни хотя бы одно задание деревни. "
-                    + "Затем вернись к мэру с 10 изумрудами и нажми Shift + ПКМ."), true);
-            sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
-            return;
-        }
-        if (reputation <= 60) {
-            player.displayClientMessage(Component.literal("§eМэр пока не одобряет строительство. "
-                    + "Нужно больше 60 репутации и 10 изумрудов."), true);
-            sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
-            return;
-        }
-        if (countInventoryItem(player, Items.EMERALD) < 10) {
-            player.displayClientMessage(Component.literal("§eНужно 10 изумрудов. Возьми их в руку или инвентарь и нажми Shift + ПКМ по мэру."), true);
+        int emeralds = countInventoryItem(player, Items.EMERALD);
+        if (!VillageBuildingPermitPolicy.canPurchasePermit(reputation, emeralds)) {
+            if (reputation <= VillageBuildingPermitPolicy.MIN_REPUTATION_EXCLUSIVE) {
+                player.displayClientMessage(Component.literal("§eМэр пока не одобряет строительство. "
+                        + "Нужно больше 60 репутации и 10 изумрудов."), true);
+                sendVillagerDialogue(level, mayor, player, reputation, "building", 20L * 15L);
+            } else {
+                player.displayClientMessage(Component.literal("§eНужно 10 изумрудов. Возьми их в руку или инвентарь и нажми Shift + ПКМ по мэру."), true);
+            }
             return;
         }
 
