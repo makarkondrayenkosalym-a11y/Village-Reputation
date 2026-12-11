@@ -2,7 +2,8 @@
 
 База: `feature/v1.14-workers-mining-forestry-houses`, commit `e99a3255c61ccd1ecaf942f818900b5fb92245e6`.  
 Ветка: `feature/v1.15-forestry-house-cleanup-miner-tuning`.  
-Source commit с окончательной сборкой: `e5d9338076f9acc96730646f9a06c8aba437fed7`.  
+Source commit с окончательной сборкой: `e5d9338076f9acc96730646f9a06c8aba437fed7`.
+Последний docs commit / branch HEAD: `e72c871da5462248e5634875acb17dff2434a345`.  
 Minecraft 1.20.1 / Forge 47.2.0 / Java 17.
 
 ## Цели обновления

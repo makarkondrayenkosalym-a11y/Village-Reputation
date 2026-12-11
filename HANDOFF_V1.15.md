@@ -74,7 +74,7 @@ CI не запускает клиент и настоящий мир Minecraft. 
 ## Состояние GitHub
 - Ветка: `feature/v1.15-forestry-house-cleanup-miner-tuning`.
 - Последний source commit: `e5d9338076f9acc96730646f9a06c8aba437fed7`.
-- Последний docs commit будет записан после добавления этого файла и AUDIT_LOG_V1.15.md.
+- Последний docs commit: `e72c871da5462248e5634875acb17dff2434a345` (README + HANDOFF/AUDIT). Текущий branch HEAD: `e72c871da5462248e5634875acb17dff2434a345`.
 - На момент начала обновления `main` был `754e13cdc9c8b3c9dc3319f86370dbb197057db4`; изменений в `main` нет.
 - Новый PR не открывался; существующие PR не изменялись и не объединялись.
 
