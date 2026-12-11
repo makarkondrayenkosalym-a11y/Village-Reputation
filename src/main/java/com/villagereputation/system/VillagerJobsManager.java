@@ -884,7 +884,7 @@ public final class VillagerJobsManager {
                 origins.add(surface.immutable());
             }
         }
-        origins.sort(Comparator.comparingLong(pos -> pos.distSqr(site)));
+        origins.sort(Comparator.comparingDouble(pos -> pos.distSqr(site)));
 
         for (BlockPos origin : origins) {
             var approachPath = villager.getNavigation().createPath(origin, 0);
