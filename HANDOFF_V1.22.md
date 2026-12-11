@@ -4,7 +4,9 @@
 - Репозиторий: `makarkondrayenkosalym-a11y/Village-Reputation`
 - Minecraft 1.20.1 / Forge 47.2.0 / Java 17
 - Версия мода: 1.22
-- Рабочая ветка: `feature/v1.22-village-achievements`; база `6c63738f7964262760046bd361a21db353d6765a`
+- Рабочая ветка: `feature/v1.22-village-achievements`
+- Исходный код, который собран CI: `b85878bd21a7b2683e8b412a56fd70ccd5b49525`
+- Следующий коммит ветки после обновления документации содержит только HANDOFF/AUDIT.
 
 ## Что добавлено
 - Вкладка «Жизнь деревни» в стандартном интерфейсе достижений Minecraft, с тостами и сохранением открытий ванильной системой.
@@ -24,7 +26,17 @@
 - `VillageEventManager.finish`: успешно завершённые личные просьбы/события.
 - Логика: `achievements/VillageAchievements.java`; правила: `VillageAchievementPolicy.java`.
 
-## Ручная проверка в игре
+## Результаты CI и JAR
+- Workflow run #522: https://github.com/makarkondrayenkosalym-a11y/Village-Reputation/actions/runs/48847568665
+- Run ID: `48847568665`; job ID: `150204059746`; результат: `success`.
+- Успешно выполнены: `:compileJava`, `:reobfJar`, `:test`, `:build`; `BUILD SUCCESSFUL in 21s`.
+- Artifact ID: `16557117813`; artifact name: `Village-Reputation-b85878bd21a7b2683e8b412a56fd70ccd5b49525`.
+- JAR: `village_reputation-1.22.jar`, 451,144 bytes.
+- JAR SHA-256: `eb5b82f8e2d5804c6aad1504e405b74947597034018dcf19df9a86303f8d6795`.
+- Внутри JAR проверено: `mods.toml version="1.22"`, 15 advancement JSON (root + 14 достижений), JSON валидны, оба achievement-класса присутствуют.
+- Документы обновлены после CI отдельно; исходный код JAR соответствует коммиту `b85878bd21a7b2683e8b412a56fd70ccd5b49525`.
+
+## Ручная проверка в игре — ещё НЕ выполнена
 1. Достичь 60, 80, 100 репутации в одной деревне.
 2. Опустить репутацию до 0.
 3. Выполнить 1, 3, 10 и 50 заданий; принятие, отмена и провал не должны считаться.
@@ -36,10 +48,7 @@
 9. Обновить копию мира 1.21 и проверить сохранность данных деревень.
 
 ## Ограничения
-- CI компиляция/JUnit не заменяют запуск Minecraft.
+- CI компиляция и JUnit прошли, но это не заменяет запуск Minecraft и проверку интерфейса в клиенте.
 - Старые значения репутации не сканируются автоматически при входе: проверка выполняется при обращении к ReputationFeedback.
 - Убийство вдали от известного поселения не относится к деревне.
 - Порог героя — ровно 100/100.
-
-## CI
-Ожидает workflow после push. Внести сюда run URL, job outcome, build/test result, artifact ID, JAR и SHA-256 после сборки.
