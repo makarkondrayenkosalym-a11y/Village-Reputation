@@ -5,6 +5,13 @@ public final class LostDogQuestPolicy {
     public static final int RETURN_PLAYER_RADIUS = 8;
     public static final int RETURN_DOG_RADIUS = 12;
     public static final int REPUTATION_REWARD = 8;
+    public static final int DOG_QUEST_ROLLS = 3;
+    public static final int SPAWN_ATTEMPTS = 160;
+
+    /** Three results out of the ten order rolls reserve a chance for the dog quest. */
+    public static boolean shouldOfferDogQuest(int roll) {
+        return roll >= 2 && roll < 2 + DOG_QUEST_ROLLS;
+    }
 
     public static boolean isValidSpawnDistance(double distanceSquared) {
         return distanceSquared >= (long) MIN_SPAWN_DISTANCE * MIN_SPAWN_DISTANCE
