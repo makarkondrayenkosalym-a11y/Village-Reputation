@@ -117,6 +117,8 @@ public final class VillageSystems {
     private static final DustParticleOptions FIND_TARGET_DUST =
             new DustParticleOptions(new Vector3f(0.95F, 0.08F, 0.08F), 1.25F);
     private static final int VILLAGER_HITS_TO_CALL_GUARD = 5;
+    private static final long VILLAGER_MURDER_FEAR_TICKS = 20L * 90L;
+    private static final double VILLAGER_MURDER_FEAR_RADIUS_SQR = 36.0D * 36.0D;
     private final Map<UUID, ChestSnapshot> openChests = new HashMap<>();
     // A trade adjustment belongs to one exact menu instance. An old close event
     // must never roll back prices already applied to a newly opened merchant menu.
@@ -567,6 +569,7 @@ public final class VillageSystems {
         if (VillagerStuckManager.tick(level, data, village, villager)) return;
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);
+        if (processMurderFear(level, village, villager)) return;
         if (villager.tickCount % 200 == 0) {
             VillagerJobsManager.updateAssignments(level, data, village);
             VillagerScheduleManager.update(level, village, villager);
@@ -2319,7 +2322,10 @@ public final class VillageSystems {
                 now, ModConfig.FORGIVENESS_INTERVAL_TICKS, "Нападение на жителя");
         VillagerPersonality.remember(villager, player.getUUID(), -20);
         village.adjustEconomy(0, 0, -1, -1);
-        data.addNews(village, player.getName().getString() + " ударил жителя " + villager.getName().getString());
+        data.addNews(village,
+                player.getName().getString() + " ударил жителя " + VillagerIdentity.name(villager),
+                player.getName().getString() + " напал на жителя " + VillagerIdentity.name(villager)
+                        + ". Житель испугался, потерял доверие к игроку и сообщил о нападении соседям.");
         int newReputation = village.getReputation(player.getUUID());
         sendVillagerDialogue(level, villager, player, newReputation, "assault", 20L * 5L);
         notifyNearbyVillagers(level, village, player, villager.blockPosition(),
@@ -2396,6 +2402,7 @@ public final class VillageSystems {
         if (!(event.getEntity().level() instanceof ServerLevel level)) return;
 
         Entity victim = event.getEntity();
+        ServerPlayer deathAttacker = resolvePlayerAttacker(event);
         LostDogQuestManager.onEntityDeath(level, victim);
         if (victim instanceof ServerPlayer deadPlayer) {
             VillagerConversation.close(deadPlayer, null);
@@ -2452,9 +2459,19 @@ public final class VillageSystems {
                     String deceasedName = VillagerIdentity.name(deceased);
                     boolean minerDied = VillageJobPolicy.MINER.equals(
                             deceased.getPersistentData().getString("vr_job_role"));
-                    data.addNews(village, minerDied
+                    String headline = minerDied
                             ? "Шахтёр " + deceasedName + " погиб во время работы; деревня скорбит"
-                            : deceasedName + " погиб; жители деревни скорбят");
+                            : deceasedName + " погиб; жители деревни скорбят";
+                    String causeName = event.getSource().getEntity() == null
+                            ? event.getSource().getMsgId()
+                            : event.getSource().getEntity().getName().getString();
+                    String details = deathAttacker != null
+                            ? deceasedName + " был убит игроком " + deathAttacker.getGameProfile().getName()
+                                + (minerDied ? " во время работы в шахте." : ".")
+                                + " Жители узнали о гибели соседа; те, кто увидел убийство, будут помнить поступок игрока."
+                            : deceasedName + (minerDied ? " погиб во время работы шахтёром. " : " погиб. ")
+                                + "Источник гибели: " + causeName + ". Жители деревни собрались скорбеть.";
+                    data.addNews(village, headline, details);
                     notifyVillagersOfLoss(level, village, deceased);
                 } else if (guardKilled) {
                     village.adjustEconomy(0, -2, -8, -5);
@@ -2466,19 +2483,20 @@ public final class VillageSystems {
             }
         }
 
-        ServerPlayer player = resolvePlayerAttacker(event);
+        ServerPlayer player = deathAttacker;
         if (player == null) return;
 
         if (guardKilled || villagerKilled || golemKilled) {
             if (!hasWitness(level, player, victim.blockPosition()) || village == null) return;
             CompoundTag playerMemory = player.getPersistentData();
+            int reputationBeforeKilling = village.getReputation(player.getUUID());
             long lastDefensiveHit = playerMemory.getLong("vr_last_defensive_attack_tick");
             boolean recentlyAttackedByVictim = villagerKilled
                     && playerMemory.hasUUID("vr_last_defensive_attacker")
                     && victim.getUUID().equals(playerMemory.getUUID("vr_last_defensive_attacker"))
                     && level.getGameTime() - lastDefensiveHit <= 20L * 60L;
             boolean excusedSelfDefense = recentlyAttackedByVictim
-                    && village.getReputation(player.getUUID()) >= 70;
+                    && reputationBeforeKilling >= 70;
             playerMemory.remove("vr_last_defensive_attacker");
             playerMemory.remove("vr_last_defensive_attack_tick");
 
@@ -2496,10 +2514,16 @@ public final class VillageSystems {
                 notifyNearbyVillagers(level, village, player, victim.blockPosition(),
                         "self_defense", 20.0D, 4, 20L * 8L);
             } else {
-                data.addNews(village, guardKilled ? "Игрок убил деревенского стражника"
-                        : villagerKilled ? "Игрок убил жителя деревни" : "Игрок уничтожил железного голема");
-                notifyNearbyVillagers(level, village, player, victim.blockPosition(),
-                        "assault", 20.0D, 3, 20L * 5L);
+                if (villagerKilled) {
+                    notifyVillagersOfMurder(level, village, player, (Villager) victim,
+                            reputationBeforeKilling);
+                } else {
+                    data.addNews(village, guardKilled
+                            ? "Игрок убил деревенского стражника"
+                            : "Игрок уничтожил железного голема");
+                    notifyNearbyVillagers(level, village, player, victim.blockPosition(),
+                            "assault", 20.0D, 3, 20L * 5L);
+                }
             }
             return;
         }
