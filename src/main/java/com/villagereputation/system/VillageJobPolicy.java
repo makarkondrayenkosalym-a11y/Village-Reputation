@@ -17,8 +17,11 @@ public final class VillageJobPolicy {
     public static final int MINER_MAX_BLOCKS_PER_TRIP = 64;
     public static final int MINER_SITE_SEPARATION = 36;
     public static final int MINER_LOCAL_SITE_RADIUS = 12;
-    public static final int MINER_SITE_RETRY_INTERVAL_TICKS = 600;
-    public static final int FORESTER_PLANT_INTERVAL_TICKS = 100;
+    public static final int MINER_SITE_RETRY_INTERVAL_TICKS = 200;
+    public static final int MINER_MINE_COOLDOWN_TICKS = 20;
+    public static final int FORESTER_PLANT_INTERVAL_TICKS = 600;
+    public static final int FORESTER_MIN_TREE_DISTANCE = 8;
+    public static final int FORESTER_MAX_PLANT_DISTANCE = 40;
     public static final int MINER_TORCH_INTERVAL = 4;
     public static final int MINER_MAX_ORE_VEIN_BLOCKS = 8;
     public static final int MINER_ENTRANCE_WIDTH = 3;
@@ -47,6 +50,18 @@ public final class VillageJobPolicy {
                 && soilBlocks >= MINER_MIN_SOIL_BLOCKS
                 && stoneBlocks >= MINER_MIN_STONE_BLOCKS
                 && emptySteps >= 0 && emptySteps <= MINER_MAX_EMPTY_STEPS;
+    }
+
+    /** Keep forestry outside the dense POI ring but within the forester's work area. */
+    public static boolean isForesterTreeInWorkArea(long distanceSquared) {
+        return distanceSquared >= (long) FORESTER_MIN_TREE_DISTANCE * FORESTER_MIN_TREE_DISTANCE
+                && distanceSquared <= 48L * 48L;
+    }
+
+    /** Plant only where the grown tree remains inside the worker's harvest range. */
+    public static boolean isForesterPlantingArea(long distanceSquared) {
+        return distanceSquared >= (long) FORESTER_MIN_TREE_DISTANCE * FORESTER_MIN_TREE_DISTANCE
+                && distanceSquared <= (long) FORESTER_MAX_PLANT_DISTANCE * FORESTER_MAX_PLANT_DISTANCE;
     }
 
     /** Oversized connected log structures are left intact rather than partially felled. */

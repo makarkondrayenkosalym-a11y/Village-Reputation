@@ -93,9 +93,24 @@ class VillageJobPolicyTest {
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_WIDTH);
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_HEIGHT);
         assertEquals(20L, VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);
-        assertEquals(100, VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
+        assertEquals(600, VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
+        assertEquals(20, VillageJobPolicy.MINER_MINE_COOLDOWN_TICKS);
+        assertEquals(200, VillageJobPolicy.MINER_SITE_RETRY_INTERVAL_TICKS);
         assertTrue(VillageJobPolicy.isMineSiteSeparated(36L * 36L));
         assertFalse(VillageJobPolicy.isMineSiteSeparated(35L * 35L));
+    }
+
+    @Test
+    void foresterPlantsOnlyWhereTreesCanLaterBeHarvested() {
+        assertFalse(VillageJobPolicy.isForesterPlantingArea(7L * 7L));
+        assertTrue(VillageJobPolicy.isForesterPlantingArea(8L * 8L));
+        assertTrue(VillageJobPolicy.isForesterPlantingArea(40L * 40L));
+        assertFalse(VillageJobPolicy.isForesterPlantingArea(41L * 41L));
+
+        assertFalse(VillageJobPolicy.isForesterTreeInWorkArea(7L * 7L));
+        assertTrue(VillageJobPolicy.isForesterTreeInWorkArea(8L * 8L));
+        assertTrue(VillageJobPolicy.isForesterTreeInWorkArea(48L * 48L));
+        assertFalse(VillageJobPolicy.isForesterTreeInWorkArea(49L * 49L));
     }
 
     @Test

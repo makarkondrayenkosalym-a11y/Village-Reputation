@@ -52,9 +52,9 @@ public final class VillageExpansionManager {
     private static final int MAX_ADDITIONAL_BUILDINGS = 24;
     private static final long EXPANSION_INTERVAL = 6_000L;
     private static final int PLACEMENT_ATTEMPTS = 40;
-    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 1_200L;
-    private static final int HOUSE_BLOCKS_PER_TICK = 8;
-    private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 64;
+    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 400L;
+    private static final int HOUSE_BLOCKS_PER_TICK = 24;
+    private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 192;
     private static final long HOUSE_BLOCK_RETRY_TICKS = 1_200L;
 
     private static final List<String> PLAINS = List.of(
@@ -425,7 +425,7 @@ public final class VillageExpansionManager {
             StructureBlockInfo info = blocks.get(index);
             index++;
             inspected++;
-            if (info.state().isAir()) continue;
+            if (info.state().isAir() || isTemplateControlBlock(info.state())) continue;
             BlockPos target = origin.offset(info.pos());
             if (!level.hasChunkAt(target)) {
                 index--;
@@ -485,6 +485,12 @@ public final class VillageExpansionManager {
             celebrateNewHouse(level, village, center, templateName);
         }
         return true;
+    }
+
+    /** Jigsaw/structure/void/barrier blocks are template controls, never village building blocks. */
+    private static boolean isTemplateControlBlock(BlockState state) {
+        return state.is(Blocks.JIGSAW) || state.is(Blocks.STRUCTURE_BLOCK)
+                || state.is(Blocks.STRUCTURE_VOID) || state.is(Blocks.BARRIER);
     }
 
     private static List<StructureBlockInfo> readHouseBlocks(ServerLevel level, StructureTemplate template) {

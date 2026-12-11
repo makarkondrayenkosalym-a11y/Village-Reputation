@@ -70,6 +70,7 @@ public final class VillagerJobsManager {
     private static final String MINE_EXHAUSTED_KEY = "vr_miner_exhausted";
     private static final String MINE_TRIP_BLOCKS_KEY = "vr_miner_trip_blocks";
     private static final String MINE_LAST_TORCH_INDEX_KEY = "vr_miner_last_torch_index";
+    private static final String MINE_NEXT_DIG_KEY = "vr_miner_next_dig";
     private static final String FORESTER_FELLING_KEY = "vr_forester_felling";
     private static final String FORESTER_LOGS_KEY = "vr_forester_tree_logs";
     private static final String FORESTER_LOG_INDEX_KEY = "vr_forester_tree_index";
@@ -600,7 +601,7 @@ public final class VillagerJobsManager {
         BlockState sapling = blockItem.getBlock().defaultBlockState();
         int checked = 0;
         for (BlockPos pos : candidates) {
-            if (checked++ >= 24) break;
+            if (checked++ >= 64) break;
             if (!isSafeForesterPlantingSpot(level, village, pos, sapling)) continue;
             for (Direction side : HORIZONTAL) {
                 BlockPos approach = pos.relative(side);
@@ -670,15 +671,16 @@ public final class VillagerJobsManager {
                                                        VillageSavedData.Village village,
                                                        BlockPos pos, BlockState sapling) {
         if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.below())
+                || !VillageJobPolicy.isForesterPlantingArea(pos.distSqr(village.center()))
                 || !(level.getBlockState(pos).isAir() || level.getBlockState(pos).canBeReplaced())
-                || nearVillagePoi(level, pos, 5)
+                || nearVillagePoi(level, pos, 6)
                 || !isSuitableSaplingSoil(level, pos.below())
                 || !sapling.canSurvive(level, pos)) return false;
 
-        // Leave at least one free block around a new sapling to avoid planting inside an old tree.
-        for (int x = -1; x <= 1; x++) {
-            for (int y = -1; y <= 2; y++) {
-                for (int z = -1; z <= 1; z++) {
+        // Keep enough room for a mature trunk and avoid filling the village edge with saplings.
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -1; y <= 4; y++) {
+                for (int z = -2; z <= 2; z++) {
                     BlockPos nearby = pos.offset(x, y, z);
                     if (!level.hasChunkAt(nearby)) continue;
                     BlockState state = level.getBlockState(nearby);
@@ -992,6 +994,7 @@ public final class VillagerJobsManager {
             return;
         }
 
+        if (now < tag.getLong(MINE_NEXT_DIG_KEY)) return;
         int minedBlocks = mineMinerFace(level, data, village, villager, target, direction);
         if (minedBlocks <= 0) {
             tag.putBoolean(MINE_EXHAUSTED_KEY, true);
@@ -999,6 +1002,7 @@ public final class VillagerJobsManager {
             return;
         }
 
+        tag.putLong(MINE_NEXT_DIG_KEY, now + VillageJobPolicy.MINER_MINE_COOLDOWN_TICKS);
         writeCargo(villager, cargo);
         int tripBlocks = tag.getInt(MINE_TRIP_BLOCKS_KEY) + minedBlocks;
         tag.putInt(MINE_TRIP_BLOCKS_KEY, tripBlocks);
@@ -1331,6 +1335,7 @@ public final class VillagerJobsManager {
         tag.remove(MINE_EXHAUSTED_KEY);
         tag.remove(MINE_TRIP_BLOCKS_KEY);
         tag.remove(MINE_LAST_TORCH_INDEX_KEY);
+        tag.remove(MINE_NEXT_DIG_KEY);
     }
 
     private static Direction readMineDirection(CompoundTag tag, List<BlockPos> route) {
@@ -1410,26 +1415,32 @@ public final class VillagerJobsManager {
             if (!level.hasChunkAt(torchPos) || !level.hasChunkAt(supportPos)
                     || level.getBlockEntity(torchPos) != null) continue;
             BlockState atTorch = level.getBlockState(torchPos);
-            if (isMineTorch(atTorch)) {
+            if (atTorch.is(Blocks.WALL_TORCH)) {
                 tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
                 return;
             }
-            if (!atTorch.isAir() && !atTorch.canBeReplaced()) continue;
+            // Older saves may already have a standing torch in this wall cell.
+            // Reuse it and convert it to a wall torch instead of treating it as finished.
+            boolean reuseStandingTorch = atTorch.is(Blocks.TORCH);
+            if (!reuseStandingTorch && !atTorch.isAir() && !atTorch.canBeReplaced()) continue;
 
             BlockState supportState = level.getBlockState(supportPos);
             if (!supportState.isFaceSturdy(level, supportPos, wallSide.getOpposite())) continue;
 
             BlockState torch = Blocks.WALL_TORCH.defaultBlockState()
                     .setValue(BlockStateProperties.HORIZONTAL_FACING, wallSide.getOpposite());
-            if (!torch.canSurvive(level, torchPos)
-                    || !VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) continue;
+            if (!torch.canSurvive(level, torchPos)) continue;
+            if (!reuseStandingTorch
+                    && !VillageStockManager.consume(level, data, village, "minecraft:torch", 1)) continue;
             if (level.setBlock(torchPos, torch, Block.UPDATE_ALL)) {
                 tag.putInt(MINE_LAST_TORCH_INDEX_KEY, routeIndex);
                 villager.swing(InteractionHand.MAIN_HAND);
                 return;
             }
-            village.addStock("minecraft:torch", 1);
-            data.markChanged();
+            if (!reuseStandingTorch) {
+                village.addStock("minecraft:torch", 1);
+                data.markChanged();
+            }
             return;
         }
 
@@ -1614,7 +1625,11 @@ public final class VillagerJobsManager {
 
     private static boolean isValidWorkTarget(ServerLevel level, VillageSavedData.Village village,
                                              String role, BlockPos pos) {
-        if (pos.distSqr(village.center()) < 144.0D || pos.distSqr(village.center()) > 48L * 48L) return false;
+        long distanceSquared = pos.distSqr(village.center());
+        if (distanceSquared > 48L * 48L) return false;
+        if (VillageJobPolicy.MINER.equals(role) && distanceSquared < 144L) return false;
+        if (VillageJobPolicy.FORESTER.equals(role)
+                && !VillageJobPolicy.isForesterTreeInWorkArea(distanceSquared)) return false;
         BlockState state = level.getBlockState(pos);
         boolean resource = VillageJobPolicy.MINER.equals(role)
                 ? isMineable(level, pos, state) : isTreeRoot(level, pos, state);
@@ -1623,7 +1638,8 @@ public final class VillagerJobsManager {
 
     private static WorkTarget findWorkTarget(ServerLevel level, VillageSavedData.Village village,
                                              Villager villager, String role) {
-        int radius = VillageJobPolicy.MINER.equals(role) ? 14 : 18;
+        int radius = VillageJobPolicy.MINER.equals(role) ? 14
+                : VillageJobPolicy.FORESTER.equals(role) ? 26 : 18;
         int minY = VillageJobPolicy.MINER.equals(role) ? -8 : -4;
         int maxY = VillageJobPolicy.MINER.equals(role) ? 8 : 8;
         List<BlockPos> candidates = new ArrayList<>();
