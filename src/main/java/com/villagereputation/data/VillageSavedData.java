@@ -2,6 +2,7 @@ package com.villagereputation.data;
 
 import com.villagereputation.config.ModConfig;
 import com.villagereputation.system.VillageEconomyPolicy;
+import com.villagereputation.system.VillageChroniclePolicy;
 import com.villagereputation.system.VillageJobPolicy;
 import com.villagereputation.reputation.ReputationScale;
 import net.minecraft.core.BlockPos;
