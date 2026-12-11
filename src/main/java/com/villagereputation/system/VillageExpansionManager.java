@@ -49,12 +49,13 @@ import java.util.UUID;
  * Only loaded, flat, natural terrain is considered; the manager never force-loads chunks.
  */
 public final class VillageExpansionManager {
-    private static final int MAX_ADDITIONAL_BUILDINGS = 24;
-    private static final long EXPANSION_INTERVAL = 3_600L;
-    private static final int PLACEMENT_ATTEMPTS = 40;
-    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 200L;
-    private static final int HOUSE_BLOCKS_PER_TICK = 24;
-    private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 192;
+    private static final int MAX_ADDITIONAL_BUILDINGS = VillageExpansionPolicy.MAX_ADDITIONAL_BUILDINGS;
+    private static final long EXPANSION_INTERVAL = VillageExpansionPolicy.EXPANSION_INTERVAL_TICKS;
+    private static final int PLACEMENT_ATTEMPTS = VillageExpansionPolicy.PLACEMENT_ATTEMPTS;
+    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = EXPANSION_INTERVAL;
+    private static final int HOUSE_BLOCKS_PER_TICK = VillageExpansionPolicy.BUILDER_BLOCKS_PER_TICK;
+    private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK =
+            VillageExpansionPolicy.BUILDER_BLOCKS_INSPECTED_PER_TICK;
     private static final long HOUSE_BLOCK_RETRY_TICKS = 1_200L;
 
     private static final List<String> PLAINS = List.of(
@@ -113,17 +114,17 @@ public final class VillageExpansionManager {
 
     public static boolean tryExpand(ServerLevel level, VillageSavedData data,
                                     VillageSavedData.Village village) {
-        if (village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
+        if (level == null || data == null || village == null
+                || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
 
         long now = level.getGameTime();
         long next = village.nextExpansionTick();
         if (next < 0L) {
-            village.setNextExpansionTick(now + EXPANSION_INTERVAL);
+            // Give a newly registered settlement its first visible project fairly soon.
+            village.setNextExpansionTick(now + 12_000L);
             data.markChanged();
             return false;
         }
-        // Migrate old worlds whose saved timer still points to the former
-        // 24,000-tick schedule before applying the ordinary wait check.
         if (next - now > EXPANSION_INTERVAL) {
             village.setNextExpansionTick(now + 100L);
             data.markChanged();
@@ -131,13 +132,45 @@ public final class VillageExpansionManager {
         }
         if (now < next) return false;
 
-        // Failed placement is retried after three in-game minutes, not every tick.
+        // A scheduled expansion slot is one new structure every two Minecraft days.
         village.setNextExpansionTick(now + EXPANSION_INTERVAL);
         data.markChanged();
 
-        if (village.hasHouseBuild()) return false;
-        if (tryStartHouseConstruction(level, data, village)) return true;
-        if (!placeOneBuilding(level, data, village, false)) return false;
+        VillageExpansionPolicy.BuildingPlan plan =
+                VillageExpansionPolicy.planForBuilding(village.expandedBuildingCount());
+
+        if (!village.hasHouseBuild()) {
+            boolean started = switch (plan) {
+                case HOUSE -> tryStartBuildingConstruction(level, data, village, true);
+                case WORKPLACE -> tryStartBuildingConstruction(level, data, village, false);
+                case LANDMARK -> false;
+            };
+            if (started) {
+                data.addNews(village, plan == VillageExpansionPolicy.BuildingPlan.HOUSE
+                        ? "Строители начали возводить новый дом"
+                        : "Строители начали возводить новое хозяйственное здание");
+                data.markChanged();
+                return true;
+            }
+        }
+
+        boolean placed = false;
+        if (plan == VillageExpansionPolicy.BuildingPlan.LANDMARK) {
+            VillageExpansionPolicy.Landmark landmark =
+                    VillageExpansionPolicy.landmarkForBuilding(village.expandedBuildingCount());
+            placed = landmark == VillageExpansionPolicy.Landmark.FOUNTAIN
+                    ? placeFountain(level, data, village)
+                    : placeHayStack(level, data, village);
+            // A hay stack needs wheat; if stores are low, a stone fountain is the fallback.
+            if (!placed && landmark == VillageExpansionPolicy.Landmark.HAY_STACK) {
+                placed = placeFountain(level, data, village);
+            }
+        }
+
+        // If a builder or the required materials are unavailable, keep the village
+        // alive by adding an authentic biome-specific farm, pen, stable or workplace.
+        if (!placed) placed = placeOneBuilding(level, data, village, false);
+        if (!placed) return false;
 
         data.addNews(village, "Деревня расширилась: жители построили новое здание");
         village.adjustEconomy(1, 1, 0, 1);
@@ -269,18 +302,17 @@ public final class VillageExpansionManager {
         return houseMaterialCost(village) != null;
     }
 
-    /**
-     * Starts one randomly chosen vanilla home as a saved village-level job.
-     * A builder then places the structure in small batches instead of instantly.
-     */
-    public static boolean tryStartHouseConstruction(ServerLevel level, VillageSavedData data,
-                                                     VillageSavedData.Village village) {
+    /** Starts a saved vanilla-structure job; the builder places it in visible batches. */
+    private static boolean tryStartBuildingConstruction(ServerLevel level, VillageSavedData data,
+                                                         VillageSavedData.Village village,
+                                                         boolean housesOnly) {
         if (level == null || data == null || village == null || village.hasHouseBuild()
                 || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
         long now = level.getGameTime();
         if (now < village.houseBuildNextAttemptTick()) return false;
         village.setHouseBuildNextAttemptTick(now + HOUSE_ATTEMPT_INTERVAL_TICKS);
         data.markChanged();
+
         VillageEconomyPolicy.HouseMaterialCost cost = houseMaterialCost(village);
         if (cost == null) return false;
 
@@ -296,18 +328,18 @@ public final class VillageExpansionManager {
         if (builder == null) return false;
 
         String biome = villageStyle(level, village.center());
-        List<String> houseChoices = templatesFor(biome).stream()
-                .filter(VillageExpansionManager::isHouseTemplate)
+        List<String> choices = templatesFor(biome).stream()
+                .filter(name -> isHouseTemplate(name) == housesOnly)
                 .filter(name -> !village.hasExpandedBuildingTemplate(name))
                 .toList();
-        if (houseChoices.isEmpty()) {
-            houseChoices = templatesFor(biome).stream()
-                    .filter(VillageExpansionManager::isHouseTemplate).toList();
+        if (choices.isEmpty()) {
+            choices = templatesFor(biome).stream()
+                    .filter(name -> isHouseTemplate(name) == housesOnly).toList();
         }
-        if (houseChoices.isEmpty()) return false;
+        if (choices.isEmpty()) return false;
 
-        for (int attempt = 0; attempt < 80; attempt++) {
-            String name = houseChoices.get(level.random.nextInt(houseChoices.size()));
+        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
+            String name = choices.get(level.random.nextInt(choices.size()));
             ResourceLocation id = new ResourceLocation("minecraft",
                     "village/" + biome + "/houses/" + name);
             Optional<StructureTemplate> optional = level.getStructureManager().get(id);
@@ -350,8 +382,9 @@ public final class VillageExpansionManager {
             if (!consumeHouseMaterials(level, data, village, cost)) return false;
 
             village.startHouseBuild(id.toString(), origin, buildingCenter, builder.getUUID(), cost);
-            data.addNews(village, "Строители начали возводить новый дом; координаты: "
-                    + buildingCenter.getX() + " " + buildingCenter.getY() + " " + buildingCenter.getZ());
+            data.addNews(village, housesOnly
+                    ? "Строители начали возводить новый дом"
+                    : "Строители начали возводить ферму или рабочее здание");
             data.markChanged();
             builder.getLookControl().setLookAt(buildingCenter.getX() + 0.5D,
                     buildingCenter.getY() + 1.0D, buildingCenter.getZ() + 0.5D, 10.0F, 20.0F);
@@ -360,7 +393,7 @@ public final class VillageExpansionManager {
         return false;
     }
 
-    /** Called by the assigned builder every work tick. Returns true while a house job is active. */
+    /** Called by the assigned builder every work tick while a village structure is active. */
     public static boolean processHouseBuild(ServerLevel level, VillageSavedData data,
                                             VillageSavedData.Village village, Villager builder,
                                             boolean workTime) {
@@ -403,7 +436,7 @@ public final class VillageExpansionManager {
             builder.getNavigation().stop();
             var path = builder.getNavigation().createPath(approach, 0);
             if (path != null && path.canReach()) {
-                builder.getNavigation().moveTo(path, 0.82D);
+                builder.getNavigation().moveTo(path, 1.0D);
                 builderTag.putLong("vr_house_build_next_path_retry", now + 600L);
             } else {
                 builderTag.remove("vr_house_build_next_path_retry");
@@ -479,7 +512,7 @@ public final class VillageExpansionManager {
             extendPath(level, village.center(), center);
             village.clearHouseBuild();
             village.adjustEconomy(2, 2, 0, 4);
-            data.addNews(village, "Новый дом построен: " + templateName.replace('_', ' ')
+            data.addNews(village, "Новое здание построено: " + templateName.replace('_', ' ')
                     + "; координаты: " + center.getX() + " " + center.getY() + " " + center.getZ());
             data.markChanged();
             celebrateNewHouse(level, village, center, templateName);
@@ -654,24 +687,130 @@ public final class VillageExpansionManager {
         double length = Math.sqrt(dx * dx + dz * dz);
         if (length < 12.0D) return;
 
+        // A three-block-wide road is more readable and easier for villagers to follow.
+        double perpendicularX = -dz / length;
+        double perpendicularZ = dx / length;
         int steps = (int) length;
         for (int step = 8; step < steps - 5; step++) {
-            int x = villageCenter.getX() + (int) Math.round(dx * step / length);
-            int z = villageCenter.getZ() + (int) Math.round(dz * step / length);
-            BlockPos column = new BlockPos(x, villageCenter.getY(), z);
-            if (!level.hasChunkAt(column)) continue;
-            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
-            if (Math.abs(surface.getY() - villageCenter.getY()) > 4
-                    || !level.getFluidState(surface).isEmpty()) continue;
-            BlockPos groundPos = surface.below();
-            BlockState ground = level.getBlockState(groundPos);
-            BlockState above = level.getBlockState(surface);
-            if ((ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.DIRT)
-                    || ground.is(Blocks.COARSE_DIRT))
-                    && (above.isAir() || above.canBeReplaced())) {
-                level.setBlock(groundPos, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_ALL);
+            int centerX = villageCenter.getX() + (int) Math.round(dx * step / length);
+            int centerZ = villageCenter.getZ() + (int) Math.round(dz * step / length);
+            for (int lane = -1; lane <= 1; lane++) {
+                int x = centerX + (int) Math.round(perpendicularX * lane);
+                int z = centerZ + (int) Math.round(perpendicularZ * lane);
+                BlockPos column = new BlockPos(x, villageCenter.getY(), z);
+                if (!level.hasChunkAt(column)) continue;
+                BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+                if (Math.abs(surface.getY() - villageCenter.getY()) > 4
+                        || !level.getFluidState(surface).isEmpty()) continue;
+                BlockPos groundPos = surface.below();
+                BlockState ground = level.getBlockState(groundPos);
+                BlockState above = level.getBlockState(surface);
+                if ((ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.DIRT)
+                        || ground.is(Blocks.COARSE_DIRT))
+                        && (above.isAir() || above.canBeReplaced())) {
+                    level.setBlock(groundPos, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_ALL);
+                }
             }
         }
+    }
+
+
+    /** Finds a loaded, flat, natural site without removing player blocks or village POIs. */
+    private static BlockPos findExpansionSite(ServerLevel level, VillageSavedData.Village village,
+                                              Vec3i size, int minDistance, int maxDistance) {
+        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
+            double angle = level.random.nextDouble() * Math.PI * 2.0D;
+            int distance = minDistance + level.random.nextInt(maxDistance - minDistance + 1);
+            int targetX = village.center().getX() + (int) Math.round(Math.cos(angle) * distance);
+            int targetZ = village.center().getZ() + (int) Math.round(Math.sin(angle) * distance);
+            BlockPos column = new BlockPos(targetX, village.center().getY(), targetZ);
+            if (!level.hasChunkAt(column)) continue;
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+            int baseY = surface.getY();
+            BlockPos origin = new BlockPos(targetX - size.getX() / 2, baseY,
+                    targetZ - size.getZ() / 2);
+            BlockPos center = origin.offset(size.getX() / 2, 0, size.getZ() / 2);
+            if (village.hasExpandedBuildingNear(center, 14)
+                    || !isAreaClear(level, origin, size, baseY)) continue;
+
+            int poiRadius = Math.max(5, Math.max(size.getX(), size.getZ()) / 2 + 2);
+            if (level.getPoiManager().getInRange(holder -> holder.is(PoiTypeTags.VILLAGE),
+                    center, poiRadius, PoiManager.Occupancy.ANY).findAny().isPresent()) continue;
+
+            AABB bounds = new AABB(origin.getX(), baseY, origin.getZ(),
+                    origin.getX() + size.getX(), baseY + size.getY(), origin.getZ() + size.getZ());
+            if (!level.getEntitiesOfClass(LivingEntity.class, bounds.inflate(2.0D),
+                    LivingEntity::isAlive).isEmpty()) continue;
+            return origin;
+        }
+        return null;
+    }
+
+    /** A small stone fountain adds a recognisable public landmark using vanilla blocks only. */
+    private static boolean placeFountain(ServerLevel level, VillageSavedData data,
+                                         VillageSavedData.Village village) {
+        int materialCost = 30;
+        String material = village.stock("minecraft:stone") >= materialCost
+                ? "minecraft:stone" : "minecraft:cobblestone";
+        if (village.stock(material) < materialCost) return false;
+
+        Vec3i size = new Vec3i(7, 5, 7);
+        BlockPos origin = findExpansionSite(level, village, size, 22, 54);
+        if (origin == null || !VillageStockManager.consume(
+                level, data, village, material, materialCost)) return false;
+
+        String biome = villageStyle(level, village.center());
+        BlockState floor = switch (biome) {
+            case "desert" -> Blocks.SANDSTONE.defaultBlockState();
+            case "savanna" -> Blocks.CUT_SANDSTONE.defaultBlockState();
+            case "taiga" -> Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+            case "snowy" -> Blocks.STONE_BRICKS.defaultBlockState();
+            default -> Blocks.COBBLESTONE.defaultBlockState();
+        };
+        BlockState wall = Blocks.COBBLESTONE_WALL.defaultBlockState();
+        for (int x = 0; x < 7; x++) {
+            for (int z = 0; z < 7; z++) {
+                level.setBlock(origin.offset(x, 0, z), floor, Block.UPDATE_ALL);
+                if (x == 0 || x == 6 || z == 0 || z == 6) {
+                    level.setBlock(origin.offset(x, 1, z), wall, Block.UPDATE_ALL);
+                } else {
+                    level.setBlock(origin.offset(x, 1, z), Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+        }
+        // Raised centre with a water source makes the basin read as a fountain.
+        level.setBlock(origin.offset(3, 1, 3), floor, Block.UPDATE_ALL);
+        level.setBlock(origin.offset(3, 2, 3), floor, Block.UPDATE_ALL);
+        level.setBlock(origin.offset(3, 3, 3), Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+
+        BlockPos center = origin.offset(3, 0, 3);
+        village.recordExpandedBuilding(center, "village_fountain_" + biome);
+        extendPath(level, village.center(), center);
+        data.markChanged();
+        return true;
+    }
+
+    /** A small hay-bale stack converts stored wheat into visible village infrastructure. */
+    private static boolean placeHayStack(ServerLevel level, VillageSavedData data,
+                                         VillageSavedData.Village village) {
+        int wheatCost = 27;
+        if (village.stock("minecraft:wheat") < wheatCost) return false;
+        Vec3i size = new Vec3i(5, 4, 5);
+        BlockPos origin = findExpansionSite(level, village, size, 22, 54);
+        if (origin == null || !VillageStockManager.consume(
+                level, data, village, "minecraft:wheat", wheatCost)) return false;
+
+        BlockState hay = Blocks.HAY_BLOCK.defaultBlockState();
+        level.setBlock(origin.offset(1, 0, 1), hay, Block.UPDATE_ALL);
+        level.setBlock(origin.offset(2, 0, 1), hay, Block.UPDATE_ALL);
+        level.setBlock(origin.offset(1, 1, 1), hay, Block.UPDATE_ALL);
+
+        String biome = villageStyle(level, village.center());
+        BlockPos center = origin.offset(2, 0, 2);
+        village.recordExpandedBuilding(center, "village_hay_stack_" + biome);
+        extendPath(level, village.center(), center);
+        data.markChanged();
+        return true;
     }
 
     private static String villageStyle(ServerLevel level, BlockPos center) {
