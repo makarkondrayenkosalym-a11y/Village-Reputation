@@ -539,15 +539,21 @@ public final class VillageSystems {
         }
         if (village == null) return;
         if (VillagerConversation.isLocked(villager)) {
-            ServerPlayer conversationPlayer = VillagerConversation.talkingPlayer(villager);
-            if (conversationPlayer != null) {
-                VillagerConversation.hold(villager, conversationPlayer);
-                return;
+            String workerRole = village.jobFor(villager.getUUID());
+            if (VillageJobPolicy.shouldPrioritizeWorkOverConversation(workerRole, level.getDayTime())) {
+                // End the dialog here, before this entity tick can return early.
+                VillagerConversation.interruptForWork(villager);
+            } else {
+                ServerPlayer conversationPlayer = VillagerConversation.talkingPlayer(villager);
+                if (conversationPlayer != null) {
+                    VillagerConversation.hold(villager, conversationPlayer);
+                    return;
+                }
+                // Recover orphaned locks if the owner changed dimension, died, or lost its
+                // matching player-side conversation state without a normal logout callback.
+                VillagerConversation.onVillagerJoin(villager, level);
+                if (VillagerConversation.isLocked(villager)) return;
             }
-            // Recover orphaned locks if the owner changed dimension, died, or lost its
-            // matching player-side conversation state without a normal logout callback.
-            VillagerConversation.onVillagerJoin(villager, level);
-            if (VillagerConversation.isLocked(villager)) return;
         }
         if (villager.tickCount % 40 == 0) data.refreshResident(village, villager);
         processMourning(level, village, villager);

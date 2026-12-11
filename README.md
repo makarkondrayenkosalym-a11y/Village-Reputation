@@ -1,3 +1,15 @@
+## Village Reputation 1.12 — persistent miner sites, faster forestry and reliable house building
+
+- Miners keep one saved work zone each; a second miner uses a separate site. Depleted/blocked tunnels are rebuilt only near the saved location.
+- Miner shifts are longer (08:00–16:00 and 17:00–20:00 Minecraft time), and each trip is capped at 12 mined blocks.
+- Foresters plant available saplings twice as often.
+- Miners/foresters can leave a conversation at the start of their shift; builders periodically re-path and preserve stalled house-build progress without overwriting player blocks.
+- House template processing has a bounded per-tick scan budget and retries blocked placements.
+
+See HANDOFF_V1.12.md and AUDIT_LOG_V1.12.md for compatibility, tests and remaining risks.
+
+---
+
 # Village Reputation
 
 Мод для Minecraft Java Edition 1.20.1 на Forge 47.x (Java 17).

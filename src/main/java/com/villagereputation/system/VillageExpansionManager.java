@@ -54,6 +54,8 @@ public final class VillageExpansionManager {
     private static final int PLACEMENT_ATTEMPTS = 40;
     private static final int HOUSE_CHANCE_DENOMINATOR = 5;
     private static final int HOUSE_BLOCKS_PER_TICK = 8;
+    private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 64;
+    private static final long HOUSE_BLOCK_RETRY_TICKS = 1_200L;
 
     private static final List<String> PLAINS = List.of(
             "plains_small_house_1", "plains_small_house_2", "plains_small_house_3",
@@ -389,44 +391,61 @@ public final class VillageExpansionManager {
         Vec3i size = template.getSize();
         BlockPos approach = origin.offset(size.getX() / 2, 0, size.getZ() + 2);
         if (builder.blockPosition().distSqr(approach) > 16.0D) {
-            if (builder.getNavigation().isDone()) {
-                var path = builder.getNavigation().createPath(approach, 0);
-                if (path != null && path.canReach()) {
-                    builder.getNavigation().moveTo(path, 0.82D);
-                } else {
-                    // A temporarily unreachable site does not destroy a saved project or
-                    // return its already-reserved resources. Another builder can retry later.
-                    village.setHouseBuildBuilder(null);
-                    village.setHouseBuildRetryTick(level.getGameTime() + 1200L);
-                    data.addNews(village, "Строитель пока не смог добраться до участка; стройка приостановлена и будет повторена позже");
-                    data.markChanged();
-                    return true;
-                }
+            CompoundTag builderTag = builder.getPersistentData();
+            long now = level.getGameTime();
+            long nextPathRetry = builderTag.getLong("vr_house_build_next_path_retry");
+            if (!builder.getNavigation().isDone() && now < nextPathRetry) return true;
+
+            builder.getNavigation().stop();
+            var path = builder.getNavigation().createPath(approach, 0);
+            if (path != null && path.canReach()) {
+                builder.getNavigation().moveTo(path, 0.82D);
+                builderTag.putLong("vr_house_build_next_path_retry", now + 600L);
+            } else {
+                builderTag.remove("vr_house_build_next_path_retry");
+                village.setHouseBuildBuilder(null);
+                village.setHouseBuildRetryTick(now + HOUSE_BLOCK_RETRY_TICKS);
+                data.addNews(village, "Строитель пока не может пройти к площадке; сохранённая стройка будет повторена позже");
+                data.markChanged();
             }
             return true;
         }
+        builder.getPersistentData().remove("vr_house_build_next_path_retry");
         if (!workTime) return true;
 
         int index = Math.min(village.houseBuildIndex(), blocks.size());
         int placed = 0;
-        while (index < blocks.size() && placed < HOUSE_BLOCKS_PER_TICK) {
+        int inspected = 0;
+        while (index < blocks.size() && placed < HOUSE_BLOCKS_PER_TICK
+                && inspected < HOUSE_BLOCKS_INSPECTED_PER_TICK) {
             StructureBlockInfo info = blocks.get(index);
             index++;
+            inspected++;
             if (info.state().isAir()) continue;
             BlockPos target = origin.offset(info.pos());
             if (!level.hasChunkAt(target)) {
                 index--;
+                village.setHouseBuildRetryTick(level.getGameTime() + 200L);
+                data.markChanged();
                 break;
             }
             BlockState current = level.getBlockState(target);
             if (current.equals(info.state())) continue;
             if (!current.isAir() && !current.canBeReplaced()) {
-                // Never overwrite a player block placed after the construction site was approved.
+                // Never overwrite a player block. Keep the saved index at this exact
+                // blueprint block and retry after the obstruction can be removed.
                 index--;
+                village.setHouseBuildRetryTick(level.getGameTime() + HOUSE_BLOCK_RETRY_TICKS);
+                data.addNews(village, "Стройка приостановлена: препятствие на "
+                        + target.getX() + " " + target.getY() + " " + target.getZ()
+                        + ". Строитель продолжит после освобождения участка.");
+                data.markChanged();
                 break;
             }
             if (!level.setBlock(target, info.state(), Block.UPDATE_ALL)) {
                 index--;
+                village.setHouseBuildRetryTick(level.getGameTime() + 200L);
+                data.markChanged();
                 break;
             }
             if (info.nbt() != null) {
