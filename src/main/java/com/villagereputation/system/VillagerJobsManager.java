@@ -1028,6 +1028,7 @@ public final class VillagerJobsManager {
                                             BlockPos center, long now) {
         CompoundTag tag = shepherd.getPersistentData();
         BlockPos gatePos = center.offset(0, 0, -SHEPHERD_PEN_RADIUS);
+        if (!tag.hasUUID(SHEPHERD_HERD_TARGET_KEY)) closeShepherdGate(level, gatePos);
         if (tag.hasUUID(SHEPHERD_HERD_TARGET_KEY)) {
             Entity saved = level.getEntity(tag.getUUID(SHEPHERD_HERD_TARGET_KEY));
             if (!(saved instanceof Animal animal) || !animal.isAlive()

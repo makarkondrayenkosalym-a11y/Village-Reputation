@@ -133,8 +133,18 @@ public final class LostDogQuestManager {
         var tag = wolf.getPersistentData();
         if (!tag.contains(VILLAGE_TAG)) return false;
         if (wolf.isTame()) {
-            // Keep the quest marker while the player is still returning the dog;
-            // it lets the death handler close the active quest if the wolf dies.
+            // Keep the marker while its owner still has this exact active quest.
+            // If a task was cancelled while the pet was in an unloaded chunk,
+            // clean the stale marker as soon as the wolf is loaded again.
+            UUID ownerId = wolf.getOwnerUUID();
+            ServerPlayer owner = ownerId == null ? null
+                    : level.getServer().getPlayerList().getPlayer(ownerId);
+            if (owner != null) {
+                var ownerTag = owner.getPersistentData();
+                boolean activeTask = "dog".equals(ownerTag.getString("vr_order_type"))
+                        && ownerTag.hasUUID(DOG_ID) && ownerTag.getUUID(DOG_ID).equals(wolf.getUUID());
+                if (!activeTask) clearWolfQuestMarker(wolf);
+            }
             return false;
         }
         long day = level.getDayTime() / 24000L;
@@ -175,7 +185,10 @@ public final class LostDogQuestManager {
         if (level == null || data == null || player == null) return;
         var tag = player.getPersistentData();
         if (!"dog".equals(tag.getString("vr_order_type"))
-                || !tag.hasUUID(DOG_ID) || !tag.hasUUID(GIVER_ID)) return;
+                || !tag.hasUUID(DOG_ID) || !tag.hasUUID(GIVER_ID)) {
+            if (player.tickCount % 200 == 0) clearInactiveOwnedDogMarkers(level, player);
+            return;
+        }
         String villageId = tag.getString("vr_order_village");
         VillageSavedData.Village village = data.getVillage(villageId);
         if (village == null || !village.dimension().equals(level.dimension().location().toString())) return;
@@ -232,6 +245,15 @@ public final class LostDogQuestManager {
             }
         }
         clearPlayerDogTask(playerTag);
+    }
+
+    private static void clearInactiveOwnedDogMarkers(ServerLevel level, ServerPlayer player) {
+        AABB nearby = player.getBoundingBox().inflate(80.0D, 24.0D, 80.0D);
+        for (Wolf wolf : level.getEntitiesOfClass(Wolf.class, nearby,
+                candidate -> candidate.isTame() && player.getUUID().equals(candidate.getOwnerUUID())
+                        && candidate.getPersistentData().hasUUID(PLAYER_TAG))) {
+            clearWolfQuestMarker(wolf);
+        }
     }
 
     private static void clearPlayerDogTask(net.minecraft.nbt.CompoundTag tag) {

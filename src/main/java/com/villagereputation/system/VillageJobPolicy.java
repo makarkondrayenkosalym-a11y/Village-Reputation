@@ -56,6 +56,7 @@ public final class VillageJobPolicy {
         int slots = slotsPerRole(population);
         if ((HUNTER.equals(role) || SHEPHERD.equals(role))
                 && population < NEW_WORKER_MIN_POPULATION) return 0;
+        if (SHEPHERD.equals(role)) return Math.min(1, slots);
         return MINER.equals(role) ? Math.min(MAX_MINERS_PER_VILLAGE, slots) : slots;
     }
 
