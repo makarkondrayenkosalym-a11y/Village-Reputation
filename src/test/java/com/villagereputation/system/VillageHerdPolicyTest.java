@@ -14,6 +14,12 @@ class VillageHerdPolicyTest {
     }
 
     @Test
+    void shepherdRetriesPenPlacementOftenEnoughToFindAUsablePatch() {
+        assertEquals(160, VillageHerdPolicy.PEN_SEARCH_ATTEMPTS);
+        assertEquals(200L, VillageHerdPolicy.PEN_SEARCH_INTERVAL_TICKS);
+    }
+
+    @Test
     void breedingRequiresTwoAdultsFoodAndRoomUnderTheCap() {
         assertFalse(VillageHerdPolicy.canBreed(1, VillageHerdPolicy.MAX_SHEEP, 8));
         assertFalse(VillageHerdPolicy.canBreed(8, VillageHerdPolicy.MAX_SHEEP, 8));
