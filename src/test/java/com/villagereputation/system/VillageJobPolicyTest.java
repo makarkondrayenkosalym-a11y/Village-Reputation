@@ -80,7 +80,7 @@ class VillageJobPolicyTest {
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 9000));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.MINER));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.FORESTER));
-        assertFalse(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.BUILDER));
+        assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.BUILDER));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.HUNTER));
         assertTrue(VillageJobPolicy.shouldRunFrequentWorkerTick(VillageJobPolicy.SHEPHERD));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.HUNTER, 2000));
