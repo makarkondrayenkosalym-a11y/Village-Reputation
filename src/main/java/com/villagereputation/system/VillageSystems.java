@@ -11,6 +11,7 @@ import com.villagereputation.network.TravelPacket;
 import com.villagereputation.network.VillageSyncPacket;
 import com.villagereputation.quests.VillageQuestDifficulty;
 import com.villagereputation.quests.LostDogQuestManager;
+import com.villagereputation.quests.LostDogQuestPolicy;
 import com.villagereputation.reputation.ReputationScale;
 import com.villagereputation.villagers.VillagerPersonality;
 import com.villagereputation.system.VillagerSchedulePolicy;
