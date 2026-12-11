@@ -195,10 +195,9 @@ public final class VillagerJobsManager {
             }
         }
         if (VillageJobPolicy.BUILDER.equals(role)) {
+            // New construction jobs are scheduled by the village expansion manager,
+            // not started independently by every builder tick.
             if (VillageExpansionManager.processHouseBuild(level, data, village, villager, workTime)) {
-                return;
-            }
-            if (workTime && VillageExpansionManager.tryStartHouseConstruction(level, data, village)) {
                 return;
             }
             if (workTime && data.restorationEnabled()) {
