@@ -1,6 +1,7 @@
 package com.villagereputation.reputation;
 
 import com.villagereputation.data.VillageSavedData;
+import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.reputation.ReputationScale;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -34,6 +35,9 @@ public final class ReputationFeedback {
         int adjustedChange = ReputationScale.applyPositiveGain(before, requestedChange);
         int after = data.changeReputation(village, playerId, adjustedChange, gameTime, forgivenessInterval);
         int applied = after - before;
+        if (onlinePlayer != null) {
+            VillageAchievements.onReputationChanged(onlinePlayer, village, before, after);
+        }
         if (onlinePlayer != null && applied != 0) {
             show(level, onlinePlayer, applied, after, reason);
             if (before < 100 && after >= 100) celebrateHero(level, data, village, onlinePlayer);

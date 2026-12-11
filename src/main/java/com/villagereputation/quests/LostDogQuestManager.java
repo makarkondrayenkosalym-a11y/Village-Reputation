@@ -1,6 +1,7 @@
 package com.villagereputation.quests;
 
 import com.villagereputation.config.ModConfig;
+import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
 import com.villagereputation.villagers.VillagerIdentity;
@@ -232,6 +233,7 @@ public final class LostDogQuestManager {
         player.displayClientMessage(Component.literal("§a✓ Собака возвращена хозяину! +"
                 + reward + " репутации."), false);
         clearPlayerDogTask(tag);
+        VillageAchievements.recordQuestCompletion(player);
         data.markChanged();
     }
 

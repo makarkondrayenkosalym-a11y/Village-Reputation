@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:enchanted_golden_apple"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.redemption_legendary.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.redemption_legendary.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

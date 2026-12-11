@@ -1,6 +1,7 @@
 package com.villagereputation.system;
 
 import com.villagereputation.config.ModConfig;
+import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.entity.GuardEntity;
 import com.villagereputation.entity.ModEntities;
 import com.villagereputation.reputation.ReputationFeedback;
@@ -2487,7 +2488,7 @@ public final class VillageSystems {
         if (player == null) return;
 
         if (guardKilled || villagerKilled || golemKilled) {
-            if (!hasWitness(level, player, victim.blockPosition()) || village == null) return;
+            if (village == null) return;
             CompoundTag playerMemory = player.getPersistentData();
             int reputationBeforeKilling = village.getReputation(player.getUUID());
             long lastDefensiveHit = playerMemory.getLong("vr_last_defensive_attack_tick");
@@ -2497,6 +2498,10 @@ public final class VillageSystems {
                     && level.getGameTime() - lastDefensiveHit <= 20L * 60L;
             boolean excusedSelfDefense = recentlyAttackedByVictim
                     && reputationBeforeKilling >= 70;
+            if (villagerKilled && !excusedSelfDefense) {
+                VillageAchievements.recordVillagerMurder(player, village);
+            }
+            if (!hasWitness(level, player, victim.blockPosition())) return;
             playerMemory.remove("vr_last_defensive_attacker");
             playerMemory.remove("vr_last_defensive_attack_tick");
 
@@ -3531,6 +3536,7 @@ public final class VillageSystems {
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS,
                 "Найден житель по просьбе деревни");
+        VillageAchievements.recordQuestCompletion(player);
         VillagerPersonality.remember(target, player.getUUID(), 8);
         target.getLookControl().setLookAt(player, 10.0F, 20.0F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, target.getX(), target.getY() + 1.0D,
@@ -3581,6 +3587,7 @@ public final class VillageSystems {
         village.adjustEconomy(3, 2, 1, 3);
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, "Выполнен заказ деревни");
+        VillageAchievements.recordQuestCompletion(player);
         if (rewardItem != Items.AIR) {
             ItemStack rewardStack = new ItemStack(rewardItem, rewardAmount);
             if (!player.getInventory().add(rewardStack) && !rewardStack.isEmpty()) {

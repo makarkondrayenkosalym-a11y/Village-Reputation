@@ -3,6 +3,7 @@ package com.villagereputation.system;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.villagereputation.config.ModConfig;
+import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
 import net.minecraft.ChatFormatting;
@@ -865,6 +866,7 @@ public final class VillageEventManager {
         }
         ReputationFeedback.change(level, data, village, player.getUUID(), player, reward,
                 level.getGameTime(), ModConfig.FORGIVENESS_INTERVAL_TICKS, reason);
+        VillageAchievements.recordQuestCompletion(player);
         data.addNews(village, reason);
         village.adjustEconomy(1, 1, 0, 2);
         level.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_CELEBRATE,

@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:beacon"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.legend_of_five_villages.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.legend_of_five_villages.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

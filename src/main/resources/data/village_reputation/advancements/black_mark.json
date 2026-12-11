@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:player_head"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.black_mark.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.black_mark.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

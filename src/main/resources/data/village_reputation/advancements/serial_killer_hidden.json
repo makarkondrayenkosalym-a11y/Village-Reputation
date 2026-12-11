@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:wither_skeleton_skull"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.serial_killer_hidden.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.serial_killer_hidden.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

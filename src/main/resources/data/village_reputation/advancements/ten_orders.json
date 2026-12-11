@@ -1,0 +1,23 @@
+{
+  "parent": "village_reputation:root",
+  "display": {
+    "icon": {
+      "item": "minecraft:diamond"
+    },
+    "title": {
+      "translate": "advancements.village_reputation.ten_orders.title"
+    },
+    "description": {
+      "translate": "advancements.village_reputation.ten_orders.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "unlock": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}
