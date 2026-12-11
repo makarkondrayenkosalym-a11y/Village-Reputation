@@ -49,10 +49,10 @@ import java.util.UUID;
  * Only loaded, flat, natural terrain is considered; the manager never force-loads chunks.
  */
 public final class VillageExpansionManager {
-    private static final int MAX_ADDITIONAL_BUILDINGS = 14;
+    private static final int MAX_ADDITIONAL_BUILDINGS = 24;
     private static final long EXPANSION_INTERVAL = 6_000L;
     private static final int PLACEMENT_ATTEMPTS = 40;
-    private static final int HOUSE_CHANCE_DENOMINATOR = 5;
+    private static final long HOUSE_ATTEMPT_INTERVAL_TICKS = 1_200L;
     private static final int HOUSE_BLOCKS_PER_TICK = 8;
     private static final int HOUSE_BLOCKS_INSPECTED_PER_TICK = 64;
     private static final long HOUSE_BLOCK_RETRY_TICKS = 1_200L;
@@ -136,8 +136,7 @@ public final class VillageExpansionManager {
         data.markChanged();
 
         if (village.hasHouseBuild()) return false;
-        if (level.random.nextInt(HOUSE_CHANCE_DENOMINATOR) == 0
-                && tryStartHouseConstruction(level, data, village)) return true;
+        if (tryStartHouseConstruction(level, data, village)) return true;
         if (!placeOneBuilding(level, data, village, false)) return false;
 
         data.addNews(village, "Деревня расширилась: жители построили новое здание");
@@ -274,9 +273,14 @@ public final class VillageExpansionManager {
      * Starts one randomly chosen vanilla home as a saved village-level job.
      * A builder then places the structure in small batches instead of instantly.
      */
-    private static boolean tryStartHouseConstruction(ServerLevel level, VillageSavedData data,
-                                                      VillageSavedData.Village village) {
-        if (village.hasHouseBuild() || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
+    public static boolean tryStartHouseConstruction(ServerLevel level, VillageSavedData data,
+                                                     VillageSavedData.Village village) {
+        if (level == null || data == null || village == null || village.hasHouseBuild()
+                || village.expandedBuildingCount() >= MAX_ADDITIONAL_BUILDINGS) return false;
+        long now = level.getGameTime();
+        if (now < village.houseBuildNextAttemptTick()) return false;
+        village.setHouseBuildNextAttemptTick(now + HOUSE_ATTEMPT_INTERVAL_TICKS);
+        data.markChanged();
         VillageEconomyPolicy.HouseMaterialCost cost = houseMaterialCost(village);
         if (cost == null) return false;
 
@@ -302,7 +306,7 @@ public final class VillageExpansionManager {
         }
         if (houseChoices.isEmpty()) return false;
 
-        for (int attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
+        for (int attempt = 0; attempt < 80; attempt++) {
             String name = houseChoices.get(level.random.nextInt(houseChoices.size()));
             ResourceLocation id = new ResourceLocation("minecraft",
                     "village/" + biome + "/houses/" + name);
@@ -314,7 +318,7 @@ public final class VillageExpansionManager {
                     || size.getZ() > 25 || size.getY() < 3 || size.getY() > 20) continue;
 
             double angle = level.random.nextDouble() * Math.PI * 2.0D;
-            int distance = 34 + level.random.nextInt(29);
+            int distance = 24 + level.random.nextInt(25);
             int targetX = village.center().getX() + (int) Math.round(Math.cos(angle) * distance);
             int targetZ = village.center().getZ() + (int) Math.round(Math.sin(angle) * distance);
             BlockPos column = new BlockPos(targetX, village.center().getY(), targetZ);

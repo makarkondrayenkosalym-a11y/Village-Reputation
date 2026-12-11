@@ -547,8 +547,6 @@ public final class VillagerJobsManager {
             if (!level.setBlock(saplingPos, blockItem.getBlock().defaultBlockState(), Block.UPDATE_ALL)) {
                 clearForesterPlantingTarget(tag);
                 tag.putLong("vr_job_next_plant", now + 200L);
-                clearForesterPlantingTarget(tag);
-                tag.putLong("vr_job_next_plant", now + 200L);
                 return false;
             }
 
@@ -622,19 +620,12 @@ public final class VillagerJobsManager {
     private static Item ensureForesterSeed(ServerLevel level, Villager villager) {
         CompoundTag tag = villager.getPersistentData();
         Item seed = null;
-        ItemStack existing = villager.getOffhandItem();
-        if (!existing.isEmpty() && existing.getItem() instanceof BlockItem heldBlock
-                && heldBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS)) {
-            seed = existing.getItem();
-        }
-        if (seed == null) {
-            String savedTreeSeed = tag.getString(FORESTER_SAPLING_KEY);
-            var parsed = net.minecraft.resources.ResourceLocation.tryParse(savedTreeSeed);
-            if (parsed != null) {
-                Item candidate = BuiltInRegistries.ITEM.get(parsed);
-                if (candidate instanceof BlockItem candidateBlock
-                        && candidateBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS)) seed = candidate;
-            }
+        String savedTreeSeed = tag.getString(FORESTER_SAPLING_KEY);
+        var treeSeedId = net.minecraft.resources.ResourceLocation.tryParse(savedTreeSeed);
+        if (treeSeedId != null) {
+            Item candidate = BuiltInRegistries.ITEM.get(treeSeedId);
+            if (candidate instanceof BlockItem candidateBlock
+                    && candidateBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS)) seed = candidate;
         }
         if (seed == null) {
             var parsed = net.minecraft.resources.ResourceLocation.tryParse(tag.getString(FORESTER_SEED_SUPPLY_KEY));
@@ -643,6 +634,11 @@ public final class VillagerJobsManager {
                 if (candidate instanceof BlockItem candidateBlock
                         && candidateBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS)) seed = candidate;
             }
+        }
+        if (seed == null) {
+            ItemStack existing = villager.getOffhandItem();
+            if (!existing.isEmpty() && existing.getItem() instanceof BlockItem heldBlock
+                    && heldBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS)) seed = existing.getItem();
         }
         if (seed == null) {
             String biome = level.getBiome(villager.blockPosition()).unwrapKey()
@@ -661,7 +657,7 @@ public final class VillagerJobsManager {
         ItemStack offhand = villager.getOffhandItem();
         boolean isSapling = !offhand.isEmpty() && offhand.getItem() instanceof BlockItem heldBlock
                 && heldBlock.getBlock().defaultBlockState().is(BlockTags.SAPLINGS);
-        if (!isSapling || tag.getBoolean(FORESTER_SEED_OWNED_KEY)) {
+        if (!isSapling || tag.getBoolean(FORESTER_SEED_OWNED_KEY) || offhand.getItem() != seed) {
             if (offhand.isEmpty() || offhand.getItem() != seed || offhand.getCount() < 1) {
                 villager.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(seed, 16));
             }
@@ -1181,7 +1177,7 @@ public final class VillagerJobsManager {
         int halfWidth = VillageJobPolicy.MINER_ENTRANCE_WIDTH / 2;
         for (int offset = -halfWidth; offset <= halfWidth; offset++) {
             BlockPos lane = feet.relative(side, offset);
-            if (!sameChunk(feet, lane) || !level.hasChunkAt(lane) || !level.hasChunkAt(lane.below())
+            if (!level.hasChunkAt(lane) || !level.hasChunkAt(lane.below())
                     || !isSafeNaturalFloor(level, lane.below())) return false;
             for (int height = 0; height < VillageJobPolicy.MINER_ENTRANCE_HEIGHT; height++) {
                 BlockPos clear = lane.above(height);

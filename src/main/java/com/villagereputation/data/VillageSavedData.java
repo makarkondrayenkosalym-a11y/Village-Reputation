@@ -530,6 +530,7 @@ public final class VillageSavedData extends SavedData {
         private int houseBuildStoneAmount;
         private int houseBuildCobblestoneAmount;
         private long houseBuildRetryTick;
+        private long houseBuildNextAttemptTick;
 
         private Village(String id, String dimension, BlockPos center) {
             this.id = id;
@@ -695,6 +696,8 @@ public final class VillageSavedData extends SavedData {
         public int houseBuildCobblestoneAmount() { return Math.max(0, houseBuildCobblestoneAmount); }
         public long houseBuildRetryTick() { return Math.max(0L, houseBuildRetryTick); }
         public void setHouseBuildRetryTick(long tick) { houseBuildRetryTick = Math.max(0L, tick); }
+        public long houseBuildNextAttemptTick() { return Math.max(0L, houseBuildNextAttemptTick); }
+        public void setHouseBuildNextAttemptTick(long tick) { houseBuildNextAttemptTick = Math.max(0L, tick); }
 
         public void startHouseBuild(String template, BlockPos origin, BlockPos center, UUID builder,
                                     VillageEconomyPolicy.HouseMaterialCost cost) {
@@ -1099,6 +1102,7 @@ public final class VillageSavedData extends SavedData {
             tag.putInt("houseBuildStoneAmount", houseBuildStoneAmount);
             tag.putInt("houseBuildCobblestoneAmount", houseBuildCobblestoneAmount);
             tag.putLong("houseBuildRetryTick", houseBuildRetryTick);
+            tag.putLong("houseBuildNextAttemptTick", houseBuildNextAttemptTick);
             if (mayorId != null) tag.putUUID("mayorId", mayorId);
             tag.putString("mayorName", mayorName == null ? "" : mayorName);
             ListTag buildingPermitsTag = new ListTag();
@@ -1290,6 +1294,7 @@ public final class VillageSavedData extends SavedData {
             village.houseBuildStoneAmount = Math.max(0, tag.getInt("houseBuildStoneAmount"));
             village.houseBuildCobblestoneAmount = Math.max(0, tag.getInt("houseBuildCobblestoneAmount"));
             village.houseBuildRetryTick = Math.max(0L, tag.getLong("houseBuildRetryTick"));
+            village.houseBuildNextAttemptTick = Math.max(0L, tag.getLong("houseBuildNextAttemptTick"));
             if (tag.hasUUID("mayorId")) village.mayorId = tag.getUUID("mayorId");
             village.mayorName = tag.getString("mayorName");
             ListTag buildingPermitsTag = tag.getList("buildingPermits", Tag.TAG_STRING);
