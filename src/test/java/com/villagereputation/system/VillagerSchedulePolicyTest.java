@@ -66,13 +66,26 @@ class VillagerSchedulePolicyTest {
     }
 
     @Test
-    void socialAndFamilyWindowsAreExplicitAndDoNotIncludeSleep() {
+    void socialAndFamilyWindowsDoNotInterruptWorkerShifts() {
         assertFalse(VillagerSchedulePolicy.allowsSocializing(8999));
-        assertTrue(VillagerSchedulePolicy.allowsSocializing(9000));
+        assertFalse(VillagerSchedulePolicy.allowsSocializing(9000));
+        assertFalse(VillagerSchedulePolicy.allowsSocializing(9999));
+        assertTrue(VillagerSchedulePolicy.allowsSocializing(10000));
+        assertTrue(VillagerSchedulePolicy.allowsSocializing(10999));
+        assertFalse(VillagerSchedulePolicy.allowsSocializing(11000));
+        assertFalse(VillagerSchedulePolicy.allowsSocializing(13999));
+        assertTrue(VillagerSchedulePolicy.allowsSocializing(14000));
         assertTrue(VillagerSchedulePolicy.allowsSocializing(17999));
         assertFalse(VillagerSchedulePolicy.allowsSocializing(18000));
+
         assertFalse(VillagerSchedulePolicy.allowsFamilyInteraction(8999));
+        assertTrue(VillagerSchedulePolicy.allowsFamilyInteraction(10000));
+        assertTrue(VillagerSchedulePolicy.allowsFamilyInteraction(10999));
+        assertFalse(VillagerSchedulePolicy.allowsFamilyInteraction(11000));
+        assertFalse(VillagerSchedulePolicy.allowsFamilyInteraction(13999));
+        assertTrue(VillagerSchedulePolicy.allowsFamilyInteraction(14000));
         assertTrue(VillagerSchedulePolicy.allowsFamilyInteraction(18000));
+        assertTrue(VillagerSchedulePolicy.allowsFamilyInteraction(21999));
         assertFalse(VillagerSchedulePolicy.allowsFamilyInteraction(22000));
     }
 

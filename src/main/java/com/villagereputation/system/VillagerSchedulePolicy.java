@@ -39,12 +39,14 @@ public final class VillagerSchedulePolicy {
 
     public static boolean allowsSocializing(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
-        return time >= 9000L && time < 18000L;
+        return (time >= 10000L && time < 11000L)
+                || (time >= 14000L && time < 18000L);
     }
 
     public static boolean allowsFamilyInteraction(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
-        return time >= 9000L && time < 22000L;
+        return (time >= 10000L && time < 11000L)
+                || (time >= 14000L && time < 22000L);
     }
 
     private static String workTask(String profession) {
