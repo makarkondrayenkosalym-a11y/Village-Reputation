@@ -14,7 +14,11 @@ public final class VillageJobPolicy {
     public static final int MINER_MAX_GALLERY_STEPS = 24;
     public static final int MINER_MAX_ROUTE_CELLS =
             MINER_MAX_DEPTH + MINER_MAX_GALLERY_STEPS + 1;
-    public static final int MINER_MAX_BLOCKS_PER_TRIP = 8;
+    public static final int MINER_MAX_BLOCKS_PER_TRIP = 12;
+    public static final int MINER_SITE_SEPARATION = 36;
+    public static final int MINER_LOCAL_SITE_RADIUS = 12;
+    public static final int MINER_SITE_RETRY_INTERVAL_TICKS = 600;
+    public static final int FORESTER_PLANT_INTERVAL_TICKS = 100;
     public static final int MINER_TORCH_INTERVAL = 4;
     public static final int MINER_MAX_ORE_VEIN_BLOCKS = 8;
     public static final int MINER_ENTRANCE_WIDTH = 3;
@@ -55,6 +59,11 @@ public final class VillageJobPolicy {
         return distanceSquared >= MINER_SITE_MIN_RADIUS * MINER_SITE_MIN_RADIUS;
     }
 
+    /** Keep two assigned miners at separate permanent work zones. */
+    public static boolean isMineSiteSeparated(long distanceSquared) {
+        return distanceSquared >= (long) MINER_SITE_SEPARATION * MINER_SITE_SEPARATION;
+    }
+
     /** Light the shaft every few cells and at its working face. */
     public static boolean shouldPlaceMineTorch(int routeIndex, int routeSize) {
         return routeIndex > 0 && routeSize > 1
@@ -71,10 +80,10 @@ public final class VillageJobPolicy {
         return (MINER.equals(role) || FORESTER.equals(role)) && isWorkTime(dayTime);
     }
 
-    /** Morning and late-morning shifts leave meeting and leisure windows undisturbed. */
+    /** Daytime and evening shifts leave meeting and leisure windows undisturbed. */
     public static boolean isWorkTime(long dayTime) {
         long time = Math.floorMod(dayTime, 24000L);
-        return (time >= 2000L && time < 9000L) || (time >= 11000L && time < 12000L);
+        return (time >= 2000L && time < 10000L) || (time >= 11000L && time < 14000L);
     }
 
     public static boolean shouldDeliver(int occupiedSlots, int totalItems, boolean workTime) {

@@ -24,7 +24,7 @@ public final class VillagerSchedulePolicy {
         }
         if (time < 1000L || time >= 22000L) return new Schedule(Activity.SLEEP, "sleep");
         if (time < 2000L) return new Schedule(Activity.MORNING, hasFamily ? "family" : "prepare");
-        if (time < 9000L || time >= 11000L && time < 12000L) {
+        if (time < 10000L || time >= 11000L && time < 14000L) {
             String task = workTask(profession);
             return task.equals("wander")
                     ? new Schedule(Activity.LEISURE, task)

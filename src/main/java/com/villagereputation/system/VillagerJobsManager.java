@@ -59,7 +59,7 @@ public final class VillagerJobsManager {
     private static final int MINE_MAX_DEPTH = VillageJobPolicy.MINER_MAX_DEPTH;
     private static final int MINE_SITE_MAX_RADIUS = VillageJobPolicy.MINER_SITE_MAX_RADIUS;
     private static final int MINE_SEARCH_INTERVAL = 200;
-    private static final long MINE_REPLAN_COOLDOWN_TICKS = 24_000L;
+    private static final String MINE_SITE_KEY = "vr_miner_site";
     private static final String MINE_ACTIVE_KEY = "vr_miner_active";
     private static final String MINE_ROUTE_KEY = "vr_miner_route";
     private static final String MINE_TARGET_KEY = "vr_miner_target";
@@ -262,7 +262,7 @@ public final class VillagerJobsManager {
         }
 
         if (workTime && level.getGameTime() >= tag.getLong("vr_job_next_plant")) {
-            tag.putLong("vr_job_next_plant", level.getGameTime() + 200L);
+            tag.putLong("vr_job_next_plant", level.getGameTime() + VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
             if (plantOneSaplingFromStock(level, data, village, villager)) return;
         }
 
@@ -643,6 +643,20 @@ public final class VillagerJobsManager {
                 && route.size() <= VillageJobPolicy.MINER_MAX_ROUTE_CELLS;
         boolean active = tag.getBoolean(MINE_ACTIVE_KEY) && routeReady;
 
+        BlockPos mineSite = tag.contains(MINE_SITE_KEY)
+                ? BlockPos.of(tag.getLong(MINE_SITE_KEY)) : null;
+        if (mineSite == null && routeReady) {
+            // Migrate existing workers without moving their established mine.
+            mineSite = route.get(0).immutable();
+            tag.putLong(MINE_SITE_KEY, mineSite.asLong());
+        }
+        long now = level.getGameTime();
+        if (mineSite == null && tag.getLong("vr_job_next_search") - now
+                > VillageJobPolicy.MINER_SITE_RETRY_INTERVAL_TICKS) {
+            // Drop the former one-day relocation cooldown when upgrading old worlds.
+            tag.putLong("vr_job_next_search", now + MINE_SEARCH_INTERVAL);
+        }
+
         if (!active) {
             if (!cargo.isEmpty()) {
                 deliverToVillageStorage(level, data, village, villager, cargo);
@@ -667,21 +681,26 @@ public final class VillagerJobsManager {
                 tag.putInt(MINE_TRIP_BLOCKS_KEY, 0);
                 villager.getNavigation().stop();
                 active = true;
-            } else {
-                // A depleted/unsafe mine is retired. Without this cooldown the worker
-                // immediately opens a fresh shaft every few seconds and scars the terrain.
-                boolean retiringMine = routeReady || tag.contains(MINE_TARGET_KEY)
-                        || tag.getBoolean(MINE_EXHAUSTED_KEY);
-                clearMineRoute(tag);
-                long now = level.getGameTime();
-                if (retiringMine) {
-                    tag.putLong("vr_job_next_search", now + MINE_REPLAN_COOLDOWN_TICKS);
-                }
+            } else if (mineSite == null) {
+                // Initial selection: one permanent zone per assigned miner.
                 if (now < tag.getLong("vr_job_next_search")) return;
                 MinePlan plan = findMinePlan(level, village, villager);
                 tag.putLong("vr_job_next_search", now + MINE_SEARCH_INTERVAL);
                 if (plan == null) return;
                 saveMineRoute(tag, plan);
+                mineSite = plan.route().get(0).immutable();
+                tag.putLong(MINE_SITE_KEY, mineSite.asLong());
+                villager.getNavigation().stop();
+                return;
+            } else {
+                // After depletion/obstruction, only search nearby this fixed site.
+                if (now < tag.getLong("vr_job_next_search")) return;
+                MinePlan plan = findMinePlanAtSite(level, village, villager, mineSite);
+                tag.putLong("vr_job_next_search",
+                        now + VillageJobPolicy.MINER_SITE_RETRY_INTERVAL_TICKS);
+                if (plan == null) return;
+                saveMineRoute(tag, plan);
+                tag.putLong(MINE_SITE_KEY, mineSite.asLong());
                 villager.getNavigation().stop();
                 return;
             }
@@ -825,7 +844,8 @@ public final class VillagerJobsManager {
                 if (!level.hasChunkAt(column)) continue;
                 BlockPos surface = level.getHeightmapPos(
                         Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
-                if (!isSafeMineSurface(level, surface) || nearVillagePoi(level, surface, 12)) continue;
+                if (!isSafeMineSurface(level, surface) || nearVillagePoi(level, surface, 12)
+                        || tooCloseToAnotherMineSite(level, village, villager, surface)) continue;
                 origins.add(surface.immutable());
             }
         }
@@ -844,6 +864,63 @@ public final class VillagerJobsManager {
             }
         }
         return null;
+    }
+
+    /** Finds a replacement gallery close to the miner's permanent mine site. */
+    private static MinePlan findMinePlanAtSite(ServerLevel level,
+                                                VillageSavedData.Village village,
+                                                Villager villager, BlockPos site) {
+        if (site == null) return null;
+        List<BlockPos> origins = new ArrayList<>();
+        int radius = VillageJobPolicy.MINER_LOCAL_SITE_RADIUS;
+        for (int dx = -radius; dx <= radius; dx += 4) {
+            for (int dz = -radius; dz <= radius; dz += 4) {
+                if ((long) dx * dx + (long) dz * dz > (long) radius * radius) continue;
+                BlockPos column = site.offset(dx, 0, dz);
+                if (!level.hasChunkAt(column)) continue;
+                BlockPos surface = level.getHeightmapPos(
+                        Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+                if (!isSafeMineSurface(level, surface) || nearVillagePoi(level, surface, 12)) continue;
+                origins.add(surface.immutable());
+            }
+        }
+        origins.sort(Comparator.comparingLong(pos -> pos.distSqr(site)));
+
+        for (BlockPos origin : origins) {
+            var approachPath = villager.getNavigation().createPath(origin, 0);
+            if (approachPath == null || !approachPath.canReach()) continue;
+            for (Direction direction : HORIZONTAL) {
+                MinePlan plan = buildMinePlan(level, village, origin, direction);
+                if (plan != null) return plan;
+            }
+        }
+        return null;
+    }
+
+    /** Prevents two assigned miners from choosing adjacent or overlapping shafts. */
+    private static boolean tooCloseToAnotherMineSite(ServerLevel level,
+                                                      VillageSavedData.Village village,
+                                                      Villager currentMiner,
+                                                      BlockPos candidate) {
+        AABB searchArea = new AABB(village.center()).inflate(128.0D, 48.0D, 128.0D);
+        List<Villager> miners = level.getEntitiesOfClass(Villager.class, searchArea,
+                other -> other.isAlive() && !other.getUUID().equals(currentMiner.getUUID())
+                        && village.containsResident(other.getUUID())
+                        && VillageJobPolicy.MINER.equals(village.jobFor(other.getUUID())));
+        for (Villager other : miners) {
+            CompoundTag otherTag = other.getPersistentData();
+            BlockPos otherSite = otherTag.contains(MINE_SITE_KEY)
+                    ? BlockPos.of(otherTag.getLong(MINE_SITE_KEY)) : null;
+            if (otherSite == null) {
+                List<BlockPos> otherRoute = readMineRoute(otherTag);
+                if (!otherRoute.isEmpty()) otherSite = otherRoute.get(0);
+            }
+            if (otherSite != null
+                    && !VillageJobPolicy.isMineSiteSeparated(otherSite.distSqr(candidate))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static MinePlan buildMinePlan(ServerLevel level, VillageSavedData.Village village,

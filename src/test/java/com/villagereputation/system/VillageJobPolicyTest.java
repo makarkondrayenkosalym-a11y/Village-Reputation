@@ -28,12 +28,12 @@ class VillageJobPolicyTest {
     void workHoursRespectTheMeetingAndLeisurePeriods() {
         assertFalse(VillageJobPolicy.isWorkTime(1999));
         assertTrue(VillageJobPolicy.isWorkTime(2000));
-        assertTrue(VillageJobPolicy.isWorkTime(8999));
-        assertFalse(VillageJobPolicy.isWorkTime(9000));
+        assertTrue(VillageJobPolicy.isWorkTime(9999));
+        assertFalse(VillageJobPolicy.isWorkTime(10000));
         assertFalse(VillageJobPolicy.isWorkTime(10999));
         assertTrue(VillageJobPolicy.isWorkTime(11000));
-        assertTrue(VillageJobPolicy.isWorkTime(11999));
-        assertFalse(VillageJobPolicy.isWorkTime(12000));
+        assertTrue(VillageJobPolicy.isWorkTime(13999));
+        assertFalse(VillageJobPolicy.isWorkTime(14000));
         assertTrue(VillageJobPolicy.isWorkTime(26000));
     }
 
@@ -41,8 +41,10 @@ class VillageJobPolicyTest {
     void minersAndForestersCannotBePulledIntoConversationDuringWork() {
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 2000));
         assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 11000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
-        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 12000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 9000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.MINER, 10000));
+        assertTrue(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 12000));
+        assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.FORESTER, 14000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation(VillageJobPolicy.BUILDER, 2000));
         assertFalse(VillageJobPolicy.shouldPrioritizeWorkOverConversation("farmer", 2000));
     }
@@ -74,12 +76,15 @@ class VillageJobPolicyTest {
         assertTrue(VillageJobPolicy.shouldPlaceMineTorch(11, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(3, 12));
         assertFalse(VillageJobPolicy.shouldPlaceMineTorch(0, 12));
-        assertFalse(VillageJobPolicy.shouldEndMineTrip(7));
-        assertTrue(VillageJobPolicy.shouldEndMineTrip(8));
+        assertFalse(VillageJobPolicy.shouldEndMineTrip(11));
+        assertTrue(VillageJobPolicy.shouldEndMineTrip(12));
         assertEquals(35, VillageJobPolicy.MINER_MAX_ROUTE_CELLS);
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_WIDTH);
         assertEquals(3, VillageJobPolicy.MINER_ENTRANCE_HEIGHT);
         assertEquals(20L, VillageJobPolicy.FORESTER_CHOP_INTERVAL_TICKS);
+        assertEquals(100, VillageJobPolicy.FORESTER_PLANT_INTERVAL_TICKS);
+        assertTrue(VillageJobPolicy.isMineSiteSeparated(36L * 36L));
+        assertFalse(VillageJobPolicy.isMineSiteSeparated(35L * 35L));
     }
 
     @Test
