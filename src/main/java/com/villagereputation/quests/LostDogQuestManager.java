@@ -102,7 +102,7 @@ public final class LostDogQuestManager {
     }
 
     private static BlockPos findDogPosition(ServerLevel level, BlockPos center) {
-        for (int attempt = 0; attempt < LostDogQuestPolicy.SPAWN_ATTEMPTS; attempt++) {
+        for (int attempt = 0; attempt < 48; attempt++) {
             double angle = level.random.nextDouble() * Math.PI * 2.0D;
             int distance = LostDogQuestPolicy.MIN_SPAWN_DISTANCE
                     + level.random.nextInt(LostDogQuestPolicy.MAX_SPAWN_DISTANCE
@@ -231,7 +231,6 @@ public final class LostDogQuestManager {
                 + ": «Спасибо! " + dogName + " вернулся домой благодаря тебе!»"));
         player.displayClientMessage(Component.literal("§a✓ Собака возвращена хозяину! +"
                 + reward + " репутации."), false);
-        tag.putBoolean("vr_village_task_completed_" + village.id(), true);
         clearPlayerDogTask(tag);
         data.markChanged();
     }
