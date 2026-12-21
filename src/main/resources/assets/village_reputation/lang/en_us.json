@@ -131,5 +131,6 @@
   "advancements.village_reputation.helper_three_villages.title": "Welcome Anywhere",
   "advancements.village_reputation.helper_three_villages.description": "Complete tasks in three different villages.",
   "advancements.village_reputation.helper_ten_villages.title": "Friend of Every Village",
-  "advancements.village_reputation.helper_ten_villages.description": "Successfully help residents in ten different villages."
+  "advancements.village_reputation.helper_ten_villages.description": "Successfully help residents in ten different villages.",
+  "key.village_reputation.dialogue_log": "Dialogue Journal"
 }

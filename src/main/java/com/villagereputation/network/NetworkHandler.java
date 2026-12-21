@@ -10,7 +10,7 @@ import net.minecraftforge.network.PacketDistributor;
 import java.util.Optional;
 
 public final class NetworkHandler {
-    private static final String PROTOCOL = "3";
+    private static final String PROTOCOL = "4";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(VillageReputation.MOD_ID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
@@ -26,6 +26,31 @@ public final class NetworkHandler {
         CHANNEL.registerMessage(nextId++, SettingsPacket.class,
                 SettingsPacket::encode, SettingsPacket::decode, SettingsPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId++, VillagerSpeechPacket.class,
+                VillagerSpeechPacket::encode, VillagerSpeechPacket::decode, VillagerSpeechPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId++, ConversationUiPacket.class,
+                ConversationUiPacket::encode, ConversationUiPacket::decode, ConversationUiPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId++, ConversationChoicePacket.class,
+                ConversationChoicePacket::encode, ConversationChoicePacket::decode, ConversationChoicePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId++, ConversationClosePacket.class,
+                ConversationClosePacket::encode, ConversationClosePacket::decode, ConversationClosePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId++, ConversationNewsActionPacket.class,
+                ConversationNewsActionPacket::encode, ConversationNewsActionPacket::decode, ConversationNewsActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    public static void sendSpeech(net.minecraft.server.level.ServerPlayer player,
+                                  String speaker, String message, int tone) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                new VillagerSpeechPacket(speaker, message, tone));
+    }
+
+    public static void sendConversation(net.minecraft.server.level.ServerPlayer player, ConversationUiPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
     public static void sendToPlayer(net.minecraft.server.level.ServerPlayer player, VillageSyncPacket packet) {

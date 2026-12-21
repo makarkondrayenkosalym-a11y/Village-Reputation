@@ -1,6 +1,7 @@
 package com.villagereputation.client;
 
 import com.villagereputation.VillageReputation;
+import com.villagereputation.client.DialogueClientState;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -13,16 +14,22 @@ import org.lwjgl.glfw.GLFW;
 @Mod.EventBusSubscriber(modid = VillageReputation.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = net.minecraftforge.api.distmarker.Dist.CLIENT)
 public final class ClientEvents {
     public static KeyMapping OPEN_MENU;
+    public static KeyMapping OPEN_DIALOGUE_LOG;
 
     @SubscribeEvent
     public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         OPEN_MENU = new KeyMapping("key.village_reputation.menu",
                 GLFW.GLFW_KEY_V, "key.categories.village_reputation");
         event.register(OPEN_MENU);
+        OPEN_DIALOGUE_LOG = new KeyMapping("key.village_reputation.dialogue_log",
+                GLFW.GLFW_KEY_J, "key.categories.village_reputation");
+        event.register(OPEN_DIALOGUE_LOG);
     }
 
     @SubscribeEvent
     public static void registerOverlays(RegisterGuiOverlaysEvent event) {
+        event.registerAboveAll("village_reputation_dialogue_feed", (gui, graphics, partialTick, screenWidth, screenHeight) ->
+                DialogueClientState.renderFeed(graphics, screenWidth, screenHeight));
         event.registerAboveAll("village_reputation_hud", (gui, graphics, partialTick, screenWidth, screenHeight) -> {
             if (!ClientVillageData.hudEnabled || !ClientVillageData.hasVillage) return;
 

@@ -131,5 +131,6 @@
   "advancements.village_reputation.helper_three_villages.title": "Свой в любой деревне",
   "advancements.village_reputation.helper_three_villages.description": "Успешно выполни задания в трёх разных деревнях.",
   "advancements.village_reputation.helper_ten_villages.title": "Друг всех деревень",
-  "advancements.village_reputation.helper_ten_villages.description": "Успешно помоги жителям десяти разных деревень."
+  "advancements.village_reputation.helper_ten_villages.description": "Успешно помоги жителям десяти разных деревень.",
+  "key.village_reputation.dialogue_log": "Журнал диалогов"
 }
