@@ -1,6 +1,5 @@
 package com.villagereputation.client;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -8,68 +7,113 @@ import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
 
-/** Scrollable history of non-interactive villager speech heard during this client session. */
+/** Vanilla-container styled, fully wrapped journal of passive villager lines. */
 public final class VillagerDialogueJournalScreen extends Screen {
-    private int scrollOffset;
+    private double scroll;
 
     public VillagerDialogueJournalScreen() {
         super(Component.literal("Журнал диалогов"));
     }
 
+    private int panelWidth() { return Math.min(440, Math.max(240, width - 16)); }
+    private int panelHeight() { return Math.min(290, Math.max(160, height - 12)); }
+    private int left() { return (width - panelWidth()) / 2; }
+    private int top() { return (height - panelHeight()) / 2; }
+    private int listTop() { return top() + 39; }
+    private int listBottom() { return top() + panelHeight() - 18; }
+    private int listWidth() { return panelWidth() - 18; }
+
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, width, height, 0xB8070B10);
-        int panelWidth = Math.min(560, width - 24);
-        int panelHeight = Math.min(430, height - 24);
-        int left = (width - panelWidth) / 2;
-        int top = (height - panelHeight) / 2;
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g);
+        int x = left();
+        int y = top();
+        int w = panelWidth();
+        int h = panelHeight();
 
-        graphics.fill(left + 3, top + 4, left + panelWidth + 3, top + panelHeight + 4, 0x90000000);
-        graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xFF111A23);
-        graphics.fill(left, top, left + panelWidth, top + 2, 0xFFFFC45B);
-        graphics.fill(left + 10, top + 44, left + panelWidth - 10, top + panelHeight - 42, 0xFF0A1118);
+        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF202020);
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFFC6C6C6);
+        g.fill(x, y, x + w, y + h, 0xFFC6C6C6);
+        g.fill(x, y, x + w, y + 2, 0xFFF3F3F3);
+        g.fill(x, y, x + 2, y + h, 0xFFE4E4E4);
+        g.fill(x + 4, y + 4, x + w - 4, y + 31, 0xFFB8B8B8);
+        g.drawString(font, Component.literal("Журнал диалогов"), x + 10, y + 10, 0xFF404040, false);
+        g.drawString(font, Component.literal("Пассивные реплики жителей · последние 80"),
+                x + 10, y + 22, 0xFF626262, false);
 
-        graphics.drawString(font, Component.literal("ЖУРНАЛ ДИАЛОГОВ"), left + 18, top + 14, 0xFFFFD27A, false);
-        graphics.drawString(font, Component.literal("Пассивные реплики жителей · за эту игровую сессию"),
-                left + 18, top + 29, 0xFF9BAAB8, false);
+        int viewX = x + 8;
+        int viewY = listTop();
+        int viewW = w - 16;
+        int viewBottom = listBottom();
+        g.fill(viewX, viewY, viewX + viewW, viewBottom, 0xFF777777);
+        g.fill(viewX + 1, viewY + 1, viewX + viewW - 1, viewBottom - 1, 0xFFEEEEEE);
 
         List<DialogueClientState.PassiveLine> lines = DialogueClientState.passiveLines();
-        int lineHeight = 29;
-        int visible = Math.max(1, (panelHeight - 104) / lineHeight);
-        int end = Math.max(0, lines.size() - scrollOffset);
-        int start = Math.max(0, end - visible);
-        if (lines.isEmpty()) {
-            graphics.drawCenteredString(font, Component.literal("Пока никто ничего не сказал."),
-                    width / 2, top + 100, 0xFF9BAAB8);
-        } else {
-            int y = top + 54;
-            for (int i = start; i < end; i++) {
-                DialogueClientState.PassiveLine line = lines.get(i);
-                graphics.fill(left + 16, y - 3, left + panelWidth - 16, y + 23, 0xFF17232E);
-                graphics.fill(left + 16, y - 3, left + 18, y + 23,
-                        DialogueClientState.accent(line.tone()));
-                graphics.drawString(font, Component.literal(line.speaker()),
-                        left + 26, y, DialogueClientState.accent(line.tone()), false);
-                List<FormattedCharSequence> wrapped = font.split(
-                        Component.literal(line.message()), panelWidth - 54);
-                if (!wrapped.isEmpty()) {
-                    graphics.drawString(font, wrapped.get(0), left + 26, y + 11, 0xFFE0E6EC, false);
-                }
-                y += lineHeight;
-            }
-        }
+        int contentHeight = contentHeight(lines, viewW - 16);
+        int viewHeight = viewBottom - viewY - 6;
+        scroll = clamp(scroll, 0.0D, Math.max(0, contentHeight - viewHeight));
+        int currentBottom = viewBottom - 4 - (int) scroll;
 
-        graphics.drawString(font, Component.literal("Колесо мыши — прокрутка"),
-                left + 18, top + panelHeight - 25, 0xFF8795A3, false);
-        graphics.drawCenteredString(font, Component.literal("ESC — закрыть"),
-                left + panelWidth - 74, top + panelHeight - 25, 0xFFFFC45B);
-        super.render(graphics, mouseX, mouseY, partialTick);
+        if (lines.isEmpty()) {
+            g.drawCenteredString(font, Component.literal("Пока никто ничего не сказал."),
+                    x + w / 2, viewY + 14, 0xFF686868);
+        } else {
+            g.enableScissor(viewX + 3, viewY + 2, viewX + viewW - 3, viewBottom - 2);
+            for (int i = lines.size() - 1; i >= 0; i--) {
+                DialogueClientState.PassiveLine line = lines.get(i);
+                List<FormattedCharSequence> wrapped = font.split(
+                        Component.literal(line.message()), Math.max(12, viewW - 42));
+                int rowHeight = 17 + wrapped.size() * 9;
+                int rowTop = currentBottom - rowHeight;
+                if (currentBottom >= viewY && rowTop <= viewBottom) {
+                    g.fill(viewX + 3, rowTop, viewX + viewW - 5, currentBottom - 2,
+                            i % 2 == 0 ? 0xFFF7F7F7 : 0xFFE5E5E5);
+                    g.fill(viewX + 3, rowTop, viewX + 5, currentBottom - 2,
+                            DialogueClientState.accent(line.tone()));
+                    g.drawString(font, Component.literal(line.speaker()),
+                            viewX + 10, rowTop + 3, 0xFF4A4A4A, false);
+                    for (int j = 0; j < wrapped.size(); j++) {
+                        g.drawString(font, wrapped.get(j), viewX + 10,
+                                rowTop + 13 + j * 9, 0xFF404040, false);
+                    }
+                }
+                currentBottom = rowTop - 3;
+            }
+            g.disableScissor();
+        }
+        drawScrollbar(g, viewX + viewW - 3, viewY + 2, 2, viewBottom - viewY - 4,
+                contentHeight, (int) scroll);
+        g.drawString(font, Component.literal("Колесо мыши — прокрутка"),
+                x + 10, y + h - 12, 0xFF686868, false);
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    private int contentHeight(List<DialogueClientState.PassiveLine> lines, int textWidth) {
+        int total = 0;
+        for (DialogueClientState.PassiveLine line : lines) {
+            total += 17 + font.split(Component.literal(line.message()), Math.max(12, textWidth)).size() * 9 + 3;
+        }
+        return Math.max(0, total - 3);
+    }
+
+    private void drawScrollbar(GuiGraphics g, int x, int y, int w, int h,
+                               int contentHeight, int scroll) {
+        if (contentHeight <= h || h <= 8) return;
+        g.fill(x, y, x + w, y + h, 0xFFB0B0B0);
+        int knobHeight = Math.max(12, h * h / contentHeight);
+        int maxScroll = contentHeight - h;
+        int knobY = y + (h - knobHeight) * Math.max(0, Math.min(maxScroll, scroll)) / maxScroll;
+        g.fill(x, knobY, x + w, knobY + knobHeight, 0xFF686868);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        int max = Math.max(0, DialogueClientState.passiveLines().size() - 1);
-        scrollOffset = Math.max(0, Math.min(max, scrollOffset + (delta > 0 ? 3 : -3)));
+        if (mouseX >= left() + 8 && mouseX <= left() + panelWidth() - 8
+                && mouseY >= listTop() && mouseY <= listBottom()) {
+            int total = contentHeight(DialogueClientState.passiveLines(), listWidth() - 16);
+            int view = listBottom() - listTop() - 6;
+            scroll = clamp(scroll + (delta > 0 ? -26 : 26), 0.0D, Math.max(0, total - view));
+        }
         return true;
     }
 
@@ -83,7 +127,9 @@ public final class VillagerDialogueJournalScreen extends Screen {
     }
 
     @Override
-    public boolean isPauseScreen() {
-        return false;
+    public boolean isPauseScreen() { return false; }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 }

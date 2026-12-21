@@ -10,11 +10,12 @@ import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
 
-/** Focused yes/no window for a time-limited request from a village resident. */
+/** Vanilla-container styled yes/no request window with a scroll-safe text viewport. */
 public final class VillageEventPromptScreen extends Screen {
     private final String eventId;
     private final String message;
     private boolean submitted;
+    private double messageScroll;
 
     public VillageEventPromptScreen(String eventId, String message) {
         super(Component.literal("Просьба жителя"));
@@ -22,66 +23,110 @@ public final class VillageEventPromptScreen extends Screen {
         this.message = safe(message, 2048);
     }
 
+    private int panelWidth() { return Math.min(344, Math.max(230, width - 16)); }
+    private int panelHeight() { return Math.min(220, Math.max(158, height - 12)); }
+    private int left() { return (width - panelWidth()) / 2; }
+    private int top() { return (height - panelHeight()) / 2; }
+    private int textTop() { return top() + 49; }
+    private int textBottom() { return top() + panelHeight() - 51; }
+
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, width, height, 0xA8070B10);
-        int panelWidth = Math.min(480, width - 24);
-        int panelHeight = 208;
-        int left = (width - panelWidth) / 2;
-        int top = (height - panelHeight) / 2;
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g);
+        int x = left();
+        int y = top();
+        int w = panelWidth();
+        int h = panelHeight();
 
-        graphics.fill(left + 4, top + 5, left + panelWidth + 4, top + panelHeight + 5, 0xA0000000);
-        graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xFF111A23);
-        graphics.fill(left, top, left + panelWidth, top + 3, 0xFFFFC45B);
-        graphics.fill(left + 1, top + 3, left + panelWidth - 1, top + 43, 0xFF1B2935);
-        graphics.fill(left + 14, top + 54, left + panelWidth - 14, top + 151, 0xFF0A1118);
+        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF202020);
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFFC6C6C6);
+        g.fill(x, y, x + w, y + h, 0xFFC6C6C6);
+        g.fill(x, y, x + w, y + 2, 0xFFF3F3F3);
+        g.fill(x, y, x + 2, y + h, 0xFFE4E4E4);
+        g.fill(x, y + 4, x + w, y + 27, 0xFFB8B8B8);
+        g.drawString(font, Component.literal("Просьба жителя"), x + 10, y + 11, 0xFF404040, false);
+        g.drawString(font, Component.literal("Деревня ждёт твоего решения"),
+                x + 10, y + 29, 0xFF606060, false);
 
-        graphics.drawString(font, Component.literal("ПРОСЬБА ЖИТЕЛЯ"), left + 18, top + 12,
-                0xFFFFD27A, false);
-        graphics.drawString(font, Component.literal("Деревня ждёт твоего решения"),
-                left + 18, top + 27, 0xFFAFBAC5, false);
+        int tx = x + 8;
+        int tw = w - 16;
+        int tTop = textTop();
+        int tBottom = textBottom();
+        g.fill(tx, tTop, tx + tw, tBottom, 0xFF777777);
+        g.fill(tx + 1, tTop + 1, tx + tw - 1, tBottom - 1, 0xFFEEEEEE);
 
-        List<FormattedCharSequence> wrapped = font.split(Component.literal(message), panelWidth - 38);
-        int y = top + 68;
-        int maxLines = 6;
-        for (int i = 0; i < Math.min(maxLines, wrapped.size()); i++) {
-            graphics.drawString(font, wrapped.get(i), left + 22, y + i * 12, 0xFFE9EDF1, false);
+        List<FormattedCharSequence> lines = font.split(Component.literal(message), Math.max(12, tw - 14));
+        int totalHeight = lines.size() * 9 + 8;
+        int viewHeight = tBottom - tTop - 8;
+        messageScroll = clamp(messageScroll, 0.0D, Math.max(0, totalHeight - viewHeight));
+        g.enableScissor(tx + 3, tTop + 3, tx + tw - 3, tBottom - 3);
+        int lineY = tTop + 6 - (int) messageScroll;
+        for (int i = 0; i < lines.size(); i++) {
+            g.drawString(font, lines.get(i), tx + 7, lineY + i * 9, 0xFF404040, false);
         }
+        g.disableScissor();
+        drawScrollbar(g, tx + tw - 4, tTop + 3, 2, tBottom - tTop - 6, totalHeight, (int) messageScroll);
 
-        drawButton(graphics, left + 22, top + 164, 196, 27,
-                "СОГЛАСИТЬСЯ", mouseX, mouseY, 0xFF70C987);
-        drawButton(graphics, left + panelWidth - 218, top + 164, 196, 27,
-                "ОТКАЗАТЬСЯ БЕЗ ШТРАФА", mouseX, mouseY, 0xFFE16D67);
-        graphics.drawCenteredString(font, Component.literal("Предложение действительно около минуты."),
-                width / 2, top + 194, 0xFF8997A5);
-        super.render(graphics, mouseX, mouseY, partialTick);
+        int buttonY = y + h - 42;
+        int gap = 6;
+        int buttonW = (w - 24 - gap) / 2;
+        drawButton(g, x + 8, buttonY, buttonW, 24, "Согласиться", mouseX, mouseY);
+        drawButton(g, x + 8 + buttonW + gap, buttonY, buttonW, 24, "Отказаться", mouseX, mouseY);
+        g.drawCenteredString(font, Component.literal("Отказ не снижает репутацию"),
+                width / 2, y + h - 14, 0xFF686868);
+        super.render(g, mouseX, mouseY, partialTick);
     }
 
-    private void drawButton(GuiGraphics graphics, int x, int y, int w, int h,
-                            String label, int mouseX, int mouseY, int accent) {
+    private void drawButton(GuiGraphics g, int x, int y, int w, int h,
+                            String label, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        graphics.fill(x, y + 2, x + w, y + h + 2, 0xFF070B10);
-        graphics.fill(x, y, x + w, y + h, hovered ? 0xFF435363 : 0xFF263440);
-        graphics.fill(x + 1, y + 1, x + w - 1, y + 2, accent);
-        graphics.fill(x + 1, y + 3, x + 3, y + h - 1, accent);
-        graphics.drawCenteredString(font, Component.literal(label), x + w / 2,
-                y + (h - font.lineHeight) / 2, hovered ? 0xFFFFE6B5 : 0xFFE3E9EF);
+        g.fill(x, y, x + w, y + h, 0xFF555555);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, hovered ? 0xFFE0E0E0 : 0xFFC6C6C6);
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, 0xFFF2F2F2);
+        g.fill(x + 2, y + h - 2, x + w - 1, y + h - 1, 0xFF888888);
+        g.drawCenteredString(font, Component.literal(label), x + w / 2,
+                y + (h - font.lineHeight) / 2, 0xFF404040);
+    }
+
+    private void drawScrollbar(GuiGraphics g, int x, int y, int w, int h,
+                               int contentHeight, int scroll) {
+        if (contentHeight <= h || h <= 8) return;
+        g.fill(x, y, x + w, y + h, 0xFFB0B0B0);
+        int knobHeight = Math.max(12, h * h / contentHeight);
+        int maxScroll = contentHeight - h;
+        int knobY = y + (h - knobHeight) * Math.max(0, Math.min(maxScroll, scroll)) / maxScroll;
+        g.fill(x, knobY, x + w, knobY + knobHeight, 0xFF686868);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0 || submitted) return true;
-        int panelWidth = Math.min(480, width - 24);
-        int panelHeight = 208;
-        int left = (width - panelWidth) / 2;
-        int top = (height - panelHeight) / 2;
-        if (inside(mouseX, mouseY, left + 22, top + 164, 196, 27)) {
+        int w = panelWidth();
+        int x = left();
+        int y = top();
+        int buttonY = y + panelHeight() - 42;
+        int gap = 6;
+        int buttonW = (w - 24 - gap) / 2;
+        if (inside(mouseX, mouseY, x + 8, buttonY, buttonW, 24)) {
             submit(true);
             return true;
         }
-        if (inside(mouseX, mouseY, left + panelWidth - 218, top + 164, 196, 27)) {
+        if (inside(mouseX, mouseY, x + 8 + buttonW + gap, buttonY, buttonW, 24)) {
             submit(false);
             return true;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (mouseX >= left() + 8 && mouseX <= left() + panelWidth() - 8
+                && mouseY >= textTop() && mouseY <= textBottom()) {
+            int textWidth = panelWidth() - 30;
+            int total = font.split(Component.literal(message), Math.max(12, textWidth)).size() * 9 + 8;
+            int view = textBottom() - textTop() - 8;
+            messageScroll = clamp(messageScroll + (delta > 0 ? -24 : 24),
+                    0.0D, Math.max(0, total - view));
         }
         return true;
     }
@@ -98,13 +143,18 @@ public final class VillageEventPromptScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == 256) return true;
+        if (keyCode == 256) {
+            submit(false);
+            return true;
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
-    public boolean isPauseScreen() {
-        return false;
+    public boolean isPauseScreen() { return false; }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static String safe(String value, int max) {
