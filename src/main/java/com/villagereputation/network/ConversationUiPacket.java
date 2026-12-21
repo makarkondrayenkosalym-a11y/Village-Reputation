@@ -46,7 +46,7 @@ public final class ConversationUiPacket {
         List<String> copy = new ArrayList<>();
         if (entries != null) {
             for (String entry : entries) {
-                if (copy.size() >= 12) break;
+                if (copy.size() >= 16) break;
                 copy.add(safe(entry, 512));
             }
         }
@@ -113,7 +113,7 @@ public final class ConversationUiPacket {
         int page = buffer.readVarInt();
         int pageCount = buffer.readVarInt();
         int startIndex = buffer.readVarInt();
-        int count = Math.max(0, Math.min(12, buffer.readVarInt()));
+        int count = Math.max(0, Math.min(16, buffer.readVarInt()));
         List<String> entries = new ArrayList<>();
         for (int i = 0; i < count; i++) entries.add(buffer.readUtf(512));
         return new ConversationUiPacket(action, villagerId, token, speaker, message,

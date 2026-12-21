@@ -67,7 +67,6 @@ public final class VillagerConversationScreen extends Screen {
         choices = List.of();
         waiting = true;
         status = safe(text, 256);
-        mode = MODE_CHOICES;
     }
 
     public void setNewsPage(String token, int page, int pageCount, int startIndex, List<String> entries) {

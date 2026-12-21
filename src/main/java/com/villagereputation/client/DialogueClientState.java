@@ -44,7 +44,9 @@ public final class DialogueClientState {
             return;
         }
 
-        if (!(minecraft.screen instanceof VillagerConversationScreen screen)) {
+        VillagerConversationScreen screen = minecraft.screen instanceof VillagerConversationScreen
+                ? (VillagerConversationScreen) minecraft.screen : null;
+        if (screen == null) {
             if (packet.action() == ConversationUiPacket.CHOICES) {
                 minecraft.setScreen(new VillagerConversationScreen(packet.villagerId(),
                         "Житель деревни", "Житель ждёт твоего ответа."));
