@@ -420,8 +420,8 @@ public final class VillageSystems {
                     if (level.random.nextBoolean()) {
                         for (ServerPlayer player : level.players()) {
                             if (player.distanceToSqr(villager) <= 144.0D) {
-                                player.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(villager)
-                                        + ": Не хочу сейчас разговаривать с " + VillagerIdentity.name(other) + "."));
+                                NetworkHandler.sendSpeech(player, VillagerIdentity.name(villager),
+                                        "Не хочу сейчас разговаривать с " + VillagerIdentity.name(other) + ".", 0);
                             }
                         }
                     }
@@ -1185,8 +1185,7 @@ public final class VillageSystems {
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, villager.getX(), villager.getY() + 1.0D,
                 villager.getZ(), 5, 0.3D, 0.35D, 0.3D, 0.015D);
         String phrase = VillagerDialogue.pick(level.random, reputation, "hero_gift");
-        if (phrase != null) player.sendSystemMessage(Component.literal(
-                "§6" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
+        if (phrase != null) NetworkHandler.sendSpeech(player, VillagerIdentity.name(villager), phrase, 1);
     }
 
     private Item heroResidentGift(Villager villager, net.minecraft.util.RandomSource random) {
@@ -1231,8 +1230,7 @@ public final class VillageSystems {
         villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
         villager.playSound(SoundEvents.VILLAGER_NO, 0.55F, 0.78F);
         String phrase = VillagerDialogue.pick(level.random, reputation, "disrespect");
-        if (phrase != null) player.sendSystemMessage(Component.literal(
-                "§c" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
+        if (phrase != null) NetworkHandler.sendSpeech(player, VillagerIdentity.name(villager), phrase, 3);
     }
 
     private void maybeSpeakAmbient(ServerLevel level, Villager villager,
@@ -1303,8 +1301,8 @@ public final class VillageSystems {
         // Keep the crowd readable, but let a lively village speak more often.
         playerTag.putLong("vr_ambient_chat_next_tick", now + 20L * 8L);
 
-        player.sendSystemMessage(Component.literal(
-                VillagerDialogue.colorForContext("ambient") + VillagerIdentity.name(villager) + ": " + phrase));
+        NetworkHandler.sendSpeech(player, VillagerIdentity.name(villager), phrase,
+                personalReputation < 30 ? 2 : 0);
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
         villager.playSound(SoundEvents.VILLAGER_AMBIENT, 0.16F,
                 0.96F + level.random.nextFloat() * 0.10F);
@@ -1366,10 +1364,8 @@ public final class VillageSystems {
                     || (!viewer.hasLineOfSight(speaker) && !viewer.hasLineOfSight(partner))
                     || now < viewer.getPersistentData().getLong("vr_background_chat_next_tick")) continue;
 
-            viewer.sendSystemMessage(Component.literal("§7" + VillagerIdentity.name(speaker)
-                    + ": " + first));
-            viewer.sendSystemMessage(Component.literal((arguing ? "§c" : "§7")
-                    + VillagerIdentity.name(partner) + ": " + second));
+            NetworkHandler.sendSpeech(viewer, VillagerIdentity.name(speaker), first, arguing ? 2 : 0);
+            NetworkHandler.sendSpeech(viewer, VillagerIdentity.name(partner), second, arguing ? 3 : 0);
             viewer.getPersistentData().putLong("vr_background_chat_next_tick", now + 20L * 18L);
             delivered = true;
         }
@@ -1437,8 +1433,13 @@ public final class VillageSystems {
         tag.putLong(key, now + Math.max(20L, cooldownTicks));
         String speaker = villager.getPersistentData().getBoolean("vr_mayor")
                 ? "★ Мэр " + VillagerIdentity.name(villager) : VillagerIdentity.name(villager);
-        player.sendSystemMessage(Component.literal(
-                VillagerDialogue.colorForContext(context) + speaker + ": " + phrase));
+        int tone = switch (context) {
+            case "theft", "assault", "disrespect" -> 3;
+            case "help", "gift", "hero_gift", "building" -> 1;
+            case "self_defense", "rain_iron" -> 2;
+            default -> reputation < 30 ? 2 : 0;
+        };
+        NetworkHandler.sendSpeech(player, speaker, phrase, tone);
         villager.getLookControl().setLookAt(player, 8.0F, 20.0F);
 
         if (reputation < 30) {
@@ -2585,8 +2586,8 @@ public final class VillageSystems {
                 .min(Comparator.comparingDouble(villager::distanceToSqr)).orElse(null);
         if (nearby != null && level.random.nextInt(3) == 0) {
             String phrase = VillagerDialogue.pick(level.random, village.getReputation(nearby.getUUID()), "mourning");
-            if (phrase != null) nearby.sendSystemMessage(Component.literal(
-                    "§7" + VillagerIdentity.name(villager) + ": «" + phrase + "»"));
+            if (phrase != null) NetworkHandler.sendSpeech(nearby,
+                    VillagerIdentity.name(villager), phrase, 4);
         }
     }
 
@@ -2712,12 +2713,10 @@ public final class VillageSystems {
                     : VillagerMurderReactionPolicy.reaction(
                             reputationBeforeKilling, level.random.nextInt(4));
             if (isPleading) memory.putBoolean("vr_murder_has_pleaded", true);
-            Component speech = Component.literal("§c" + VillagerIdentity.name(villager)
-                    + ": «" + reaction + "»");
             for (ServerPlayer listener : level.players()) {
                 if (listener.isAlive() && (listener == killer
                         || listener.distanceToSqr(villager) <= 28.0D * 28.0D)) {
-                    listener.sendSystemMessage(speech);
+                    NetworkHandler.sendSpeech(listener, VillagerIdentity.name(villager), reaction, 3);
                 }
             }
             villager.playSound(SoundEvents.VILLAGER_NO, 0.45F, 0.7F + level.random.nextFloat() * 0.2F);
@@ -3663,9 +3662,10 @@ public final class VillageSystems {
         residentTag.putLong(cooldownKey, now + 24000L);
 
         String line = gift == Items.APPLE
-                ? VillagerIdentity.name(villager) + ": «Держи яблочко. Сегодня у меня хорошее настроение!»"
-                : VillagerIdentity.name(villager) + ": «Нашёл это возле дома. Тебе, наверное, пригодится…»";
-        player.sendSystemMessage(Component.literal("§a" + line));
+                ? "Держи яблочко. Сегодня у меня хорошее настроение!"
+                : "Нашёл это возле дома. Тебе, наверное, пригодится…";
+        NetworkHandler.sendSpeech(player, VillagerIdentity.name(villager), line,
+                gift == Items.APPLE ? 1 : 0);
         villager.getLookControl().setLookAt(player, 10.0F, 20.0F);
         villager.playSound(gift == Items.APPLE ? SoundEvents.VILLAGER_YES : SoundEvents.VILLAGER_AMBIENT,
                 0.55F, gift == Items.APPLE ? 1.12F : 0.82F);

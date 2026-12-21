@@ -8,6 +8,8 @@ import com.villagereputation.system.VillageEventManager;
 import com.villagereputation.system.VillageChroniclePolicy;
 import com.villagereputation.system.ExpulsionPolicy;
 import com.villagereputation.system.VillageJobPolicy;
+import com.villagereputation.network.ConversationUiPacket;
+import com.villagereputation.network.NetworkHandler;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.ClickEvent;
@@ -128,8 +130,9 @@ public final class VillagerConversation {
             return;
         }
 
-        player.sendSystemMessage(Component.literal("§6— " + VillagerIdentity.name(villager)
-                + " остановился и внимательно смотрит на тебя."));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.open(
+                villager.getUUID().toString(), VillagerIdentity.name(villager),
+                "Остановился и внимательно смотрит на тебя."));
         showPrompt(player, villager, now);
     }
 
@@ -223,7 +226,7 @@ public final class VillagerConversation {
         hold(villager, player);
         int reputation = village.getReputation(player.getUUID());
         int personalReputation = personalReputation(villager, player, reputation);
-        player.sendSystemMessage(Component.literal("§bТы: «" + playerLine(choice) + "»"));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.line("Ты", playerLine(choice), 1));
 
         switch (choice) {
             case 0 -> {
@@ -371,17 +374,10 @@ public final class VillagerConversation {
                 ? NEWS_BROWSE_WINDOW_TICKS : REPLY_WINDOW_TICKS;
         tag.putLong(EXPIRES, now + replyWindow);
 
-        player.sendSystemMessage(Component.literal("§6— " + VillagerIdentity.name(villager)
-                + " ждёт, что ты скажешь дальше:"));
-        for (int index = 0; index < OPTIONS.length; index++) {
-            final int choice = index;
-            String command = "/villagechat reply " + villager.getUUID() + " " + token + " " + choice;
-            Component option = Component.literal("  [" + (choice + 1) + ". " + OPTIONS[choice] + "]")
-                    .withStyle(style -> style.withColor(indexColor(choice))
-                            .withUnderlined(true)
-                            .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
-            player.sendSystemMessage(option);
-        }
+        NetworkHandler.sendConversation(player, ConversationUiPacket.choices(
+                villager.getUUID().toString(), token,
+                VillagerIdentity.name(villager) + " ждёт, что ты скажешь дальше:",
+                List.of(OPTIONS)));
     }
 
     private record NewsSession(Villager villager, VillageSavedData.Village village) {}
@@ -396,7 +392,7 @@ public final class VillagerConversation {
         showNewsPage(player, villager, village, page, token);
     }
 
-    private static int browseNews(ServerPlayer player, String villagerIdText, String token, int page) {
+    public static int browseNews(ServerPlayer player, String villagerIdText, String token, int page) {
         NewsSession session = validateNewsSession(player, villagerIdText, token);
         if (session == null) return 0;
         List<String> headlines = session.village().latestNews();
@@ -411,7 +407,7 @@ public final class VillagerConversation {
         return 1;
     }
 
-    private static int showNewsDetail(ServerPlayer player, String villagerIdText, String token,
+    public static int showNewsDetail(ServerPlayer player, String villagerIdText, String token,
                                       int entryIndex, int page) {
         NewsSession session = validateNewsSession(player, villagerIdText, token);
         if (session == null) return 0;
@@ -428,13 +424,9 @@ public final class VillagerConversation {
                 player.serverLevel().getGameTime() + NEWS_BROWSE_WINDOW_TICKS);
         List<String> details = session.village().latestNewsDetails();
         String detail = entryIndex < details.size() ? details.get(entryIndex) : headlines.get(entryIndex);
-        player.sendSystemMessage(Component.literal("§6— Подробности события " + (entryIndex + 1)
-                + " из " + headlines.size()));
         say(player, session.villager(), "§e" + headlines.get(entryIndex));
-        player.sendSystemMessage(Component.literal("§7" + detail));
-        player.sendSystemMessage(newsLink("← Вернуться к списку событий",
-                "/villagechat news " + session.villager().getUUID() + " " + token + " " + page,
-                ChatFormatting.GOLD));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.newsDetail(
+                headlines.get(entryIndex), detail, page));
         return 1;
     }
 
@@ -479,31 +471,17 @@ public final class VillagerConversation {
         List<String> headlines = village.latestNews();
         int pageCount = VillageChroniclePolicy.pageCount(headlines.size());
         if (pageCount == 0) {
-            player.sendSystemMessage(Component.literal("§7В хронике пока нет записей. Загляни позже."));
+            NetworkHandler.sendConversation(player, ConversationUiPacket.line(
+                    "Хроника", "В деревенской хронике пока нет записей. Загляни позже.", 0));
             return;
         }
         if (!VillageChroniclePolicy.isValidPage(page, headlines.size())) return;
 
-        player.sendSystemMessage(Component.literal("§6— Хроника деревни · страница "
-                + (page + 1) + "/" + pageCount + " —"));
+        int start = VillageChroniclePolicy.startIndex(page);
         int end = VillageChroniclePolicy.endExclusive(page, headlines.size());
-        for (int index = VillageChroniclePolicy.startIndex(page); index < end; index++) {
-            String headline = headlines.get(index);
-            String command = "/villagechat newsdetail " + villager.getUUID() + " " + token
-                    + " " + index + " " + page;
-            player.sendSystemMessage(newsLink((index + 1) + ". " + headline, command, ChatFormatting.YELLOW));
-        }
-        if (page > 0) {
-            player.sendSystemMessage(newsLink("← Предыдущие события",
-                    "/villagechat news " + villager.getUUID() + " " + token + " " + (page - 1),
-                    ChatFormatting.GOLD));
-        }
-        if (page + 1 < pageCount) {
-            player.sendSystemMessage(newsLink("Следующие события →",
-                    "/villagechat news " + villager.getUUID() + " " + token + " " + (page + 1),
-                    ChatFormatting.GOLD));
-        }
-        player.sendSystemMessage(Component.literal("§8Нажми на запись, чтобы узнать подробности."));
+        List<String> entries = new ArrayList<>(headlines.subList(start, end));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.newsPage(
+                villager.getUUID().toString(), token, page, pageCount, start, entries));
     }
 
     private static Component newsLink(String label, String command, ChatFormatting color) {
@@ -518,7 +496,8 @@ public final class VillagerConversation {
         tag.putBoolean(PROMPT_PENDING, true);
         tag.putLong(PROMPT_AT, now + CHOICE_DELAY_TICKS);
         tag.putLong(EXPIRES, now + CHOICE_DELAY_TICKS + REPLY_WINDOW_TICKS);
-        player.sendSystemMessage(Component.literal("§8Житель обдумывает ответ... Следующую тему можно выбрать через три секунды."));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.thinking(
+                "Житель обдумывает ответ... Следующую тему можно выбрать через три секунды."));
     }
 
     private static boolean lock(Villager villager, ServerPlayer player) {
@@ -617,7 +596,9 @@ public final class VillagerConversation {
                 unlock(villager);
             }
         }
+        boolean hadConversation = tag.hasUUID(TARGET);
         clear(tag);
+        if (hadConversation) NetworkHandler.sendConversation(player, ConversationUiPacket.close());
         if (message != null && !message.isBlank()) {
             player.sendSystemMessage(Component.literal(message));
         }
@@ -748,7 +729,12 @@ public final class VillagerConversation {
     }
 
     private static void say(ServerPlayer player, Villager villager, String response) {
-        player.sendSystemMessage(Component.literal("§f" + VillagerIdentity.name(villager) + ": «" + response + "»"));
+        int tone = response.contains("§c") || response.contains("§4") ? 3
+                : response.contains("§a") || response.contains("§6") ? 1
+                : response.contains("§e") ? 2 : 0;
+        String clean = response.replaceAll("§[0-9A-FK-ORa-fk-or]", "");
+        NetworkHandler.sendConversation(player, ConversationUiPacket.line(
+                VillagerIdentity.name(villager), clean, tone));
     }
 
     private static void clear(CompoundTag tag) {
