@@ -80,5 +80,9 @@ public final class NetworkHandler {
         CHANNEL.sendToServer(packet);
     }
 
+    public static void sendToServer(VillageEventChoicePacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
     private NetworkHandler() {}
 }
