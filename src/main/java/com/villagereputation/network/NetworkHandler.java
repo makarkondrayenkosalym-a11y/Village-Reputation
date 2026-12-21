@@ -65,5 +65,17 @@ public final class NetworkHandler {
         CHANNEL.sendToServer(packet);
     }
 
+    public static void sendToServer(ConversationChoicePacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    public static void sendToServer(ConversationClosePacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    public static void sendToServer(ConversationNewsActionPacket packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
     private NetworkHandler() {}
 }
