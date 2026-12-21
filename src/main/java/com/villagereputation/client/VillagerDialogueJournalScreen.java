@@ -15,8 +15,8 @@ public final class VillagerDialogueJournalScreen extends Screen {
         super(Component.literal("Журнал диалогов"));
     }
 
-    private int panelWidth() { return Math.min(440, Math.max(240, width - 16)); }
-    private int panelHeight() { return Math.min(290, Math.max(160, height - 12)); }
+    private int panelWidth() { return Math.min(440, Math.max(180, width - 16)); }
+    private int panelHeight() { return Math.min(290, Math.max(140, height - 12)); }
     private int left() { return (width - panelWidth()) / 2; }
     private int top() { return (height - panelHeight()) / 2; }
     private int listTop() { return top() + 39; }
@@ -49,7 +49,7 @@ public final class VillagerDialogueJournalScreen extends Screen {
         g.fill(viewX + 1, viewY + 1, viewX + viewW - 1, viewBottom - 1, 0xFFEEEEEE);
 
         List<DialogueClientState.PassiveLine> lines = DialogueClientState.passiveLines();
-        int contentHeight = contentHeight(lines, viewW - 16);
+        int contentHeight = contentHeight(lines, viewW - 42);
         int viewHeight = viewBottom - viewY - 6;
         scroll = clamp(scroll, 0.0D, Math.max(0, contentHeight - viewHeight));
         int currentBottom = viewBottom - 4 - (int) scroll;
@@ -110,7 +110,7 @@ public final class VillagerDialogueJournalScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (mouseX >= left() + 8 && mouseX <= left() + panelWidth() - 8
                 && mouseY >= listTop() && mouseY <= listBottom()) {
-            int total = contentHeight(DialogueClientState.passiveLines(), listWidth() - 16);
+            int total = contentHeight(DialogueClientState.passiveLines(), listWidth() - 40);
             int view = listBottom() - listTop() - 6;
             scroll = clamp(scroll + (delta > 0 ? -26 : 26), 0.0D, Math.max(0, total - view));
         }

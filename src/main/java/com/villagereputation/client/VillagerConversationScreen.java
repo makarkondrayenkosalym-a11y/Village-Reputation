@@ -199,7 +199,7 @@ public final class VillagerConversationScreen extends Screen {
             return;
         }
 
-        int contentHeight = choiceContentHeight(viewW - 4);
+        int contentHeight = choiceContentHeight(viewW - 30);
         choiceScroll = clamp(choiceScroll, 0.0D, Math.max(0, contentHeight - (viewBottom - viewTop)));
         int rowY = viewTop - (int) choiceScroll;
         g.enableScissor(viewX, viewTop, viewX + viewW, viewBottom);
@@ -244,7 +244,7 @@ public final class VillagerConversationScreen extends Screen {
         int viewBottom = p.mainListBottom;
         g.fill(viewX, viewTop - 1, viewX + viewW, viewBottom + 1, 0xFFEEEEEE);
 
-        int contentHeight = historyContentHeight(viewW - 8);
+        int contentHeight = historyContentHeight(viewW - 18);
         historyScroll = clamp(historyScroll, 0.0D, Math.max(0, contentHeight - (viewBottom - viewTop)));
         int currentBottom = viewBottom - 3 - (int) historyScroll;
 
@@ -288,18 +288,15 @@ public final class VillagerConversationScreen extends Screen {
         int w = p.mainWidth;
         int h = p.bodyBottom - y;
         drawInset(g, x, y, w, h);
-        g.drawString(font, Component.literal("Хроника деревни"),
+        g.drawString(font, Component.literal(fit("Хроника деревни · " + (newsPage + 1) + "/" + Math.max(1, newsPageCount), w - 14)),
                 x + 7, y + 6, TEXT, false);
-        g.drawString(font, Component.literal((newsPage + 1) + "/" + Math.max(1, newsPageCount)),
-                x + w - font.width(Component.literal((newsPage + 1) + "/" + Math.max(1, newsPageCount))) - 7,
-                y + 6, MUTED, false);
 
         int viewX = x + 5;
         int viewW = w - 10;
         int viewTop = p.mainListTop;
         int navTop = p.bodyBottom - 25;
         int viewBottom = navTop - 4;
-        int contentHeight = newsContentHeight(viewW - 10);
+        int contentHeight = newsContentHeight(viewW - 16);
         newsScroll = clamp(newsScroll, 0.0D, Math.max(0, contentHeight - (viewBottom - viewTop)));
         int rowY = viewTop - (int) newsScroll;
 
@@ -369,7 +366,7 @@ public final class VillagerConversationScreen extends Screen {
     }
 
     private void drawFooter(GuiGraphics g, Layout p) {
-        g.drawString(font, Component.literal("ESC — закрыть · Колесо мыши — прокрутка"),
+        g.drawString(font, Component.literal(fit("ESC — закрыть · Колесо мыши — прокрутка", p.panelWidth - 18)),
                 p.left + 9, p.top + p.panelHeight - 12, MUTED, false);
     }
 
@@ -459,7 +456,7 @@ public final class VillagerConversationScreen extends Screen {
 
     private double maxHistoryScroll(Layout p) {
         int viewH = p.mainListBottom - p.mainListTop;
-        return Math.max(0, historyContentHeight(p.mainWidth - 24) - viewH);
+        return Math.max(0, historyContentHeight(p.mainWidth - 28) - viewH);
     }
 
     private double maxChoiceScroll(Layout p) {
@@ -574,7 +571,7 @@ public final class VillagerConversationScreen extends Screen {
             } else if (mode == MODE_NEWS) {
                 int viewH = p.bodyBottom - 29 - p.mainListTop;
                 newsScroll = clamp(newsScroll + (delta > 0 ? -28.0D : 28.0D),
-                        0.0D, Math.max(0, newsContentHeight(p.mainWidth - 30) - viewH));
+                        0.0D, Math.max(0, newsContentHeight(p.mainWidth - 26) - viewH));
             } else {
                 int viewH = p.bodyBottom - 29 - p.mainListTop;
                 int total = wrapped(newsHeadline + "\n" + newsDetail, p.mainWidth - 26).size() * 9 + 8;

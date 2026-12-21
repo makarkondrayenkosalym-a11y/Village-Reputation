@@ -23,8 +23,8 @@ public final class VillageEventPromptScreen extends Screen {
         this.message = safe(message, 2048);
     }
 
-    private int panelWidth() { return Math.min(344, Math.max(230, width - 16)); }
-    private int panelHeight() { return Math.min(220, Math.max(158, height - 12)); }
+    private int panelWidth() { return Math.min(344, Math.max(180, width - 16)); }
+    private int panelHeight() { return Math.min(220, Math.max(140, height - 12)); }
     private int left() { return (width - panelWidth()) / 2; }
     private int top() { return (height - panelHeight()) / 2; }
     private int textTop() { return top() + 49; }
