@@ -40,7 +40,12 @@ public final class DialogueClientState {
         }
 
         if (packet.action() == ConversationUiPacket.CLOSE) {
-            if (minecraft.screen instanceof VillagerConversationScreen) minecraft.setScreen(null);
+            if (minecraft.screen instanceof VillagerConversationScreen
+                    || minecraft.screen instanceof VillageEventPromptScreen) minecraft.setScreen(null);
+            return;
+        }
+        if (packet.action() == ConversationUiPacket.EVENT_PROMPT) {
+            minecraft.setScreen(new VillageEventPromptScreen(packet.token(), packet.message()));
             return;
         }
 

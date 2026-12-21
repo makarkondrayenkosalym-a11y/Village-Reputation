@@ -19,6 +19,7 @@ public final class ConversationUiPacket {
     public static final int CLOSE = 4;
     public static final int NEWS_PAGE = 5;
     public static final int NEWS_DETAIL = 6;
+    public static final int EVENT_PROMPT = 7;
 
     private final int action;
     private final String villagerId;
@@ -34,7 +35,7 @@ public final class ConversationUiPacket {
     private ConversationUiPacket(int action, String villagerId, String token, String speaker,
                                   String message, int tone, int page, int pageCount,
                                   int startIndex, List<String> entries) {
-        this.action = Math.max(OPEN, Math.min(NEWS_DETAIL, action));
+        this.action = Math.max(OPEN, Math.min(EVENT_PROMPT, action));
         this.villagerId = safe(villagerId, 64);
         this.token = safe(token, 64);
         this.speaker = safe(speaker, 64);
@@ -87,6 +88,11 @@ public final class ConversationUiPacket {
     public static ConversationUiPacket newsDetail(String headline, String detail, int page) {
         return new ConversationUiPacket(NEWS_DETAIL, "", "", headline, detail, 0,
                 page, 0, 0, List.of());
+    }
+
+    public static ConversationUiPacket eventPrompt(String eventId, String message) {
+        return new ConversationUiPacket(EVENT_PROMPT, "", eventId, "Просьба жителя",
+                message, 2, 0, 0, 0, List.of());
     }
 
     public void encode(FriendlyByteBuf buffer) {

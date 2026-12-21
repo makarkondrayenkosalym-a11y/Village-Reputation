@@ -4,6 +4,7 @@ import com.villagereputation.config.ModConfig;
 import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
+import com.villagereputation.network.NetworkHandler;
 import com.villagereputation.villagers.VillagerIdentity;
 import com.villagereputation.villagers.VillagerPersonality;
 import net.minecraft.core.BlockPos;
@@ -92,9 +93,9 @@ public final class LostDogQuestManager {
         tag.putInt("vr_order_tier", VillageQuestDifficulty.tierFor(reputation));
 
         String giverName = VillagerIdentity.name(giver);
-        player.sendSystemMessage(Component.literal("§e" + giverName
-                + ": «У меня пропала собака по кличке " + dogName
-                + ". Последний раз её видели неподалёку от деревни. Поможешь найти её и привести обратно?»"));
+        NetworkHandler.sendSpeech(player, giverName,
+                "У меня пропала собака по кличке " + dogName
+                        + ". Последний раз её видели неподалёку от деревни. Поможешь найти её и привести обратно?", 2);
         giver.getLookControl().setLookAt(player, 10.0F, 20.0F);
         giver.playSound(SoundEvents.VILLAGER_NO, 0.45F, 1.15F);
         data.addNews(village, giverName + " попросил найти пропавшую собаку " + dogName);
@@ -228,8 +229,8 @@ public final class LostDogQuestManager {
         String giverName = VillagerIdentity.name(giver);
         String dogName = tag.getString("vr_order_dog_name");
         data.addNews(village, giverName + " получил обратно собаку " + dogName);
-        player.sendSystemMessage(Component.literal("§a" + giverName
-                + ": «Спасибо! " + dogName + " вернулся домой благодаря тебе!»"));
+        NetworkHandler.sendSpeech(player, giverName,
+                "Спасибо! " + dogName + " вернулся домой благодаря тебе!", 1);
         player.displayClientMessage(Component.literal("§a✓ Собака возвращена хозяину! +"
                 + reward + " репутации."), false);
         clearPlayerDogTask(tag);

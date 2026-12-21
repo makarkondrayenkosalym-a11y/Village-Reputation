@@ -41,6 +41,9 @@ public final class NetworkHandler {
         CHANNEL.registerMessage(nextId++, ConversationNewsActionPacket.class,
                 ConversationNewsActionPacket::encode, ConversationNewsActionPacket::decode, ConversationNewsActionPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(nextId++, VillageEventChoicePacket.class,
+                VillageEventChoicePacket::encode, VillageEventChoicePacket::decode, VillageEventChoicePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     public static void sendSpeech(net.minecraft.server.level.ServerPlayer player,

@@ -6,6 +6,8 @@ import com.villagereputation.config.ModConfig;
 import com.villagereputation.achievements.VillageAchievements;
 import com.villagereputation.data.VillageSavedData;
 import com.villagereputation.reputation.ReputationFeedback;
+import com.villagereputation.network.ConversationUiPacket;
+import com.villagereputation.network.NetworkHandler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.commands.CommandSourceStack;
@@ -180,7 +182,7 @@ public final class VillageEventManager {
                         .executes(ctx -> status((ServerPlayer) ctx.getSource().getEntity()))));
     }
 
-    private static int choose(ServerPlayer player, String id, boolean accept) {
+    public static int choose(ServerPlayer player, String id, boolean accept) {
         var tag = player.getPersistentData();
         if (!id.equals(tag.getString(PENDING)) || player.getServer().overworld().getGameTime()
                 > tag.getLong("vr_event_pending_until")) {
@@ -536,15 +538,7 @@ public final class VillageEventManager {
         tag.putString("vr_event_pending_village", village);
         if (requester != null) tag.putUUID("vr_event_pending_requester", requester);
         tag.putLong("vr_event_pending_until", player.getServer().overworld().getGameTime() + PROMPT_TICKS);
-        player.sendSystemMessage(Component.literal("§6✦ Событие деревни"));
-        player.sendSystemMessage(Component.literal("§e§l❗ " + message));
-        var yes = Component.literal("§a[Согласиться]").withStyle(s -> s.withUnderlined(true)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent accept " + id))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Принять просьбу"))));
-        var no = Component.literal("§c[Отказать]").withStyle(s -> s.withUnderlined(true)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/villageevent decline " + id))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Отказаться без штрафа"))));
-        player.sendSystemMessage(yes.append(Component.literal("   ")).append(no));
+        NetworkHandler.sendConversation(player, ConversationUiPacket.eventPrompt(id, message));
     }
 
     private static String personalText(String type, Villager v) {
@@ -621,6 +615,7 @@ public final class VillageEventManager {
         if (!tag.getString(PENDING).isEmpty()
                 && player.getServer().overworld().getGameTime() > tag.getLong("vr_event_pending_until")) {
             clearPending(tag);
+            NetworkHandler.sendConversation(player, ConversationUiPacket.close());
             player.sendSystemMessage(Component.literal("§7Предложение жителя больше неактуально."));
         }
     }
